@@ -136,6 +136,58 @@ describe('flight training tutorial', () => {
     expect(lastLesson.anomalies).toEqual(ANOMALIES);
   });
 
+  it('hangs the keys and tips under the aiming page and gives betting its own lesson before the anomalies', () => {
+    const titles = TUTORIAL.map((lesson) => lesson(false, false).title);
+    expect(titles).not.toContain(t('tutorial.keys.title'));
+    expect(titles[1]).toBe(t('tutorial.aim.title'));
+    expect(titles[titles.length - 2]).toBe(t('tutorial.bets.title'));
+    expect(titles[titles.length - 1]).toBe(t('tutorial.anomalies.title'));
+  });
+
+  it('has German and English translations for the betting lesson', () => {
+    const originalLang = getLang();
+    for (const lang of ['de', 'en'] as const) {
+      setLang(lang);
+      for (const key of [
+        'tutorial.bets.title', 'tutorial.bets.1', 'tutorial.bets.term.stake', 'tutorial.bets.stake',
+        'tutorial.bets.term.pays', 'tutorial.bets.pays', 'tutorial.bets.term.lost', 'tutorial.bets.lost',
+        'tutorial.bets.term.once', 'tutorial.bets.once', 'tutorial.bets.example', 'tutorial.bets.fans.title',
+        'tutorial.bets.fans.1', 'tutorial.bets.fans.2', 'tutorial.bets.stands.title', 'tutorial.bets.stands.1',
+        'tutorial.bets.tip',
+      ] as const) {
+        expect(t(key), `${lang} ${key}`).not.toBe(key);
+      }
+    }
+    setLang(originalLang);
+  });
+
+  it('folds Sonnensystem and Ereignishorizont into the Modi page next to Klassisch', () => {
+    const lessons = TUTORIAL.map((lesson) => lesson(false, false));
+    const titles = lessons.map((lesson) => lesson.title);
+    expect(titles).toHaveLength(11);
+    const index = titles.indexOf(t('tutorial.modes.title'));
+    expect(titles[index - 1]).toBe(t('tutorial.marks.title'));
+    expect(lessons[index].modes).toEqual(['classic', 'solar', 'horizon']);
+    // The page has no scene of its own: each mode brings its own.
+    expect(lessons[index].demo).toBeNull();
+    for (const name of [t('mode.classic'), t('mode.solar'), t('mode.horizon')]) expect(titles).not.toContain(name);
+  });
+
+  it('has German and English translations for the Modi page', () => {
+    const originalLang = getLang();
+    for (const lang of ['de', 'en'] as const) {
+      setLang(lang);
+      for (const key of [
+        'tutorial.modes.title', 'tutorial.modes.1', 'tutorial.modes.choose',
+        'tutorial.modes.classic.1', 'tutorial.solar.1', 'tutorial.horizon.1', 'tutorial.horizon.4',
+        'mode.classic', 'mode.solar', 'mode.horizon',
+      ] as const) {
+        expect(t(key), `${lang} ${key}`).not.toBe(key);
+      }
+    }
+    setLang(originalLang);
+  });
+
   it('explains the controller on the aiming page only while one is connected', () => {
     const aim = TUTORIAL[1];
     expect(aim(false, false).body).toHaveLength(aim(false, false, false).body.length);

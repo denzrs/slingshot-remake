@@ -203,6 +203,7 @@
 .tutorial__selection-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .tutorial__selection-heading h4 { color: var(--bone); }
 .tutorial__selection-multiplier { flex: none; color: var(--launch-accent); font: 11px/1.4 var(--font-mono); }
+.tutorial__selection-info p + p { margin-top: 8px; }
 
 /* Daily mission briefing and scorecard. */
 .menu-page .sectors { margin: 0; }

@@ -15,6 +15,7 @@ import { markText } from './mark-help';
 import { installNote } from '../menu/pwa-banner';
 import { mountTutorialPreview, type TutorialPreviewKind } from './tutorial-preview';
 import { cap, hintText, padMode } from '../../platform/input-device';
+import type { GameMode } from '../../sim/modes';
 import type { App } from './app';
 
 /** One page of the tutorial: a heading and what goes under it. */
@@ -27,6 +28,7 @@ interface Lesson {
   marks?: readonly MarkKind[];
   tricks?: readonly StyleKind[];
   anomalies?: readonly Anomaly[];
+  modes?: readonly GameMode[];
 }
 
 const kbd = (k: string) => h('kbd', null, k);
@@ -114,6 +116,56 @@ const POWER_PAGES: readonly [readonly PowerUpKind[], readonly PowerUpKind[]] = [
 
 const TRICKS = Object.keys(STYLE_MULTIPLIER) as StyleKind[];
 
+/** The modes the Modi page offers, in the order the page lists them. */
+const MODE_PAGE: readonly GameMode[] = ['classic', 'solar', 'horizon'];
+
+/** The miniature scene beside each mode: Classic has the planets' pull, the others their own scene. */
+const MODE_DEMO: Record<GameMode, TutorialPreviewKind> = { classic: 'gravity', solar: 'solar', horizon: 'horizon' };
+
+/** What the page says about a mode: its rules, and for Event Horizon its scoring too. */
+function modeText(mode: GameMode): HTMLElement[] {
+  if (mode === 'horizon') {
+    return [
+      para(t('tutorial.horizon.1', { seconds: HORIZON.SHOT_CLOCK })),
+      para(t('tutorial.horizon.2')),
+      para(t('tutorial.horizon.3')),
+      para(t('tutorial.horizon.4', { volley: SCORING.VOLLEY_SURVIVED, orbit: SCORING.LAST_IN_ORBIT })),
+    ];
+  }
+  return [para(t(mode === 'solar' ? 'tutorial.solar.1' : 'tutorial.modes.classic.1'))];
+}
+
+/** A small line symbol for each mode: a planet with a shot's arc, a sun with an orbit, a black hole with its rings. */
+function modeIcon(mode: GameMode): HTMLCanvasElement {
+  const dpr = typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1;
+  const size = 22;
+  const icon = h('canvas.mode-icon', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), 'aria-hidden': 'true' }) as HTMLCanvasElement;
+  const ctx = icon.getContext('2d');
+  if (!ctx) return icon;
+  ctx.scale(dpr, dpr);
+  ctx.strokeStyle = COLORS.sodium;
+  ctx.fillStyle = COLORS.sodium;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  if (mode === 'classic') {
+    ctx.beginPath(); ctx.arc(12, 13, 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath(); ctx.moveTo(1, 19); ctx.bezierCurveTo(4, 5, 14, 2, 20, 5); ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (mode === 'solar') {
+    ctx.beginPath(); ctx.arc(11, 11, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(11, 11, 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(17, 5.3, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(11, 11, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(11, 11, 5.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath(); ctx.arc(11, 11, 9, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  return icon;
+}
+
 function keyboardAim(): HTMLElement[] {
   return [
     para(t('tutorial.aim.1')),
@@ -141,8 +193,29 @@ function padAim(): HTMLElement[] {
   ];
 }
 
+/** The keys and tips, hung under the aiming page: the touch note, the match's keys and the closing line. */
+function keysBody(touch: boolean): (Node | string)[] {
+  return [
+    h('h4.tutorial__section', null, t('tutorial.keys.title')),
+    ...(touch ? [para(t('tutorial.keys.touch'))] : []),
+    para(t('tutorial.keys.1')),
+    keysTable(
+      keyRow([kbd(padMode() ? cap('Space') : t('common.space'))], t('tutorial.keys.space')),
+      keyRow([kbd(cap('C'))], t('tutorial.keys.clip')),
+      keyRow([kbd(cap('Esc'))], t('tutorial.keys.menu')),
+      // The controller has no key for it.
+      ...(padMode() ? [] : [keyRow([kbd('F')], t('tutorial.keys.fullscreen'))]),
+    ),
+    para(t('tutorial.keys.2')),
+  ];
+}
+
 /** The aiming page: the touch controls or the keyboard's keys, and the controller's buttons while one is connected (first, when it was used last). */
 function aimBody(touch: boolean, stick: boolean, pad: boolean): (Node | string)[] {
+  return [...aimControls(touch, stick, pad), ...keysBody(touch)];
+}
+
+function aimControls(touch: boolean, stick: boolean, pad: boolean): (Node | string)[] {
   const keyboard = h('details.tutorial__keyboard', null, h('summary', null, t('tutorial.keyboard.more')), ...keyboardAim());
   if (touch) {
     const controls = [
@@ -185,19 +258,11 @@ export const TUTORIAL: ((touch: boolean, stick: boolean, pad?: boolean) => Lesso
     body: [para(t('tutorial.marks.1'))],
   }),
   () => ({
-    title: t('tutorial.horizon.title'),
-    demo: 'horizon',
-    body: [
-      para(t('tutorial.horizon.1', { seconds: HORIZON.SHOT_CLOCK })),
-      para(t('tutorial.horizon.2')),
-      para(t('tutorial.horizon.3')),
-      para(t('tutorial.horizon.4', { volley: SCORING.VOLLEY_SURVIVED, orbit: SCORING.LAST_IN_ORBIT })),
-    ],
-  }),
-  () => ({
-    title: t('tutorial.solar.title'),
-    demo: 'solar',
-    body: [para(t('tutorial.solar.1'))],
+    title: t('tutorial.modes.title'),
+    // The scene follows the chosen mode (`MODE_DEMO`).
+    demo: null,
+    modes: MODE_PAGE,
+    body: [para(t('tutorial.modes.1'))],
   }),
   () => ({
     title: t('tutorial.powerups.title'),
@@ -227,20 +292,24 @@ export const TUTORIAL: ((touch: boolean, stick: boolean, pad?: boolean) => Lesso
       para(t('tutorial.daily.4')),
     ],
   }),
-  (touch) => ({
-    title: t('tutorial.keys.title'),
+  () => ({
+    title: t('tutorial.bets.title'),
     demo: null,
     body: [
-      ...(touch ? [para(t('tutorial.keys.touch'))] : []),
-      para(t('tutorial.keys.1')),
+      para(t('tutorial.bets.1')),
       keysTable(
-        keyRow([kbd(padMode() ? cap('Space') : t('common.space'))], t('tutorial.keys.space')),
-        keyRow([kbd(cap('C'))], t('tutorial.keys.clip')),
-        keyRow([kbd(cap('Esc'))], t('tutorial.keys.menu')),
-        // The controller has no key for it.
-        ...(padMode() ? [] : [keyRow([kbd('F')], t('tutorial.keys.fullscreen'))]),
+        keyRow([t('tutorial.bets.term.stake')], t('tutorial.bets.stake')),
+        keyRow([t('tutorial.bets.term.pays')], t('tutorial.bets.pays')),
+        keyRow([t('tutorial.bets.term.lost')], t('tutorial.bets.lost')),
+        keyRow([t('tutorial.bets.term.once')], t('tutorial.bets.once')),
       ),
-      para(t('tutorial.keys.2')),
+      para(t('tutorial.bets.example')),
+      h('h4.tutorial__section', null, t('tutorial.bets.fans.title')),
+      para(t('tutorial.bets.fans.1')),
+      para(t('tutorial.bets.fans.2')),
+      h('h4.tutorial__section', null, t('tutorial.bets.stands.title')),
+      para(t('tutorial.bets.stands.1')),
+      h('p.tutorial__tip', null, t('tutorial.bets.tip')),
     ],
   }),
   () => ({
@@ -262,15 +331,19 @@ export function tutorialScreen(app: App): () => Screen {
   let selectedTrick: StyleKind = TRICKS[0];
   let selectedMark: MarkKind = MARK_KINDS[0];
   let selectedAnomaly: Anomaly = ANOMALIES[0];
+  let selectedMode: GameMode = MODE_PAGE[0];
   let preview: ReturnType<typeof mountTutorialPreview> | null = null;
   return (): Screen => {
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const lessons = TUTORIAL.map((lesson) => lesson(touch, app.settings.touchControls === 'stick', app.gamepadConnected));
-    const hasPreview = lessons[page].demo !== null;
     const powerUps = lessons[page].powerUps ?? [];
     const tricks = lessons[page].tricks ?? [];
     const marks = lessons[page].marks ?? [];
     const anomalies = lessons[page].anomalies ?? [];
+    const modes = lessons[page].modes ?? [];
+    if (modes.length && !modes.includes(selectedMode)) selectedMode = modes[0];
+    const demo = modes.length ? MODE_DEMO[selectedMode] : lessons[page].demo;
+    const hasPreview = demo !== null;
     if (powerUps.length && !powerUps.includes(selectedPowerUp)) selectedPowerUp = powerUps[0];
     if (tricks.length && !tricks.includes(selectedTrick)) selectedTrick = tricks[0];
     if (marks.length && !marks.includes(selectedMark)) selectedMark = marks[0];
@@ -301,7 +374,8 @@ export function tutorialScreen(app: App): () => Screen {
             h('span.tutorial__preview-label', null, t('tutorial.preview.label')),
             powerUps.length ? h('span.tutorial__preview-choice', null, t(`powerup.${selectedPowerUp}`))
               : tricks.length ? h('span.tutorial__preview-choice', null, styleLabel(selectedTrick))
-              : anomalies.length ? h('span.tutorial__preview-choice', null, t(`anomaly.${selectedAnomaly}`)) : '',
+              : anomalies.length ? h('span.tutorial__preview-choice', null, t(`anomaly.${selectedAnomaly}`))
+              : modes.length ? h('span.tutorial__preview-choice', null, t(`mode.${selectedMode}`)) : '',
           ),
           canvas,
           h('div.tutorial__transport', null,
@@ -310,7 +384,7 @@ export function tutorialScreen(app: App): () => Screen {
           ),
         ) : null;
         if (canvas && timeline) {
-          preview = mountTutorialPreview(canvas, lessons[page].demo!, (progress) => {
+          preview = mountTutorialPreview(canvas, demo!, (progress) => {
             timeline.value = String(Math.round(progress * 1000));
           }, powerUps.length ? selectedPowerUp : undefined, tricks.length ? selectedTrick : undefined, anomalies.length ? selectedAnomaly : undefined);
         }
@@ -369,12 +443,25 @@ export function tutorialScreen(app: App): () => Screen {
               ),
             ]
           : [];
+        const modeContent: (Node | string)[] = modes.length
+          ? [
+              h('p.tutorial__selection-prompt', null, t('tutorial.modes.choose')),
+              h('nav.tutorial__selection-grid.items', { 'data-section': 'modes', 'aria-label': t('tutorial.modes.choose') }),
+              h('section.tutorial__selection-info', { 'aria-live': 'polite' },
+                h('div.tutorial__selection-icon', null, modeIcon(selectedMode)),
+                h('div', null,
+                  h('h4', null, t(`mode.${selectedMode}`)),
+                  ...modeText(selectedMode),
+                ),
+              ),
+            ]
+          : [];
         return menuPage({
           title: t('common.help'), eyebrow: t('shell.flightSchool'), className: 'menu-page--tutorial',
           body: [h('article.tutorial', { 'aria-live': 'polite' },
             h('h3.tutorial__title', null, lessons[page].title),
             h(`div.tutorial__layout${hasPreview ? '' : '.tutorial__layout--text-only'}`, null,
-              h('div.tutorial__copy', null, ...lessons[page].body, ...(page === 0 ? [installNote(app.pwa)].filter((note) => note !== null) : []), ...powerContent, ...trickContent, ...markContent, ...anomalyContent),
+              h('div.tutorial__copy', null, ...lessons[page].body, ...(page === 0 ? [installNote(app.pwa)].filter((note) => note !== null) : []), ...powerContent, ...trickContent, ...markContent, ...anomalyContent, ...modeContent),
               ...(previewPanel ? [previewPanel] : []),
             ),
           )],
@@ -412,6 +499,11 @@ export function tutorialScreen(app: App): () => Screen {
           kind: 'action', section: 'anomalies', label: t(`anomaly.${kind}`),
           icon: () => anomalyIcon(kind), selected: () => selectedAnomaly === kind,
           run: () => { selectedAnomaly = kind; app.menu.rebuild(); },
+        })),
+        ...modes.map((mode): MenuItem => ({
+          kind: 'action', section: 'modes', label: t(`mode.${mode}`),
+          icon: () => modeIcon(mode), selected: () => selectedMode === mode,
+          run: () => { selectedMode = mode; app.menu.rebuild(); },
         })),
         ...(hasPreview ? [{ kind: 'action' as const, section: 'preview-action', label: t('tutorial.preview.replay'), run: () => { if (timeline) timeline.value = '0'; preview?.replay(); } }] : []),
         { kind: 'action', section: 'actions', label: t('onboarding.continue'), run: () => app.playTutorial() },
