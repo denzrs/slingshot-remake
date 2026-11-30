@@ -765,6 +765,17 @@
   color: var(--bone);
 }
 
+/* A part under a lesson's heading, such as the keys and tips hung under the aiming page. */
+.tutorial__section {
+  margin: 22px 0 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sodium);
+}
+
 .keys-table {
   width: 100%;
   margin: 16px 0 18px;
