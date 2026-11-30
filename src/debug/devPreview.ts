@@ -132,7 +132,8 @@ const LIVE_AIM_SECONDS = [3.5, 5.5] as const;
  * `?preview=bets-live`: the bets played for real, offline. You (ship 0) are out from the start of every round with
  * 1800 points; four pretend players aim at each other by themselves, a few seconds apart. You bet on the round, and
  * Space goes on to the next. `?preview=fans-live` is the same in a room without bets: you root for a ship, cheer
- * it on (G) and call its next shot (T, D, X). The pretend players shot down root, call and cheer too.
+ * it on (G) and call its next shot (T, D, X). The pretend players shot down root, call and cheer too. The bar on top
+ * (`mountViewSwitch`) shows the match as another ship or a spectator.
  */
 function betsLive(betting: boolean): Match {
   const seats = ['human', 'human', 'human', 'human', 'human', 'off'] as const;
@@ -170,10 +171,10 @@ function betsLive(betting: boolean): Match {
       setTimeout(() => shoot(e.player), (least + Math.random() * (most - least)) * 1000);
     }
   });
-  // The pretend players shot down root for somebody too, and cheer now and then.
+  // The pretend players shot down root for somebody too, and cheer now and then; whoever this screen is, you play.
   setInterval(() => {
     for (const p of match.players) {
-      if (p.id === 0 || p.alive) continue;
+      if ((!match.spectating && p.id === match.viewer) || p.alive) continue;
       const choices = match.fanChoices;
       if (!match.fans.of(p.id) && choices.length) match.follow(p.id, choices[Math.floor(Math.random() * choices.length)]);
       else if (match.canCall(p.id) && match.fans.of(p.id)?.call?.state !== 'open' && Math.random() < 0.6) match.callShot(p.id, (['hit', 'miss', 'hitBy'] as const)[Math.floor(Math.random() * 3)]);
@@ -181,6 +182,7 @@ function betsLive(betting: boolean): Match {
     }
     // And the stands: nine watching, each rooting for somebody in a UFO of their own, cheering now and then.
     for (const seat of match.crowd.seats) {
+      if (seat.id === match.spectatorId) continue;
       const choices = match.fanChoices;
       if (!match.standsFans.of(seat.id) && choices.length) match.follow(seat.id, choices[Math.floor(Math.random() * choices.length)], true);
       else if (Math.random() < 0.25) match.cheerOn(seat.id, true);
