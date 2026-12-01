@@ -20,14 +20,14 @@ The service worker is a template, `scripts/pwa/sw.js`: `vite.config.ts` fills in
 
 ## Extensions in the picture
 
-The core (`sim/`, `game/`, `render/`, `net/` and the Rust relay) is fixed. Extensions are added beside it, in four steps:
+The core (`sim/`, `game/`, `render/`, `net/` and the Rust relay) is fixed. An extension joins it in four steps:
 
 1. An extension is one object in one file, `defineExtension({ ... })`. It reaches the game through `src/extensions/installed.ts` (the files of `bundled/` and `local/`, or `installExtension` from an entry file outside the folders).
-2. `registry.ts` checks each one (`problemsWith`) and says which are on (`enabledExtensions`: opt-in, `?ext=`, `requires` and the platform's entitlements). A broken one is named on the console and left out.
+2. `registry.ts` checks each one (`problemsWith`) and decides which are on (`enabledExtensions`: opt-in, `?ext=`, `requires` and the platform's entitlements). It names a broken one on the console and leaves it out.
 3. `host.ts` starts the ones that are on: it puts what each adds into the core's own registries under `<extension id>:<name>` (power-ups, anomalies, mechanics and CPU levels in `sim/`, rules and looks in `data/`, bonuses and game modes in `game/`, cosmetics, sounds and languages in `platform/`, planet styles and world objects in `sim/` and `render/`), gives observers each match, and puts cards on the launcher. `ExtensionHost.add` starts more later, when a feature is unlocked while the game runs.
-4. The core reads those registries as it reads its own lists. It does not branch on who added an entry, and the physics of a flight does not look at them except through the named stages of a mechanic.
+4. The core reads those registries as it reads its own lists. It never asks who added an entry, and the physics of a flight reaches them only through the named stages of a mechanic.
 
-Online, the relay has its own copy of the names: the operator's manifest (`server/src/manifest.rs`). A client announces the names it has in its connection address, and a table plays by what every client has. The wire, the relay and `RoomRules` stay the core's: an extension does not change them (`docs/extensions.md`, `docs/multiplayer.md`). The guide with runnable examples is [`extending.md`](extending.md), `docs/examples/` holds the examples, and `tests/extensions/walkthrough.test.ts` keeps them working.
+Online, the relay keeps its own list of names: the operator's manifest (`server/src/manifest.rs`). A client announces the names it has in its connection address, and a table plays by what every client has. The wire, the relay and `RoomRules` belong to the core, and an extension leaves them alone (`docs/extensions.md`, `docs/multiplayer.md`). [`extending.md`](extending.md) is the guide, `docs/examples/` holds the examples, and `tests/extensions/walkthrough.test.ts` keeps them working.
 
 ## `ui/`
 

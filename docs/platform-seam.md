@@ -1,6 +1,6 @@
 # The platform seam
 
-The game runs in a browser. A host application runs the same TypeScript core in a web view and answers a few things differently: where files are kept, which features this device may use, where sound comes out, what happens when the app is sent away. Those answers are the **ports** in [`src/platform/ports.ts`](../src/platform/ports.ts). The core reads a port through `platform()` and never reaches for the browser global behind it; the web build's adapter (`WEB_PLATFORM`) does, and a shell replaces what it needs.
+The game runs in a browser. A host application runs the same TypeScript core in a web view and answers a few things its own way: where files are kept, which features this device may use, where sound comes out, what happens when the app is sent away. Those answers are the **ports** in [`src/platform/ports.ts`](../src/platform/ports.ts). The core reads a port through `platform()` and never reaches for the browser global behind it; the web build's adapter (`WEB_PLATFORM`) does, and a shell replaces what it needs.
 
 ```ts
 setPlatform({ storage, entitlements, audio, lifecycle });   // before the game starts; what it leaves out stays the web build's
