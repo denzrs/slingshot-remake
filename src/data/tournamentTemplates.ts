@@ -1,5 +1,6 @@
 import { isGameMode, type GameMode } from '../sim/modes';
-import { isLegal, RULE_KEYS, roomRulesFrom, specOf, type RoomRules } from './roomRules';
+import { isLegal, RULE_KEYS, roomRulesFrom, specOf, type RoomRules, type TableRules } from './roomRules';
+import { platform } from '../platform/ports';
 
 /**
  * A tournament's general settings, kept to make the next one alike: the team size and what each level of the bracket plays.
@@ -57,7 +58,7 @@ function stageRulesFrom(value: unknown): RoomRules | null {
   if (!isObject(value)) return null;
   for (const [key, rule] of Object.entries(value)) {
     if (!(RULE_KEYS as readonly string[]).includes(key)) return null;
-    if (!isLegal(specOf(key as keyof RoomRules), rule)) return null;
+    if (!isLegal(specOf(key as keyof TableRules), rule)) return null;
   }
   const rules = roomRulesFrom(value as Partial<RoomRules>);
   // A tournament match has to end.
@@ -124,7 +125,7 @@ const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(
 export function loadTemplates(): TournamentTemplate[] {
   let saved: unknown;
   try {
-    saved = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    saved = JSON.parse(platform().storage.getItem(KEY) ?? '[]');
   } catch {
     return [];
   }
@@ -140,7 +141,7 @@ export function loadTemplates(): TournamentTemplate[] {
 
 function writeTemplates(templates: TournamentTemplate[]): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(templates.map(({ id, name, teamSize, stages }) => ({ id, name, teamSize, stages }))));
+    platform().storage.setItem(KEY, JSON.stringify(templates.map(({ id, name, teamSize, stages }) => ({ id, name, teamSize, stages }))));
     return true;
   } catch {
     return false;

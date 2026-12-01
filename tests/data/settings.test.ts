@@ -270,6 +270,13 @@ describe('Graphics look', () => {
     storage({ look: 'sepia' });
     expect(loadSettings().look).toBe('classic');
   });
+
+  it('keeps the name of an extension\'s look that this build does not have, so a visit without the extension does not wipe the choice', () => {
+    storage({ look: 'away-ext:scope' });
+    expect(loadSettings().look).toBe('away-ext:scope');
+    storage({ look: 'Away Ext:scope' });
+    expect(loadSettings().look).toBe('classic');
+  });
 });
 
 describe('killcam settings', () => {

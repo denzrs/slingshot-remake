@@ -1,8 +1,10 @@
-import type { CpuLevel } from '../sim/ai';
+import { isCpuLevel, type CpuLevel } from '../sim/cpu-levels';
 import { AIM, DEBRIS, MAX_PLAYERS, type Debris } from '../sim/config';
-import { detectLang, isLang, type Lang } from '../platform/i18n';
+import { detectLang, isLangCode } from '../platform/i18n';
 import { lookFrom, type Look } from './look';
+import { copyExtra, extraFrom } from './extraRules';
 import { DEFAULT_ROOM_RULES, rulesOf, roomRulesFrom, type RoomRules } from './roomRules';
+import { platform } from '../platform/ports';
 
 /** Who flies a seat: a person at the keyboard, a CPU of some strength, or nobody. */
 export type Seat = 'human' | CpuLevel | 'off';
@@ -41,7 +43,8 @@ export interface Settings extends RoomRules {
   gamepad: boolean;
   menuSounds: boolean;
   gameSounds: boolean;
-  language: Lang;
+  /** `de`, `en` or the id of a language an extension adds. A code this build lacks is kept (the pack may be back) and the browser's language is used meanwhile (`setLang`). */
+  language: string;
   /** 0 = free for all, otherwise the number of teams (2 or 3). */
   teamMode: number;
   /** Team per seat (0-based), MAX_PLAYERS long; only read in team mode. */
@@ -84,7 +87,7 @@ export const SETTINGS_KEY = 'slingshot.settings.v1';
 /** Whether this device has kept settings before, which tells a returning player from a new one. */
 export function hasSavedSettings(): boolean {
   try {
-    return localStorage.getItem(SETTINGS_KEY) !== null;
+    return platform().storage.getItem(SETTINGS_KEY) !== null;
   } catch {
     return false;
   }
@@ -92,14 +95,15 @@ export function hasSavedSettings(): boolean {
 
 export function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw = platform().storage.getItem(SETTINGS_KEY);
     if (raw) {
       const { sound: legacySoundValue, ...parsed } = JSON.parse(raw) as Partial<Settings> & { sound?: unknown };
       const s: Settings = { ...DEFAULT_SETTINGS, ...parsed, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams] };
       const legacySound = typeof legacySoundValue === 'boolean' ? legacySoundValue : undefined;
       s.menuSounds = typeof parsed.menuSounds === 'boolean' ? parsed.menuSounds : legacySound ?? DEFAULT_SETTINGS.menuSounds;
       s.gameSounds = typeof parsed.gameSounds === 'boolean' ? parsed.gameSounds : legacySound ?? DEFAULT_SETTINGS.gameSounds;
-      if (Array.isArray(parsed.seats)) parsed.seats.slice(0, MAX_PLAYERS).forEach((seat, i) => (s.seats[i] = seat));
+      // A seat is a person, nobody, or a CPU level: one of the game's, or spelled like an extension's (which stays saved while that extension is off: it plays as Newton until it is back). Anything else is the default seat.
+      if (Array.isArray(parsed.seats)) parsed.seats.slice(0, MAX_PLAYERS).forEach((seat, i) => (s.seats[i] = seat === 'human' || seat === 'off' || isCpuLevel(seat) ? seat : DEFAULT_SETTINGS.seats[i]));
       if (Array.isArray(parsed.seatTeams)) parsed.seatTeams.slice(0, MAX_PLAYERS).forEach((team, i) => (s.seatTeams[i] = team));
       if (![0, 2, 3].includes(s.teamMode)) s.teamMode = 0;
       for (const key of ['contours', 'particles', 'stepDownDetail', 'aimCardDodge', 'menuBackground', 'statsTicker', 'lessMenuMotion', 'colorblind', 'gamepad', 'menuSounds', 'gameSounds'] as const) {
@@ -110,8 +114,11 @@ export function loadSettings(): Settings {
       if (s.touchControls !== 'stick') s.touchControls = 'wheel';
       if (!Object.hasOwn(DEBRIS, s.debris)) s.debris = DEFAULT_SETTINGS.debris;
       // The rules of the game: only what the game still offers, anything else back to the standard ones.
+      delete s.extra;
       Object.assign(s, roomRulesFrom(parsed));
-      s.language = isLang(parsed.language) ? parsed.language : detectLang();
+      // The rules of extensions are not registered yet: what was saved for them waits for `restoreExtraRules`.
+      savedExtra = parsed.extra;
+      s.language = isLangCode(parsed.language) ? parsed.language : detectLang();
       if (activeSeats(s).length < 2) s.seats = [...DEFAULT_SETTINGS.seats];
       // A copy still holding the old default line-up was never changed by the player: it moves to the new one, once.
       if (parsed.crewDefault !== CREW_DEFAULT && s.teamMode === 0 && s.seats.every((seat, i) => seat === CREW_DEFAULT_1[i])) s.seats = [...DEFAULT_SETTINGS.seats];
@@ -124,17 +131,30 @@ export function loadSettings(): Settings {
   return { ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() };
 }
 
+/** What was saved for the rules of extensions, kept until they are registered (the settings are loaded before the extensions start). */
+let savedExtra: unknown;
+
+/** Puts back what was saved for the rules of extensions, once they are registered: only the rules this build has, at legal values. */
+export function restoreExtraRules(settings: Settings): void {
+  const extra = { ...extraFrom(savedExtra), ...settings.extra };
+  if (Object.keys(extra).length) settings.extra = extra;
+}
+
 /** The power a ship starts a round with — or shoots with when it is fixed — never above the cap. */
 export const startPower = (s: Pick<Settings, 'fixedPower' | 'fixedPowerLevel' | 'maxPower'>): number => Math.min(s.fixedPower ? s.fixedPowerLevel : AIM.DEFAULT_POWER, s.maxPower);
 
 /** The copy a match plays by, so changing the setup later never alters a game in progress. */
 export function cloneSettings(s: Settings): Settings {
-  return { ...s, seats: [...s.seats], seatTeams: [...s.seatTeams], powerUpKinds: [...s.powerUpKinds], anomalies: [...s.anomalies] };
+  const copy: Settings = { ...s, seats: [...s.seats], seatTeams: [...s.seatTeams], powerUpKinds: [...s.powerUpKinds], anomalies: [...s.anomalies] };
+  const extra = copyExtra(s.extra);
+  if (extra) copy.extra = extra;
+  else delete copy.extra;
+  return copy;
 }
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    platform().storage.setItem(SETTINGS_KEY, JSON.stringify(s));
   } catch {
     // Not fatal: settings just won't survive a reload.
   }

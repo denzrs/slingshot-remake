@@ -7,7 +7,7 @@ import { COLORS, TEAMS } from '../sim/config';
  */
 
 /** The colours a player can be told apart by. */
-interface Palette {
+export interface Palette {
   /** One per seat. */
   players: readonly string[];
   /** One family per team: its colour, then a lighter and a darker shade for the other members. */
@@ -37,12 +37,60 @@ export const PALETTES = { standard: STANDARD, colorblind: COLORBLIND } as const;
 export type PaletteName = keyof typeof PALETTES;
 
 let current: Palette = STANDARD;
+/** Which of the game's two the settings ask for: colour-blind sight always wins over a palette somebody chose. */
+let base: PaletteName = 'standard';
+/** Palettes added from outside the game (an extension's colour set), by name. */
+const added = new Map<string, Palette>();
+let chosen: string | null = null;
 /** A tournament match's teams' own colours, as families like `Palette.teams`; null outside one. */
 let ownTeams: readonly (readonly string[])[] | null = null;
 
 /** Switches every colour of a player at once: ships read theirs from here each time they are drawn. */
 export function setPalette(name: PaletteName): void {
-  current = PALETTES[name];
+  base = name;
+  current = resolve();
+}
+
+/** The colour-blind palette when the settings ask for it, else the one that was chosen, else the game's own. */
+function resolve(): Palette {
+  if (base === 'colorblind') return PALETTES.colorblind;
+  return (chosen !== null ? added.get(chosen) : undefined) ?? STANDARD;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** What is wrong with a palette, in words; empty when the game can use it. */
+export function paletteProblems(palette: Palette): string[] {
+  const problems: string[] = [];
+  const { players, teams, danger } = palette;
+  if (players.length !== STANDARD.players.length) problems.push(`It needs ${STANDARD.players.length} player colours, not ${players.length}.`);
+  if (teams.length < STANDARD.teams.length) problems.push(`It needs ${STANDARD.teams.length} teams.`);
+  if (teams.some((family) => family.length < 3)) problems.push('Each team needs three shades.');
+  const colours = [...players, ...teams.flat(), danger];
+  if (colours.some((colour) => !HEX.test(colour))) problems.push('Every colour is written as #rrggbb.');
+  return problems;
+}
+
+/**
+ * Adds a palette under a name, for `choosePalette`. Returns what is wrong with it, or nothing; it is not added while
+ * anything is wrong, or when the name is taken (the game's own two included).
+ */
+export function registerPalette(name: string, palette: Palette): string[] {
+  if (name in PALETTES || added.has(name)) return [`The name ${name} is taken.`];
+  const problems = paletteProblems(palette);
+  if (!problems.length) added.set(name, palette);
+  return problems;
+}
+
+/** The names of the palettes that were added, in the order they were. */
+export const addedPalettes = (): string[] => [...added.keys()];
+
+/** Uses an added palette for every colour of a player, or the game's own again with null. False for a name nobody added. */
+export function choosePalette(name: string | null): boolean {
+  if (name !== null && !added.has(name)) return false;
+  chosen = name;
+  current = resolve();
+  return true;
 }
 
 /** `hex` moved toward white (amount > 0) or black (amount < 0), by that share. */

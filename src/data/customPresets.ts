@@ -1,6 +1,7 @@
 import type { RoomRules } from './roomRules';
 import type { GameMode } from '../sim/modes';
 import { defaultRoomRules, roomRulesFrom } from './roomRules';
+import { platform } from '../platform/ports';
 
 /**
  * What the player keeps of the presets, in this browser only; local games and online rooms share it. Per mode there are
@@ -36,7 +37,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 
 function readAll(): Saved {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const saved = JSON.parse(platform().storage.getItem(KEY) ?? 'null');
     return isObject(saved) ? (saved as Saved) : {};
   } catch {
     return {};
@@ -45,7 +46,7 @@ function readAll(): Saved {
 
 function writeMode(mode: GameMode, saved: SavedMode): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...readAll(), [mode]: saved }));
+    platform().storage.setItem(KEY, JSON.stringify({ ...readAll(), [mode]: saved }));
   } catch {
     // Storage blocked: the rules stay in play for now, but nothing is there next time.
   }
