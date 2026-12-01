@@ -44,6 +44,8 @@ For a new or changed match preset idea, follow [`add-game-preset`](.agents/skill
 
 To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: start with [`docs/extending.md`](docs/extending.md) (the guide and runnable examples in `docs/examples/`), then [`docs/extensions.md`](docs/extensions.md) (the reference). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension does not touch `src/net/`, `server/` or the rules a room shares.
 
+`tests/extensions/seams.test.ts` guards the extension layer: it fails when a field is added to `Extension` without being classified (online or local), read by the host or registry, listed in the relay manifest if a room shares it, and written up in `docs/extending.md` and `docs/extensions.md`.
+
 ## Simulation
 
 `tests/golden/` flies hundreds of flights, volleys and whole CPU matches from fixed seeds and compares each with what it did when it was recorded (`tests/golden/records/`). A change to `src/sim/` or to a match that is meant to leave every flight as it was (a refactor, a hook nothing uses yet) must leave them green; one that is meant to change a flight records the new ones with `UPDATE_GOLDEN=1 npx vitest run tests/golden`, and the commit says why. `npm run bench:sim` measures what a step costs: run it before and after a change to `Shot.step`.

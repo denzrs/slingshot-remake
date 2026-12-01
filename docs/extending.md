@@ -73,6 +73,9 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | A language | `languages` | [`language.ts`](examples/language.ts) | [Languages of your own](extensions.md#languages-of-your-own) |
 | A chapter of the help | `helpPages` | [`help.ts`](examples/help.ts) | [Help and tutorial pages](extensions.md#help-and-tutorial-pages) |
 | Things in the world (a mirror, a wall, a portal) | `worldObjects` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Things in the world](extensions.md#things-in-the-world) |
+| Colour sets for the players and ship designs | `palettes`, `ships` | none yet: the shapes are in the reference | [Colour sets and ship designs](extensions.md#colour-sets-and-ship-designs) |
+| A force, drag or touch on every flight, and a picture that goes with it | `mechanics`, `fieldLayers` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Mechanics on a flying shot](extensions.md#mechanics-on-a-flying-shot) |
+| Something to run once when the game starts, such as putting a saved choice back | `start` | none yet: the reference shows it | [Remembering things](extensions.md#remembering-things) |
 | Effects and sounds for your power-ups and anomalies | `effects`, `sounds` | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) | [Effects and sounds](extensions.md#effects-and-sounds) |
 | Something that watches a match, or a page in the menu | `observe`, `page`, `mode` | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts), [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) | the top of the reference |
 
