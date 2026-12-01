@@ -301,10 +301,48 @@ impl RoomManager {
             &|conn, id| self.net.extra_rules(conn).contains(&id),
             &known_rules,
         );
-        if power_ups.is_empty() && anomalies.is_empty() && rules.is_empty() {
+        // The extras the host chooses nothing of (a bonus on a kill, a planet style, a sun kind) play when every client at the table has
+        // them: so they fall away for those who lack them as soon as somebody here has them, and are no news while nobody does.
+        let held = |known: Vec<&'static str>, has: &dyn Fn(u64, &str) -> bool| -> Value {
+            Value::Array(
+                known
+                    .into_iter()
+                    .filter(|name| present.iter().any(|(conn, _)| has(*conn, name)))
+                    .map(|name| json!(name))
+                    .collect(),
+            )
+        };
+        let has_bonus = |conn: u64, kind: &str| self.net.bonuses(conn).contains(&kind);
+        let bonuses = cuts(
+            &held(crate::protocol::extra_bonuses(), &has_bonus),
+            &has_bonus,
+            &crate::protocol::extra_bonuses(),
+        );
+        let worlds: Vec<(crate::worlds::Kind, Vec<Value>)> = crate::worlds::Kind::ALL
+            .into_iter()
+            .map(|kind| {
+                let has = move |conn: u64, name: &str| self.net.worlds(conn, kind).contains(&name);
+                let known = crate::worlds::known(kind);
+                (kind, cuts(&held(known.clone(), &has), &has, &known))
+            })
+            .collect();
+        if power_ups.is_empty()
+            && anomalies.is_empty()
+            && rules.is_empty()
+            && bonuses.is_empty()
+            && worlds.iter().all(|(_, list)| list.is_empty())
+        {
             return None;
         }
         let mut table = json!({});
+        if !bonuses.is_empty() {
+            table["bonuses"] = Value::Array(bonuses);
+        }
+        for (kind, list) in worlds {
+            if !list.is_empty() {
+                table[kind.field()] = Value::Array(list);
+            }
+        }
         if !power_ups.is_empty() {
             table["powerUps"] = Value::Array(power_ups);
         }

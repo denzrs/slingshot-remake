@@ -339,6 +339,10 @@ export interface TableCuts {
   anomalies?: TableCut[];
   /** The rules of extensions the host gave a value, by their names (`mine:drag`). */
   rules?: TableCut[];
+  /** The extras of extensions a kill pays, the planet styles and the sun kinds: nothing the host chose, but each plays only when every client at the table has it. */
+  bonuses?: TableCut[];
+  planetStyles?: TableCut[];
+  sunKinds?: TableCut[];
 }
 
 export interface RoomInfo extends RoomLook {

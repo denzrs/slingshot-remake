@@ -68,6 +68,14 @@ describe('what the lobby says when the table cannot play the host\'s choice', ()
   });
 });
 
+describe('what nobody chose', () => {
+  it('names the bonuses, planet styles and sun kinds that fall away, by the id where this build does not know them', () => {
+    setLang('en');
+    expect(tableNotes({ bonuses: [{ kind: 'mine:far-hit', lacking: ['Ann'] }], planetStyles: [{ kind: 'mine:prism', lacking: ['Ann'] }] }))
+      .toEqual(['mine:far-hit and mine:prism are left out: not available for Ann.']);
+  });
+});
+
 describe('the note in the briefing', () => {
   afterEach(removeFakeDom);
 

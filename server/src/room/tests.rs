@@ -3237,6 +3237,33 @@ fn a_table_pays_the_extras_every_client_has() {
 }
 
 #[test]
+fn the_lobby_is_told_which_bonuses_fall_away_for_whom_once_somebody_has_them() {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_bonuses(1, &names(&["mine:far-hit", "pro:ace"]));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &create("Host", None));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    // Alone, the host has all of it.
+    assert!(room.get("table").is_none());
+    let room_id = room["id"].as_str().unwrap().to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_bonuses(2, &names(&["pro:ace"]));
+    drain_json(&mut guest_rx);
+    rooms.handle(2, &json!({"type":"join_room","roomId":room_id,"name":"Anna"}));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(room["table"], json!({ "bonuses": [{ "kind": "mine:far-hit", "lacking": ["Anna"] }] }));
+    // Nobody at the table has a bonus the operator listed: no news.
+    let mut plain = RoomManager::new();
+    let mut rx = connect(&mut plain, 1);
+    drain_json(&mut rx);
+    plain.handle(1, &create("Host", None));
+    assert!(take_type(&drain_json(&mut rx), "room_update")["room"].get("table").is_none());
+}
+
+#[test]
 fn an_extra_the_relay_was_not_told_about_is_dropped_from_what_a_client_has() {
     crate::protocol::allow_test_power_ups();
     let mut rooms = RoomManager::new();

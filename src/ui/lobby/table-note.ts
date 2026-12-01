@@ -2,6 +2,8 @@ import { pick, t } from '../../platform/i18n';
 import type { TableCuts } from '../../net/net';
 import { anomalyName } from '../../render/anomaly-art';
 import { ruleDefinition } from '../../data/extraRules';
+import { bonusName } from '../../game/bonuses';
+import type { AnyBonus } from '../../sim/config';
 import { powerUpName } from '../../render/powerup-art';
 import type { AnyAnomaly } from '../../sim/anomalies';
 import type { AnyPowerUp } from '../../sim/powerups';
@@ -29,6 +31,10 @@ export function tableNotes(table: TableCuts | undefined): string[] {
     ...(table.anomalies ?? []).map((cut) => ({ name: anomalyName(cut.kind as AnyAnomaly), lacking: cut.lacking })),
     // A rule of an extension this client does not have is shown by its id.
     ...(table.rules ?? []).map((cut) => ({ name: (ruleDefinition(cut.kind) ? pick(ruleDefinition(cut.kind)!.label) : cut.kind), lacking: cut.lacking })),
+    // Extras nobody chose: they play when everybody has them. A planet style or sun kind is shown by its id.
+    ...(table.bonuses ?? []).map((cut) => ({ name: bonusName(cut.kind as AnyBonus), lacking: cut.lacking })),
+    ...(table.planetStyles ?? []).map((cut) => ({ name: cut.kind, lacking: cut.lacking })),
+    ...(table.sunKinds ?? []).map((cut) => ({ name: cut.kind, lacking: cut.lacking })),
   ].filter((cut) => cut.lacking.length > 0);
   const groups = new Map<string, { names: string[]; lacking: string[] }>();
   for (const cut of cuts) {
