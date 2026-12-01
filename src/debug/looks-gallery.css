@@ -27,6 +27,8 @@ body {
 header { display: grid; gap: 20px; }
 h1 { font-family: var(--display); font-weight: 800; font-size: clamp(40px, 7vw, 72px); line-height: 0.95; margin: 0; letter-spacing: 0.02em; text-transform: uppercase; text-wrap: balance; }
 .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+/* Four looks (the three of the game and one of an extension): two and two where four do not fit in a row, never three and a lone one. */
+@media (max-width: 990px) { .legend:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, 1fr); } }
 .legend li { border-top: 2px solid var(--line); padding-top: 10px; display: grid; gap: 2px; min-width: 0; }
 .legend b { font-family: var(--display); font-size: 22px; letter-spacing: 0.04em; text-transform: uppercase; font-weight: 800; }
 .legend span { color: var(--dim); font-size: 13px; }
