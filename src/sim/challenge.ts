@@ -1,9 +1,10 @@
 import { AIM, CHALLENGE, FIELD, NEBULA, SCORING, type Anomaly } from './config';
-import { Shot, simulateShot, type Planet, type Ship, type ShotEnd, type ShotRules, type World } from './physics';
+import { Shot, type Planet, type Ship, type ShotEnd, type ShotRules, type World } from './physics';
 import { anomalyRules } from './anomalies';
 import { POWER_UP } from './powerups';
 import { createRng, hashSeed, pick, range, shuffle, type Rng } from './rng';
-import { generateWorld } from './world';
+import { generateWorld, layoutWorld, type PlacedPlanet } from './world';
+import { generateObjects, objectAt, objectLabel, objectProblems, type ObjectGenerator, type WorldObject } from './objects';
 
 /**
  * The daily challenge: five sectors, each a fresh battlefield with stationary targets, the same for
@@ -369,9 +370,19 @@ export function sectorRules(spec: SectorSpec): ShotRules {
 interface Load {
   rules: ShotRules;
   plasma: boolean;
+  /** The extension power-up the shot carries, if any. */
+  rider?: string;
 }
 
-const loadOf = (spec: SectorSpec): Load => ({ rules: sectorRules(spec), plasma: spec.ammo === 'plasma' });
+/** What the pilot's flights play by in a sector, with rules from outside laid over them (`extraAnomalies` add up, the rest is replaced). */
+function loadOf(spec: SectorSpec, over?: Partial<ShotRules>): Load {
+  const rules = sectorRules(spec);
+  if (over) {
+    const extraAnomalies = rules.extraAnomalies && over.extraAnomalies ? [...new Set([...rules.extraAnomalies, ...over.extraAnomalies])] : undefined;
+    Object.assign(rules, over, extraAnomalies ? { extraAnomalies } : {});
+  }
+  return { rules, plasma: spec.ammo === 'plasma' };
+}
 
 // ————————————————————————————— Ranking —————————————————————————————
 
@@ -393,7 +404,7 @@ export function rankOf(score: number, challenge: Challenge): number {
 // ————————————————————————————— Building a sector —————————————————————————————
 
 /** A known way to hit one target: proof that the sector can be solved. */
-interface Solution {
+export interface Solution {
   /** Index into `world.ships`. */
   target: number;
   angle: number;
@@ -402,6 +413,10 @@ interface Solution {
   window: number;
   /** The straight line to the target is blocked by a planet. */
   blocked: boolean;
+  /** The power-up (of an extension) the shot has to carry. Left out for a plain shot, and on every solution of a daily. */
+  rider?: string;
+  /** Targets that must be down first (this one stands behind them). Left out when it can be hit with all of them standing. */
+  after?: number[];
 }
 
 export interface Sector {
@@ -409,6 +424,312 @@ export interface Sector {
   /** Ship 0 is the player, the rest are targets. Treat as read-only; clone before playing. */
   world: World;
   solutions: Solution[];
+}
+
+/** What a sector laid out by hand says: where everything stands, how many shots there are, and the rules it plays by. */
+export interface SectorLayout {
+  /** Where the sector stands in its run; 0 by default. */
+  index?: number;
+  /** The planets, black holes (they do not grow) and ship positions: the pilot first, then one per target. */
+  planets: readonly PlacedPlanet[];
+  holes?: readonly { x: number; y: number; radius: number; mass: number }[];
+  /** What extensions put on the field (`sim/objects.ts`): mirrors, walls, bumpers. Plain data; they act in every flight, the proof's included. */
+  objects?: readonly WorldObject[];
+  pilot: { x: number; y: number };
+  targets: readonly { x: number; y: number }[];
+  /** Shots the sector allows. */
+  shots: number;
+  /** What the sector plays by, when it is not the plain field. */
+  rules?: Partial<Pick<SectorSpec, 'bounce' | 'loop' | 'invisible' | 'fixedPower' | 'gravity' | 'ammo' | 'flightTime' | 'anomalies' | 'difficulty'>>;
+}
+
+/** What is wrong with a layout, in words; empty when it can be played. */
+export function layoutProblems(layout: SectorLayout): string[] {
+  const problems: string[] = [];
+  const { width, height } = FIELD;
+  const inField = (x: number, y: number, margin = 0) => x >= margin && y >= margin && x <= width - margin && y <= height - margin;
+  if (!layout.targets.length) problems.push('There is no target.');
+  if (!Number.isInteger(layout.shots) || layout.shots < 1) problems.push('The sector needs at least one shot.');
+  const ships = [layout.pilot, ...layout.targets];
+  ships.forEach((ship, i) => {
+    const name = i === 0 ? 'The pilot' : `Target ${i}`;
+    if (!inField(ship.x, ship.y)) problems.push(`${name} is outside the field.`);
+    for (const planet of layout.planets) {
+      if (Math.hypot(ship.x - planet.x, ship.y - planet.y) < planet.radius) problems.push(`${name} is inside a planet.`);
+    }
+    const inside = objectAt(layout.objects, ship.x, ship.y, AIM_CLEARANCE);
+    if (inside) problems.push(`${name} is inside a ${objectLabel(inside)}.`);
+    ships.slice(i + 1).forEach((other, j) => {
+      if (Math.hypot(ship.x - other.x, ship.y - other.y) < 20) problems.push(`${name} and target ${i + j + 1} are on top of each other.`);
+    });
+  });
+  for (const planet of layout.planets) {
+    if (!(planet.radius > 0)) problems.push('A planet has no size.');
+    if (!inField(planet.x, planet.y)) problems.push('A planet is outside the field.');
+  }
+  for (const object of layout.objects ?? []) problems.push(...objectProblems(object));
+  return [...new Set(problems)];
+}
+
+/**
+ * A sector with everything where somebody put it, in place of one grown from a seed. The targets are not proven
+ * reachable (`solutions` is empty) unless `prove` is given: `true` or the options of `proveSector` fly shots to find a way
+ * to each target and keep what they found in `solutions`. What `layoutProblems` can tell is only whether the layout makes
+ * sense; `checkLayout` says in words which targets cannot be reached. Throws on a layout that makes no sense.
+ */
+export function layoutSector(layout: SectorLayout, prove?: boolean | ProveOptions): Sector {
+  const problems = layoutProblems(layout);
+  if (problems.length) throw new Error(`A sector cannot be laid out: ${problems.join(' ')}`);
+  const index = layout.index ?? 0;
+  const spec: SectorSpec = {
+    index,
+    seed: hashSeed('layout', index, layout.planets.length, layout.targets.length, layout.pilot.x, layout.pilot.y),
+    difficulty: 3,
+    targets: layout.targets.length,
+    planets: [layout.planets.length, layout.planets.length],
+    shots: layout.shots,
+    bounce: false,
+    invisible: false,
+    fixedPower: false,
+    hole: (layout.holes?.length ?? 0) > 0,
+    gravity: 1,
+    flak: false,
+    nebulae: 0,
+    ammo: null,
+    ...layout.rules,
+  };
+  const world = layoutWorld({ planets: layout.planets, ships: [layout.pilot, ...layout.targets], holes: layout.holes, objects: layout.objects });
+  for (const planet of world.planets) planet.mass *= spec.gravity;
+  const sector: Sector = { spec, world, solutions: [] };
+  if (prove) sector.solutions = proveSector(sector, prove === true ? {} : prove).solutions;
+  return sector;
+}
+
+/** What a layout is worth: what is wrong with it, and the sector and proof when it can be played. The editor's call. */
+export interface LayoutCheck {
+  /** Everything wrong, in words: `layoutProblems`, and a target that no shot was found for. Empty when the sector can be played and solved. */
+  problems: string[];
+  /** Null when the layout makes no sense (`layoutProblems` is not empty). */
+  sector: Sector | null;
+  proof: SectorProof | null;
+}
+
+/** `layoutProblems` and `proveSector` in one: never throws, so an editor can show what is wrong while somebody is still placing things. */
+export function checkLayout(layout: SectorLayout, options: ProveOptions = {}): LayoutCheck {
+  const problems = layoutProblems(layout);
+  if (problems.length) return { problems, sector: null, proof: null };
+  const sector = layoutSector(layout);
+  const proof = proveSector(sector, options);
+  sector.solutions = proof.solutions;
+  return { problems: proof.problems, sector, proof };
+}
+
+// ————————————————————————————— Proving a sector —————————————————————————————
+
+export interface ProveOptions {
+  /**
+   * Rules laid over the sector's own: `{ extra: true }` lets the mechanics of extensions act, `extraAnomalies` names the
+   * anomalies of extensions the match plays by. Without them the proof flies the plain rules.
+   */
+  rules?: Partial<ShotRules>;
+  /**
+   * Power-ups of extensions (`mine:ghost`) to try, in this order, for a target that no plain shot reaches. A target
+   * is proven by the first rider that unlocks it, and the rider is named in the proof. The game's own power-ups are not tried.
+   */
+  riders?: readonly string[];
+  /** Degrees between the angles of a sweep; 1 by default. */
+  angleStep?: number;
+  /** How many powers a sweep tries, evenly from 28 to 100; 5 by default. Ignored (one, the fixed power) in a sector with fixed power. */
+  powers?: number;
+  /** The most flights the search may fly in all; 6000 by default (some 1.5 s on a laptop). The window of each witness takes up to 18 more. */
+  budget?: number;
+}
+
+export interface TargetProof {
+  /** The ship's place in `world.ships` (1 is the first target). */
+  target: number;
+  reachable: boolean;
+  /** The witness: a shot that hits. */
+  shot?: { angle: number; power: number; rider?: string; after?: number[] };
+  /** How forgiving the witness is, see `Solution.window`. */
+  window?: number;
+}
+
+export interface SectorProof {
+  /** One entry per target, in order. */
+  targets: TargetProof[];
+  /** The witnesses as the sector keeps them (`Sector.solutions`). */
+  solutions: Solution[];
+  /** The targets for which no shot was found. */
+  unreachable: number[];
+  /** False when the budget ran out before the search was through: an unreachable target may still have a shot. */
+  complete: boolean;
+  /** Flights flown by the search. */
+  flights: number;
+  /** What is wrong, in words ("Target 2 cannot be reached with these rules."); empty when every target has a shot. */
+  problems: string[];
+  /** What is worth knowing about a proof that went through: a target that needs a rider, or that stands behind another. */
+  notes: string[];
+}
+
+/** Where a sweep stops to look closer, and how close it was. */
+interface Near {
+  d2: number;
+  angle: number;
+  power: number;
+}
+
+interface Witness {
+  angle: number;
+  power: number;
+}
+
+const PROVE_POWER = { MIN: 28, MAX: 100 };
+const REFINE_FROM = 3;
+const REFINE_ROUNDS = 10;
+
+const wrapAngle = (a: number): number => round2(((a % 360) + 360) % 360);
+
+/**
+ * Looks for a shot to each of `wanted` (indices into `ships`): sweeps angle and power on a grid, then closes in on the
+ * places where a shot passed closest. Every shot that hits a wanted target is kept, whoever it was aimed at. Fills `found`;
+ * stops when everything wanted is found or the budget is spent. Deterministic: the same call flies the same shots.
+ */
+function searchShots(world: World, ships: Ship[], wanted: ReadonlySet<number>, load: Load, spec: SectorSpec, options: ProveOptions, budget: { left: number }, found: Map<number, Witness>): void {
+  const step = Math.max(0.05, options.angleStep ?? 1);
+  const count = Math.max(1, Math.round(360 / step));
+  const powerCount = spec.fixedPower ? 1 : Math.max(1, Math.floor(options.powers ?? 5));
+  const gap = powerCount > 1 ? (PROVE_POWER.MAX - PROVE_POWER.MIN) / (powerCount - 1) : 0;
+  const powers = spec.fixedPower
+    ? [AIM.FIXED_POWER]
+    : Array.from({ length: powerCount }, (_, i) => round2(powerCount > 1 ? PROVE_POWER.MIN + i * gap : AIM.DEFAULT_POWER));
+  const near = new Float64Array(ships.length);
+  const open = () => [...wanted].filter((t) => !found.has(t));
+  const fly = (angle: number, power: number): void => {
+    budget.left--;
+    near.fill(Infinity);
+    const end = flyEnd(world, ships, angle, power, load, near);
+    if (end.kind === 'ship' && wanted.has(end.ship) && !found.has(end.ship)) found.set(end.ship, { angle, power });
+  };
+  // The sweep. A target is not looked for any more once found, but any shot that hits one counts.
+  const closest = new Map<number, Near[]>(open().map((t) => [t, []]));
+  for (const power of powers) {
+    const here = new Map<number, Near>();
+    for (let i = 0; i < count; i++) {
+      if (budget.left <= 0) return;
+      const angle = wrapAngle(i * step);
+      fly(angle, power);
+      for (const t of open()) {
+        const d2 = near[t];
+        if (d2 < (here.get(t)?.d2 ?? Infinity)) here.set(t, { d2, angle, power });
+      }
+    }
+    for (const [t, n] of here) closest.get(t)?.push(n);
+    if (!open().length) return;
+  }
+  // Closing in: from the places where a shot came closest to a target, a pattern search over angle and power that halves its steps when nothing gets closer.
+  for (const t of open()) {
+    const starts = (closest.get(t) ?? []).sort((a, b) => a.d2 - b.d2).slice(0, REFINE_FROM);
+    for (const start of starts) {
+      if (found.has(t)) break;
+      let { d2, angle, power } = start;
+      let da = step / 2;
+      let dp = gap / 2;
+      for (let round = 0; round < REFINE_ROUNDS && da >= 0.005 && !found.has(t); round++) {
+        let moved = false;
+        const moves = dp > 0 ? [[da, 0], [-da, 0], [0, dp], [0, -dp], [da, dp], [-da, -dp], [da, -dp], [-da, dp]] : [[da, 0], [-da, 0]];
+        for (const [sa, sp] of moves) {
+          if (budget.left <= 0) return;
+          const a = wrapAngle(angle + sa);
+          const p = round2(Math.min(PROVE_POWER.MAX, Math.max(PROVE_POWER.MIN, power + sp)));
+          fly(a, p);
+          if (found.has(t)) break;
+          if (near[t] < d2) {
+            d2 = near[t];
+            angle = a;
+            power = p;
+            moved = true;
+          }
+        }
+        if (!moved) {
+          da /= 2;
+          dp /= 2;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Proves, by flying real shots, which targets of a sector can be hit, with the rules the sector plays by and `options.rules`
+ * laid over them (mechanics from extensions among them). Pure, deterministic and bounded: the same sector and options always
+ * give the same proof, in at most `budget` flights. Shots already known (`sector.solutions`) are tried first, one flight each, so a
+ * sector that was grown under the same rules costs next to nothing; the rest is searched on a grid of angles and powers, then
+ * closed in on. A target found is reachable for certain (the witness is a real shot); one not found is only "no shot found"
+ * (`complete` says whether the search was through). A target that no plain shot hits is tried with each of `options.riders`,
+ * and one that stands behind another target is hit once the others are down (`after`).
+ */
+export function proveSector(sector: Sector, options: ProveOptions = {}): SectorProof {
+  const { spec, world } = sector;
+  const ships = world.ships.map((s) => ({ ...s, alive: true }));
+  const targets = ships.map((_, i) => i).slice(1);
+  const plain = loadOf(spec, options.rules);
+  const budget = { left: Math.max(0, Math.floor(options.budget ?? 6000)) };
+  const start = budget.left;
+  const found = new Map<number, Witness & { rider?: string; after?: number[] }>();
+  const sweep = (wanted: ReadonlySet<number>, load: Load, standing: Ship[]): Map<number, Witness> => {
+    const out = new Map<number, Witness>();
+    searchShots(world, standing, wanted, load, spec, options, budget, out);
+    return out;
+  };
+
+  // What the sector already knows: a witness that still hits under these rules is proof enough.
+  for (const known of sector.solutions) {
+    if (!targets.includes(known.target) || found.has(known.target) || budget.left <= 0) continue;
+    const load = { ...plain, ...(known.rider ? { rider: known.rider } : {}) };
+    budget.left--;
+    if (hits(world, ships, known.angle, known.power, known.target, load)) found.set(known.target, { angle: known.angle, power: known.power, ...(known.rider ? { rider: known.rider } : {}) });
+  }
+
+  const unfound = () => new Set(targets.filter((t) => !found.has(t)));
+  if (unfound().size) {
+    const plainFound = sweep(unfound(), plain, ships);
+    for (const [t, w] of plainFound) found.set(t, w);
+    // A target behind another one: hit it once the ones found so far are down.
+    if (unfound().size && found.size) {
+      const down = [...found.entries()].filter(([, w]) => !w.rider).map(([t]) => t);
+      if (down.length) {
+        const standing = ships.map((s, i) => (down.includes(i) ? { ...s, alive: false } : s));
+        for (const [t, w] of sweep(unfound(), plain, standing)) found.set(t, { ...w, after: down });
+      }
+    }
+  }
+  for (const rider of options.riders ?? []) {
+    if (!unfound().size) break;
+    for (const [t, w] of sweep(unfound(), { ...plain, rider }, ships)) found.set(t, { ...w, rider });
+  }
+
+  const unreachable = targets.filter((t) => !found.has(t));
+  const complete = !unreachable.length || budget.left > 0;
+  const solutions: Solution[] = [];
+  const proofs: TargetProof[] = targets.map((target) => {
+    const w = found.get(target);
+    if (!w) return { target, reachable: false };
+    const standing = w.after ? ships.map((s, i) => (w.after!.includes(i) ? { ...s, alive: false } : s)) : ships;
+    const load = { ...plain, ...(w.rider ? { rider: w.rider } : {}) };
+    const window = angleWindow(world, standing, w.angle, w.power, target, load);
+    const blocked = lineBlocked(world, ships[0], ships[target]);
+    solutions.push({ target, angle: w.angle, power: w.power, window, blocked, ...(w.rider ? { rider: w.rider } : {}), ...(w.after ? { after: w.after } : {}) });
+    return { target, reachable: true, shot: { angle: w.angle, power: w.power, ...(w.rider ? { rider: w.rider } : {}), ...(w.after ? { after: w.after } : {}) }, window };
+  });
+  const problems = unreachable.map((t) => (complete
+    ? `Target ${t} cannot be reached with these rules.`
+    : `No shot to target ${t} was found before the search ran out of flights.`));
+  const notes = proofs.flatMap((p) => [
+    ...(p.shot?.rider ? [`Target ${p.target} can only be reached with the power-up ${p.shot.rider}.`] : []),
+    ...(p.shot?.after ? [`Target ${p.target} can only be reached after ${p.shot.after.map((t) => `target ${t}`).join(' and ')} ${p.shot.after.length > 1 ? 'are' : 'is'} down.`] : []),
+  ]);
+  return { targets: proofs, solutions, unreachable, complete, flights: start - budget.left, problems, notes };
 }
 
 /** Hardness each difficulty aims for — see `hardness()`. */
@@ -420,18 +741,25 @@ const MIN_WINDOW = 0.08;
 const WINDOW_PROBES = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56];
 /** A target must be at least this far from every field edge, and below the HUD strip. */
 const EDGE = 46;
+/** How far from an object's body a ship or a target must stand. */
+const AIM_CLEARANCE = 20;
 const TOP = 96;
 
-export function buildSector(spec: SectorSpec): Sector {
+/**
+ * Grows the sector of a spec: a world from its seed, and targets that each have a shot that is known to hit. With `rules`
+ * (`{ extra: true }`, `extraAnomalies`, …) laid over the sector's own, the targets are placed and proven by flying under those
+ * rules instead, so mechanics from outside are part of the proof. Without them the sector is the one every player of the day gets.
+ */
+export function buildSector(spec: SectorSpec, options: { rules?: Partial<ShotRules>; objects?: readonly ObjectGenerator[] } = {}): Sector {
   // A bad layout (no valid placement at all) is vanishingly rare; the retry just keeps it deterministic.
   for (let salt = 0; salt < 8; salt++) {
-    const sector = tryBuild(spec, spec.seed + salt);
+    const sector = tryBuild(spec, spec.seed + salt, options.rules, options.objects);
     if (sector) return sector;
   }
   throw new Error(`Daily sector ${spec.index} (seed ${spec.seed}) has no valid layout`);
 }
 
-function tryBuild(spec: SectorSpec, seed: number): Sector | null {
+function tryBuild(spec: SectorSpec, seed: number, over?: Partial<ShotRules>, objects?: readonly ObjectGenerator[]): Sector | null {
   const world = generateWorld(seed, {
     minPlanets: spec.planets[0],
     maxPlanets: spec.planets[1],
@@ -440,12 +768,14 @@ function tryBuild(spec: SectorSpec, seed: number): Sector | null {
     teams: null,
   });
   for (const p of world.planets) p.mass *= spec.gravity;
-  const load = loadOf(spec);
+  const load = loadOf(spec, over);
   const rng = createRng(hashSeed(seed, 'targets'));
   // The hazards go up before the targets, so every target is placed (and proven reachable) with them in the way.
   const hazards = createRng(hashSeed(seed, 'hazards'));
   if (spec.flak) raiseFlak(world, spec.targets, hazards);
   for (let i = 0; i < spec.nebulae; i++) raiseCloud(world, hazards);
+  // So are the objects of extensions, from a stream of their own: without any, nothing is drawn and the sector is the daily's.
+  if (objects?.length) generateObjects(world, seed, objects);
 
   const ships: Ship[] = [world.ships[0]];
   const solutions: Solution[] = [];
@@ -536,6 +866,7 @@ function candidateSpots(world: World, ships: Ship[], path: Path): { x: number; y
     if (x < EDGE || x > FIELD.width - EDGE || y < TOP || y > FIELD.height - EDGE) continue;
     if (planets.some((p) => Math.hypot(p.x - x, p.y - y) < p.radius + 28)) continue;
     if (holes.some((h) => Math.hypot(h.x - x, h.y - y) < h.radius + 70)) continue;
+    if (world.objects && objectAt(world.objects, x, y, AIM_CLEARANCE)) continue;
     if (ships.some((s, k) => Math.hypot(s.x - x, s.y - y) < (k === 0 ? 170 : 110))) continue;
     out.push({ x, y, curve: path.curve[i] });
   }
@@ -543,9 +874,27 @@ function candidateSpots(world: World, ships: Ship[], path: Path): { x: number; y
 }
 
 /** Does the shot take the target down, and never its own ship? */
-function hits(world: World, ships: Ship[], angle: number, power: number, target: number, { rules, plasma }: Load): boolean {
-  const { end } = simulateShot({ ...world, ships }, 0, angle, power, rules, [], [], false, plasma);
+function hits(world: World, ships: Ship[], angle: number, power: number, target: number, load: Load): boolean {
+  const end = flyEnd(world, ships, angle, power, load);
   return end.kind === 'ship' && end.ship === target;
+}
+
+/**
+ * How a shot of the pilot ends. `near`, when given, is filled with how close it came to each ship (squared) while it was armed:
+ * what a search follows when no shot hits yet.
+ */
+function flyEnd(world: World, ships: Ship[], angle: number, power: number, { rules, plasma, rider }: Load, near?: Float64Array): ShotEnd {
+  const shot = new Shot({ ...world, ships }, 0, angle, power, rules, false, [], false, plasma, rider ?? null);
+  let end: ShotEnd | null = null;
+  while (!end) {
+    end = shot.step();
+    if (near && shot.armed) {
+      for (let i = 1; i < ships.length; i++) {
+        if (ships[i].alive) near[i] = Math.min(near[i], (ships[i].x - shot.x) ** 2 + (ships[i].y - shot.y) ** 2);
+      }
+    }
+  }
+  return end;
 }
 
 /**

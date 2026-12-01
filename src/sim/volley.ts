@@ -15,6 +15,8 @@ export interface VolleyAim {
   pierce?: boolean;
   /** Plasma: the shot is hard to bend and flies through clouds (the plasma power-up). */
   plasma?: boolean;
+  /** The power-up of an extension this shot carries (`mine:ghost`). */
+  rider?: string;
   /** A defense's missile that lost its shot and flies on as a shot of its own: the index of the shot it left. Made by the volley, never aimed. */
   stray?: number;
   /** Fusion: a shot two others melted into. Made by the volley, never aimed. */
@@ -126,7 +128,7 @@ export class Volley {
     this.script = script.map((entry) => ({ ...entry }));
     this.aims = aims.map((aim) => ({ ...aim }));
     this.shots = aims.map((a) => {
-      const shot = new Shot(world, a.player, a.angle, a.power, rules, trackStyle, a.spare, a.pierce, a.plasma);
+      const shot = new Shot(world, a.player, a.angle, a.power, rules, trackStyle, a.spare, a.pierce, a.plasma, a.rider);
       shot.fused = a.fused === true;
       return { shot, owner: a.player, trail: [shot.x, shot.y], fan: a.fan, pierce: a.pierce, plasma: a.plasma, stray: a.stray !== undefined, fused: a.fused, partner: a.partner };
     });

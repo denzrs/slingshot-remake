@@ -1,6 +1,8 @@
 import { FIELD, HORIZON, SOLAR } from './config';
-import type { BlackHole, Planet, PlanetStyle, Ship, World } from './physics';
-import { createRng, intRange, pick, range, shuffle, type Rng } from './rng';
+import type { AnyPlanetStyle, BlackHole, Planet, PlanetStyle, Ship, World } from './physics';
+import { extraStyleFor, placedDensity, shaped, sunSeedFor, tintsOf, type WorldStyles } from './planet-styles';
+import { cloneObject, generateObjects, type ObjectGenerator, type WorldObject } from './objects';
+import { createRng, hashSeed, intRange, pick, range, shuffle, type Rng } from './rng';
 
 /** The colours a planet of each style may be tinted. */
 export const PLANET_TINTS: Record<PlanetStyle, readonly string[]> = {
@@ -69,7 +71,7 @@ export function lockFace(p: Pick<Planet, 'seed' | 'style'>): LockFace | null {
  * and every one that stays rock its look. Away from a sun (`solar` false) no world is tidally locked: an eyeball world stays
  * rock, and a lava or ice world whose seed would lock it takes the next seed that does not.
  */
-function dress(rng: Rng, style: PlanetStyle, small: boolean, solar: boolean): Pick<Planet, 'seed' | 'style' | 'tint'> {
+function dress(rng: Rng, style: PlanetStyle, small: boolean, solar: boolean, extra?: { styles: WorldStyles | undefined; radius: number }): Pick<Planet, 'seed' | 'style' | 'tint'> {
   let seed = Math.floor(rng() * 2 ** 31);
   let look: PlanetStyle = style;
   if (style === 'rocky') {
@@ -85,7 +87,17 @@ function dress(rng: Rng, style: PlanetStyle, small: boolean, solar: boolean): Pi
   }
   // Drawn from the seed, not the world's rng, so the planets after this one are the same either way.
   while (!solar && isLocked({ seed, style: look })) seed = (Math.imul(seed, 0x2c1b3c6d) + 0x297a2d39) >>> 1;
+  // A style an extension asked for takes the place of this one; the tint still takes one draw, so the stream after it is the same.
+  const own = extra && extraStyleFor(extra.styles?.planets, seed, look, extra.radius, solar);
+  if (own) return { seed, style: own.id, tint: pick(rng, own.tints) };
   return { seed, style: look, tint: pick(rng, PLANET_TINTS[look]) };
+}
+
+/** The looks of a planet of exactly this style, where `dress` may turn a rocky one into a variety of rock. */
+function exactly(rng: Rng, style: AnyPlanetStyle): Pick<Planet, 'seed' | 'style' | 'tint'> {
+  let seed = Math.floor(rng() * 2 ** 31);
+  while (isLocked({ seed, style })) seed = (Math.imul(seed, 0x2c1b3c6d) + 0x297a2d39) >>> 1;
+  return { seed, style, tint: pick(rng, tintsOf(style, PLANET_TINTS)) };
 }
 
 const SHIP_CLEARANCE = 110;
@@ -105,6 +117,10 @@ interface WorldOptions {
   solar?: boolean;
   /** Solar System: `maxPlanets` is a ceiling, as on an open field, not the least the mode draws. */
   exactPlanets?: boolean;
+  /** Kinds of world and sun that extensions added, which this match asks for: some planets and the sun may be of them. Left out, the world is the game's own and does not depend on any extension. */
+  worldStyles?: WorldStyles;
+  /** Objects of extensions to lay on the world once it is made (`objects.ts`). Each draws from a stream of its own, so the world is the same with or without them. */
+  objects?: readonly ObjectGenerator[];
 }
 
 /**
@@ -113,6 +129,12 @@ interface WorldOptions {
  * Same seed → same world.
  */
 export function generateWorld(seed: number, opts: WorldOptions): World {
+  const world = generateBase(seed, opts);
+  if (opts.objects?.length) generateObjects(world, seed, opts.objects);
+  return world;
+}
+
+function generateBase(seed: number, opts: WorldOptions): World {
   const rng = createRng(seed);
   if (opts.solar) return generateSolarWorld(rng, opts);
   const { width, height } = FIELD;
@@ -144,16 +166,55 @@ export function generateWorld(seed: number, opts: WorldOptions): World {
 
     const style = styleFor(rng, radius, 40);
     const density = range(rng, 0.75, 1.3);
-    planets.push({
+    planets.push(shaped({
       x,
       y,
       radius,
       mass: density * radius ** 3,
-      ...dress(rng, style, radius <= 40, false),
-    });
+      ...dress(rng, style, radius <= 40, false, opts.worldStyles && { styles: opts.worldStyles, radius }),
+    }));
   }
 
   return { width, height, planets, ships, holes, nebulae: [], wormholes: [], defenses: [], version: 0 };
+}
+
+/** A planet somebody placed: where it is, how big, and optionally how dense it is and what kind of world. Its looks are drawn from `seed`. */
+export interface PlacedPlanet {
+  x: number;
+  y: number;
+  radius: number;
+  /** Mass per radius cubed; 1 by default. */
+  density?: number;
+  /** The game's own style or one an extension added; one this build does not have is tinted and drawn as a plain world. */
+  style?: AnyPlanetStyle;
+  /** What the planet's looks are drawn from; the same seed is the same planet. By default drawn from the planet's place. */
+  seed?: number;
+}
+
+/** A world laid out by hand: no dice, the planets, holes and ships exactly where they were put. Ship 0 is the first player. */
+export function layoutWorld(layout: { planets: readonly PlacedPlanet[]; ships: readonly { x: number; y: number }[]; holes?: readonly BlackHole[]; objects?: readonly WorldObject[] }): World {
+  const planets: Planet[] = layout.planets.map((placed, i) => {
+    const rng = createRng(placed.seed ?? hashSeed('placed-planet', placed.x, placed.y, placed.radius, i));
+    return shaped({
+      x: placed.x,
+      y: placed.y,
+      radius: placed.radius,
+      mass: (placed.density ?? placedDensity(placed.style)) * placed.radius ** 3,
+      ...(placed.style ? exactly(rng, placed.style) : dress(rng, styleFor(rng, placed.radius, 40), placed.radius <= 40, false)),
+    }, 1, false);
+  });
+  return {
+    width: FIELD.width,
+    height: FIELD.height,
+    planets,
+    ships: layout.ships.map(({ x, y }) => ({ x, y, alive: true })),
+    holes: (layout.holes ?? []).map((hole) => ({ ...hole })),
+    nebulae: [],
+    wormholes: [],
+    defenses: [],
+    ...(layout.objects?.length ? { objects: layout.objects.map(cloneObject) } : {}),
+    version: 0,
+  };
 }
 
 function duelShips(rng: Rng): Ship[] {
@@ -273,7 +334,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
     y: centre.y,
     radius: SOLAR.SUN_RADIUS,
     mass: SOLAR.SUN_MASS,
-    seed: Math.floor(rng() * 2 ** 31),
+    seed: sunSeedFor(opts.worldStyles?.suns, Math.floor(rng() * 2 ** 31)),
     style: 'star',
     tint: '#f2c46d',
     sun: true,
@@ -293,12 +354,12 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
     body.radii.forEach((radius, k) => {
       const a = turn + (k * Math.PI * 2) / body.radii.length;
       const style = styleFor(rng, radius, 24);
-      planets.push({
+      planets.push(shaped({
         ...onOrbit(r, a),
         radius,
         mass: range(rng, 0.75, 1.3) * radius ** 3 * SOLAR.PLANET_HEAVY,
-        ...dress(rng, style, radius <= 24, true),
-      });
+        ...dress(rng, style, radius <= 24, true, opts.worldStyles && { styles: opts.worldStyles, radius }),
+      }, SOLAR.PLANET_HEAVY));
     });
   }
 
@@ -331,7 +392,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
       const spot = onOrbit(bandRadii[lane], at);
       if (ships.some((sh) => Math.hypot(sh.x - spot.x, sh.y - spot.y) < radius + SOLAR.SHIP_CLEARANCE)) continue;
       const style = styleFor(rng, radius, 24);
-      planets.push({ ...spot, radius, mass: range(rng, 0.75, 1.3) * radius ** 3 * SOLAR.PLANET_HEAVY, ...dress(rng, style, radius <= 24, true) });
+      planets.push(shaped({ ...spot, radius, mass: range(rng, 0.75, 1.3) * radius ** 3 * SOLAR.PLANET_HEAVY, ...dress(rng, style, radius <= 24, true, opts.worldStyles && { styles: opts.worldStyles, radius }) }, SOLAR.PLANET_HEAVY));
       angles[lane].push(at);
     }
   });

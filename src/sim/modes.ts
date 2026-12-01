@@ -1,3 +1,5 @@
+import type { LocalizedText } from '../platform/i18n';
+
 /** The games a match can be played in, in the order the menus list them. */
 export const GAME_MODES = ['classic', 'horizon', 'solar'] as const;
 export type GameMode = (typeof GAME_MODES)[number];
@@ -6,3 +8,65 @@ export const isGameMode = (value: unknown): value is GameMode => GAME_MODES.some
 
 /** Classic and the Solar System, which plays Classic's rules; Event Horizon shows its planets and scores trick shots anyway. */
 export const CLASSIC_FAMILY: readonly GameMode[] = ['classic', 'solar'];
+
+/**
+ * A game that does not come with the game but from an extension: the extension's id, a colon, its own name (`mine:orbit`). Where the
+ * game's own are a closed list, these are open: whatever has been registered (`registerGameModeInfo`) is a mode.
+ */
+export type ExtraGameMode = `${string}:${string}`;
+
+/** Any game a room can play: one of the game's own or one registered from outside. */
+export type AnyGameMode = GameMode | ExtraGameMode;
+
+type Titled = LocalizedText;
+
+/**
+ * What the menus and the lobby know of a mode of an extension (how a match of it is made is `game/extension-modes.ts`). The rules,
+ * presets and pictures of a mode are those of the game's own mode it is built on (`family`): a mode plays Classic's, the Solar
+ * System's or Event Horizon's rules, and an extension changes what is scored and how a round ends, not how a shot flies.
+ */
+export interface GameModeInfo {
+  /** `extension:name`, lower case, digits and hyphens on both sides of the colon. */
+  id: ExtraGameMode;
+  /** The game's own mode this one is built on: its match is a subclass of that mode's. */
+  family: GameMode;
+  title: Titled;
+  hint: Titled;
+  /** Whose picture stands for it on the cards and in the pager: the family's by default. */
+  art?: GameMode;
+}
+
+const infos = new Map<ExtraGameMode, GameModeInfo>();
+
+const WELL_FORMED = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** Adds a mode. False when the id is not well formed or taken, or the family is not one of the game's own. */
+export function registerGameModeInfo(info: GameModeInfo): boolean {
+  if (!WELL_FORMED.test(info.id) || infos.has(info.id) || !isGameMode(info.family)) return false;
+  infos.set(info.id, { ...info });
+  return true;
+}
+
+/** Takes a mode away again (a test's, mostly). */
+export const unregisterGameModeInfo = (id: string): boolean => infos.delete(id as ExtraGameMode);
+
+/** The registered modes of extensions, in the order they were added. */
+export const registeredGameModes = (): ExtraGameMode[] => [...infos.keys()];
+
+/** Every mode this build can play: the game's own first, then the extensions'. */
+export const allGameModes = (): AnyGameMode[] => [...GAME_MODES, ...infos.keys()];
+
+/** Whether the build knows this mode: one of the game's or a registered one. */
+export const isAnyGameMode = (value: unknown): value is AnyGameMode =>
+  isGameMode(value) || (typeof value === 'string' && infos.has(value as ExtraGameMode));
+
+/** Whether a name is shaped like a mode of an extension (the build may or may not have it: a room can run one this client lacks). */
+export const isExtensionModeName = (value: unknown): value is ExtraGameMode => typeof value === 'string' && WELL_FORMED.test(value);
+
+export const gameModeInfo = (mode: string): GameModeInfo | undefined => infos.get(mode as ExtraGameMode);
+
+/**
+ * The game's own mode that a mode is built on: the mode itself for one of the game's, the family of an extension's. A mode this build
+ * does not have (a room that plays one) is read as Classic, which is only what its rules page and presets are listed under.
+ */
+export const baseMode = (mode: AnyGameMode): GameMode => (isGameMode(mode) ? mode : (infos.get(mode)?.family ?? 'classic'));
