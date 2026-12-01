@@ -29,3 +29,13 @@
   padding: 2px 8px; border: 1px solid #6fe3c8; border-radius: 3px; background: rgb(8 20 38 / .92); color: #6fe3c8;
   font: 11px/1.7 'B612 Mono', monospace; letter-spacing: .08em; pointer-events: none;
 }
+.dev-views {
+  position: fixed; left: 50%; top: 8px; z-index: 900; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; gap: 3px; align-items: center; max-width: calc(100vw - 16px);
+  padding: 3px 6px; border: 1px solid #294364; border-radius: 3px; background: rgb(8 20 38 / .92); color: #e8e4d8;
+  font: 11px/1.7 'B612 Mono', monospace;
+}
+.dev-views__title { color: #ffad65; letter-spacing: .08em; }
+.dev-views button { font: inherit; color: inherit; background: #0d2340; border: 1px solid #294364; border-radius: 3px; padding: 0 6px; cursor: pointer; }
+.dev-views button.is-out { opacity: .55; text-decoration: line-through; }
+.dev-views button.is-active { border-color: #6fe3c8; color: #6fe3c8; opacity: 1; }

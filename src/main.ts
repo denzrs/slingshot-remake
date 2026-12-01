@@ -17,6 +17,7 @@ import { cap, hintText, lastInput, noteInput, padMode } from './platform/input-d
 import { AIM, ANOMALY, COLORS, MAYHEM, FIELD, FONTS, PHYSICS, SUDDEN_DEATH } from './sim/config';
 import { createUiPreview, UI_PREVIEWS, type UiPreview } from './debug/devPreview';
 import { InfallDemo } from './debug/infallDemo';
+import { mountViewSwitch } from './debug/preview-views';
 import { PerfRecorder } from './debug/perf-report';
 import { SupernovaDemo } from './debug/supernovaDemo';
 import { recordRun } from './data/dailyStore';
@@ -475,10 +476,10 @@ function dispatchInput(input: ClientInput): void {
   else if (input.kind === 'fire') match.commit();
   else if (input.kind === 'power') match.usePowerUp();
   else if (input.kind === 'cancel') match.cancelPlacement();
-  // Offline only a dev preview bets and roots for a ship: they are this screen's own.
-  else if (input.kind === 'bet' && match.viewer !== null) match.placeBet(match.viewer, input.pick, input.stake);
-  else if (input.kind === 'fan' && match.viewer !== null) match.follow(match.viewer, input.pick);
-  else if (input.kind === 'cheer' && match.viewer !== null) match.cheerOn(match.viewer);
+  // Offline only a dev preview bets and roots for a ship: they are this screen's own, a ship's or a spectator's.
+  else if (input.kind === 'bet' && match.bettor !== null) match.placeBet(match.bettor, input.pick, input.stake);
+  else if (input.kind === 'fan' && match.bettor !== null) match.follow(match.bettor, input.pick);
+  else if (input.kind === 'cheer' && match.bettor !== null) match.cheerOn(match.bettor);
   else if (input.kind === 'call' && match.viewer !== null) match.callShot(match.viewer, input.call);
 }
 
@@ -1198,14 +1199,15 @@ let voteMenuOpen = false;
 
 /**
  * A ship that has pods circling it hits an enemy: its fans cheer — the pods hop and flash, and the cheer is called out
- * over the ship, bigger the more pods there are. It makes no sound of its own: the hit has one.
+ * over the ship, bigger the more pods there are, to those who see the pods (`Renderer.drawPods`). It makes no sound of
+ * its own: the hit has one.
  */
 function cheer(m: Match, killer: number): void {
   const fans = m.fansOf(m.sideOf(killer));
   if (!fans) return;
   renderer.cheer(m, killer);
   const ship = m.world.ships[killer];
-  effects.callout(t('bets.cheer', { n: fans }), ship.x, ship.y, COLORS.sodium, fans >= 3, -46);
+  if (m.rooting) effects.callout(t('bets.cheer', { n: fans }), ship.x, ship.y, COLORS.sodium, fans >= 3, -46);
 }
 
 /** The newest settled bet per match, so each one is announced on the field once. */
@@ -1444,6 +1446,7 @@ async function boot(): Promise<void> {
     wire(match);
     effects.clear();
     if (uiPreview.endsWith('pause')) menu.open(() => pauseScreen(app, match));
+    if (uiPreview.endsWith('-live')) mountViewSwitch(match);
     requestAnimationFrame(frame);
     return;
   }

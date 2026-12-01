@@ -1218,6 +1218,8 @@ export class Renderer {
    * Once they root for a ship (or bet on it), their pod flies over and circles it with the other fans, and hops with
    * a flash whenever they cheer it on. When that ship goes down with nobody of its side left, its fans' pods go up
    * too, one after another; a bet lost any other way puts the pod's light out, and it drifts off on its own.
+   * Only a screen that is out of the round sees them (shot down, or in the stands): ringed by pods and UFOs, a player
+   * still in would be put off. They fly on unseen there, so they are in place once that player is out too.
    */
   private drawPods(match: Match, scene: Scene, effects: Effects): void {
     // Nobody shot down and nobody in the stands rooting (most of the time): nothing to fly, nothing to work out.
@@ -1233,6 +1235,7 @@ export class Renderer {
     const dt = Math.min(0.1, Math.max(0, this.time - (this.podClock.get(match) ?? this.time)));
     this.podClock.set(match, this.time);
     const cheers = this.cheers.get(match);
+    const shown = match.rooting;
 
     // Who circles which ship: the fans of a side gather round its ship (a living teammate, once the one named is gone).
     const fans = new Map<number, number[]>();
@@ -1312,10 +1315,11 @@ export class Renderer {
       const x = pod.x + Math.sin(this.time * 70 + player.id) * shake;
       const y = pod.y + Math.cos(this.time * 63 + player.id) * shake;
       if (pod.boomAt !== undefined && this.time >= pod.boomAt) {
-        effects.podBurst(x, y, player.color);
+        if (shown) effects.podBurst(x, y, player.color);
         pod.gone = true;
         continue;
       }
+      if (!shown) continue;
 
       const bet = match.bets.betOf(player.id);
       const lost = !!bet && 'won' in bet && !bet.won;
@@ -1350,7 +1354,7 @@ export class Renderer {
         }
       }
     }
-    this.drawUfos(match, scene, effects, dt, cheers);
+    this.drawUfos(match, scene, effects, dt, cheers, shown);
   }
 
   /**
@@ -1373,7 +1377,7 @@ export class Renderer {
     if (age < LOCATE_PING.DURATION) this.painter.locatePing(this.ctx, x, y, color, age, POD.OWN_PING_SCALE);
   }
 
-  private drawUfos(match: Match, scene: Scene, effects: Effects, dt: number, cheers: Map<number, number> | undefined): void {
+  private drawUfos(match: Match, scene: Scene, effects: Effects, dt: number, cheers: Map<number, number> | undefined, shown: boolean): void {
     const { ctx } = this;
     let ufos = this.ufos.get(match);
     if (!ufos) this.ufos.set(match, (ufos = new Map()));
@@ -1444,10 +1448,11 @@ export class Renderer {
       const y = ufo.y + Math.cos(this.time * 63 + seat) * shake;
       const color = seatColor(seat);
       if (ufo.boomAt !== undefined && this.time >= ufo.boomAt) {
-        effects.ufoBurst(x, y, color);
+        if (shown) effects.ufoBurst(x, y, color);
         ufo.gone = true;
         continue;
       }
+      if (!shown) continue;
       const bet = match.stands.betOf(seat);
       const lost = !!bet && 'won' in bet && !bet.won;
       const ownAge = this.time - ufo.cheeredAt;

@@ -6,6 +6,8 @@ The rules of the round bet, the escape pods and the fans in one place, with the 
 
 When you are shot down online, you ride an **escape pod** in your colour.
 
+- **Who sees them:** pods, UFOs, their cheers and calls show only on the screens of those out of the round, the shot-down and the stands. A player still in sees none of it (not even *CHEERS ×n*), so nothing circles their ship to put them off.
+
 - **Rooting:** the card at the bottom asks *Who are you rooting for?*. You pick with keys 1–5, the name or a tap on the ship. Your pod flies over and circles the ship with its other fans. A new pick sends it on.
 - **Finding your pod:** your pod (in the stands, your UFO) pings on your screen, smaller than a ship's ping at the start of a round. It pings as it comes out, when it flies to another ship and every 10 s.
 - **Cheering:** key **G**, the *Cheer* chip or a second tap on your ship. Your pod hops with a ring of light, and the whole room sees it. The chip flashes and fills up in grey for 0.8 s, the time until your next cheer. Cheers make no sound.

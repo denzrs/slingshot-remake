@@ -225,6 +225,8 @@ function podTable(): Match {
     match.players[id].alive = false;
     match.world.ships[id].alive = false;
   }
+  // Seen from Dora's pod: the living are not shown the pods and UFOs.
+  match.viewer = 3;
   match.crowdChanged(POD_STANDS.map((name, id) => ({ id, name })));
   return match;
 }
