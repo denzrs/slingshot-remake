@@ -243,6 +243,7 @@ export class Renderer {
   /** Just the empty plate, for menus that show no game behind them. */
   drawEmpty(): void {
     this.resizeIfNeeded();
+    if (this.noArea()) return;
     this.painter = painterFor(getLook());
     if (this.emptyDrawn && this.emptyLook === this.painter.id) return;
     this.emptyDrawn = true;
@@ -278,8 +279,14 @@ export class Renderer {
     if (this.revealedFor >= 30) this.revealedFor = -1;
   }
 
+  /** Whether the canvas has no pixels (a window or a gallery box of size 0, such as a page in a hidden pane): there is nothing to draw on, and `drawImage` of a 0-size backdrop throws. */
+  private noArea(): boolean {
+    return this.canvas.width === 0 || this.canvas.height === 0;
+  }
+
   draw(match: Match, effects: Effects, opts: DrawOptions, dt: number): void {
     this.resizeIfNeeded();
+    if (this.noArea()) return;
     // Each frame, not only on a resize: another renderer (the look previews of the first start) may have drawn a
     // straight field in between, and the upright text and the touch stick read this.
     setTurned(!!this.view.rotated);
