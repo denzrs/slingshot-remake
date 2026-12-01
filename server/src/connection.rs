@@ -137,7 +137,19 @@ where
         accept_with_negotiation(stream, Some(config), &allowed_origins),
     )
     .await;
-    let (ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics, worlds) = match handshake {
+    let (
+        ws,
+        browser,
+        protocol,
+        bot,
+        power_ups,
+        anomalies,
+        rules,
+        game_modes,
+        bonuses,
+        cosmetics,
+        worlds,
+    ) = match handshake {
         Ok(Ok(accepted)) => accepted,
         Ok(Err(error)) => {
             warn!(%error, "websocket handshake rejected");
@@ -343,11 +355,13 @@ where
             rules = client_list(request.uri().query(), "r=");
             game_modes = client_list(request.uri().query(), "g=");
             for kind in crate::cosmetics::Kind::ALL {
-                cosmetics[kind as usize] = client_list(request.uri().query(), &format!("{}=", kind.param()));
+                cosmetics[kind as usize] =
+                    client_list(request.uri().query(), &format!("{}=", kind.param()));
             }
             bonuses = client_list(request.uri().query(), "w=");
             for kind in crate::worlds::Kind::ALL {
-                worlds[kind as usize] = client_list(request.uri().query(), &format!("{}=", kind.param()));
+                worlds[kind as usize] =
+                    client_list(request.uri().query(), &format!("{}=", kind.param()));
             }
             if !origins.is_empty() {
                 let origin = request
@@ -370,7 +384,10 @@ where
         config,
     )
     .await?;
-    Ok((ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics, worlds))
+    Ok((
+        ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics,
+        worlds,
+    ))
 }
 
 /// The CPU level a dev build's pretend player asks to be played at (`?bot=` on its address); see `RoomManager::with_bots`.
@@ -384,7 +401,8 @@ fn client_bot(query: Option<&str>) -> Option<CpuLevel> {
 /// The power-ups (`?x=`), anomalies (`?a=`), rules (`?r=`), game modes (`?g=`) or bonuses (`?w=`) of extensions a client has, names separated by commas, the colon of each possibly written
 /// `%3A`. Only a claim: the relay keeps what it knows by name (see `RoomManager::set_power_ups`) and the rest is dropped.
 fn client_list(query: Option<&str>, key: &str) -> Vec<String> {
-    let Some(list) = query.and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix(key))) else {
+    let Some(list) = query.and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix(key)))
+    else {
         return Vec::new();
     };
     list.replace("%3A", ":")

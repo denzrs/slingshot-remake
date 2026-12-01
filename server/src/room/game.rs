@@ -229,7 +229,12 @@ impl RoomManager {
         crate::protocol::known_power_ups()
             .into_iter()
             .skip(crate::protocol::POWER_UP_KINDS.len())
-            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.power_ups(*conn).contains(kind)))
+            .filter(|kind| {
+                !conns.is_empty()
+                    && conns
+                        .iter()
+                        .all(|conn| self.net.power_ups(*conn).contains(kind))
+            })
             .collect()
     }
 
@@ -238,7 +243,12 @@ impl RoomManager {
         let conns: Vec<u64> = room.recipients().collect();
         crate::protocol::extra_anomalies()
             .into_iter()
-            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.anomalies(*conn).contains(kind)))
+            .filter(|kind| {
+                !conns.is_empty()
+                    && conns
+                        .iter()
+                        .all(|conn| self.net.anomalies(*conn).contains(kind))
+            })
             .collect()
     }
 
@@ -256,23 +266,24 @@ impl RoomManager {
             .filter_map(|p| p.conn.map(|conn| (conn, p.name.as_str())))
             .chain(room.spectators.iter().map(|s| (s.conn, s.name.as_str())))
             .collect();
-        let cuts = |chosen: &Value, has: &dyn Fn(u64, &str) -> bool, known: &[&str]| -> Vec<Value> {
-            chosen
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|kind| known.contains(kind))
-                .filter_map(|kind| {
-                    let lacking: Vec<&str> = present
-                        .iter()
-                        .filter(|(conn, _)| !has(*conn, kind))
-                        .map(|(_, name)| *name)
-                        .collect();
-                    (!lacking.is_empty()).then(|| json!({ "kind": kind, "lacking": lacking }))
-                })
-                .collect()
-        };
+        let cuts =
+            |chosen: &Value, has: &dyn Fn(u64, &str) -> bool, known: &[&str]| -> Vec<Value> {
+                chosen
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|kind| known.contains(kind))
+                    .filter_map(|kind| {
+                        let lacking: Vec<&str> = present
+                            .iter()
+                            .filter(|(conn, _)| !has(*conn, kind))
+                            .map(|(_, name)| *name)
+                            .collect();
+                        (!lacking.is_empty()).then(|| json!({ "kind": kind, "lacking": lacking }))
+                    })
+                    .collect()
+            };
         let power_ups = if room.rules.get("powerUps").as_bool() == Some(true) {
             cuts(
                 room.rules.get("powerUpKinds"),
@@ -295,7 +306,10 @@ impl RoomManager {
                 .flat_map(|extra| extra.keys().map(|id| json!(id)))
                 .collect(),
         );
-        let known_rules: Vec<&str> = crate::protocol::extra_rules().iter().map(|rule| rule.id).collect();
+        let known_rules: Vec<&str> = crate::protocol::extra_rules()
+            .iter()
+            .map(|rule| rule.id)
+            .collect();
         let rules = cuts(
             &chosen_rules,
             &|conn, id| self.net.extra_rules(conn).contains(&id),
@@ -361,7 +375,12 @@ impl RoomManager {
         let conns: Vec<u64> = room.recipients().collect();
         crate::protocol::extra_bonuses()
             .into_iter()
-            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.bonuses(*conn).contains(kind)))
+            .filter(|kind| {
+                !conns.is_empty()
+                    && conns
+                        .iter()
+                        .all(|conn| self.net.bonuses(*conn).contains(kind))
+            })
             .collect()
     }
 
@@ -372,7 +391,12 @@ impl RoomManager {
         crate::worlds::Kind::ALL.map(|kind| {
             crate::worlds::known(kind)
                 .into_iter()
-                .filter(|name| !conns.is_empty() && conns.iter().all(|conn| self.net.worlds(*conn, kind).contains(name)))
+                .filter(|name| {
+                    !conns.is_empty()
+                        && conns
+                            .iter()
+                            .all(|conn| self.net.worlds(*conn, kind).contains(name))
+                })
                 .collect()
         })
     }
@@ -383,7 +407,12 @@ impl RoomManager {
         crate::protocol::extra_rules()
             .iter()
             .map(|rule| rule.id)
-            .filter(|id| !conns.is_empty() && conns.iter().all(|conn| self.net.extra_rules(*conn).contains(id)))
+            .filter(|id| {
+                !conns.is_empty()
+                    && conns
+                        .iter()
+                        .all(|conn| self.net.extra_rules(*conn).contains(id))
+            })
             .collect()
     }
 

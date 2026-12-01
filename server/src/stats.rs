@@ -843,7 +843,10 @@ impl Store {
             self.conn
                 .execute(
                     "UPDATE stat_matches SET extras = ?2 WHERE match_id = ?1",
-                    vec![Sql::Text(facts.match_id.clone()), Sql::Text(extras.to_string())],
+                    vec![
+                        Sql::Text(facts.match_id.clone()),
+                        Sql::Text(extras.to_string()),
+                    ],
                 )
                 .await?;
         }
@@ -1490,7 +1493,10 @@ impl Store {
         let mut extras: Option<Value> = None;
         let mut rows = self
             .replay_reader
-            .query("SELECT extras FROM stat_matches WHERE match_id = ?1", (id.clone(),))
+            .query(
+                "SELECT extras FROM stat_matches WHERE match_id = ?1",
+                (id.clone(),),
+            )
             .await?;
         if let Some(row) = rows.next().await? {
             extras = row
@@ -2430,14 +2436,30 @@ mod tests {
         let mut ghost = turn(1, 1);
         ghost.shots[0].power_up = Some("mine:ghost");
         ghost.shots[0].rider = Some("mine:ghost");
-        stats.record(&Job::Turn(facts(ann, "ann"), ghost)).await.unwrap();
+        stats
+            .record(&Job::Turn(facts(ann, "ann"), ghost))
+            .await
+            .unwrap();
         stats.record(&turn_job(ann, 1, 2)).await.unwrap();
         stats.record(&round_job(ann, 1)).await.unwrap();
         assert_eq!(
-            text(&stats, "SELECT COALESCE(rider, '-') FROM stat_shots ORDER BY n").await,
-            [Some("mine:ghost".into()), Some("plasma".into()), Some("-".into()), Some("plasma".into())]
+            text(
+                &stats,
+                "SELECT COALESCE(rider, '-') FROM stat_shots ORDER BY n"
+            )
+            .await,
+            [
+                Some("mine:ghost".into()),
+                Some("plasma".into()),
+                Some("-".into()),
+                Some("plasma".into())
+            ]
         );
-        let replay = stats.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        let replay = stats
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
         assert_eq!(replay["turns"][0]["shots"][0]["rider"], "mine:ghost");
     }
 
@@ -2449,10 +2471,17 @@ mod tests {
         let ann = [10, 0, 0, 1];
         let mut with = facts(ann, "ann");
         with.extras = Some(json!({"bonuses": ["mine:far-hit"], "planetStyles": ["mine:prism"]}));
-        stats.record(&Job::Turn(with.clone(), turn(1, 1))).await.unwrap();
+        stats
+            .record(&Job::Turn(with.clone(), turn(1, 1)))
+            .await
+            .unwrap();
         stats.record(&turn_job(ann, 1, 2)).await.unwrap();
         stats.record(&round_job(ann, 1)).await.unwrap();
-        let replay = stats.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        let replay = stats
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
         assert_eq!(replay["bonuses"], json!(["mine:far-hit"]));
         assert_eq!(replay["planetStyles"], json!(["mine:prism"]));
         assert!(replay.get("sunKinds").is_none());
@@ -2461,7 +2490,11 @@ mod tests {
         plain.record(&turn_job(ann, 1, 1)).await.unwrap();
         plain.record(&turn_job(ann, 1, 2)).await.unwrap();
         plain.record(&round_job(ann, 1)).await.unwrap();
-        let replay = plain.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        let replay = plain
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
         assert!(replay.get("bonuses").is_none() && replay.get("planetStyles").is_none());
     }
 

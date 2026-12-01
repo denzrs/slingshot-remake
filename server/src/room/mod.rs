@@ -174,7 +174,11 @@ impl RoomManager {
     }
 
     /// Tells a client that used a cosmetic of an extension it did not say it has; true when it did.
-    fn refuses_cosmetics(&mut self, conn: u64, used: &[(crate::cosmetics::Kind, &'static str)]) -> bool {
+    fn refuses_cosmetics(
+        &mut self,
+        conn: u64,
+        used: &[(crate::cosmetics::Kind, &'static str)],
+    ) -> bool {
         match self.net.unclaimed_cosmetic(conn, used) {
             Some(kind) => {
                 self.error(conn, kind.refusal());

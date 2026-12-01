@@ -41,15 +41,21 @@ impl Manifest {
     /// The manifest the environment names: `EXTENSIONS_FILE`, else `EXTENSIONS`, else none.
     pub fn from_env() -> Result<Self, String> {
         if let Ok(path) = std::env::var("EXTENSIONS_FILE") {
-            let meta = std::fs::metadata(&path).map_err(|e| format!("EXTENSIONS_FILE {path}: {e}"))?;
+            let meta =
+                std::fs::metadata(&path).map_err(|e| format!("EXTENSIONS_FILE {path}: {e}"))?;
             if meta.len() as usize > MAX_BYTES {
-                return Err(format!("EXTENSIONS_FILE {path}: more than {MAX_BYTES} bytes"));
+                return Err(format!(
+                    "EXTENSIONS_FILE {path}: more than {MAX_BYTES} bytes"
+                ));
             }
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("EXTENSIONS_FILE {path}: {e}"))?;
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("EXTENSIONS_FILE {path}: {e}"))?;
             return Self::parse(&text).map_err(|e| format!("EXTENSIONS_FILE {path}: {e}"));
         }
         match std::env::var("EXTENSIONS") {
-            Ok(text) if !text.trim().is_empty() => Self::parse(&text).map_err(|e| format!("EXTENSIONS: {e}")),
+            Ok(text) if !text.trim().is_empty() => {
+                Self::parse(&text).map_err(|e| format!("EXTENSIONS: {e}"))
+            }
             _ => Ok(Self::default()),
         }
     }
@@ -65,7 +71,10 @@ impl Manifest {
         for (key, list) in object {
             let Some((_, variable)) = KINDS.iter().find(|(name, _)| name == key) else {
                 let known: Vec<&str> = KINDS.iter().map(|(name, _)| *name).collect();
-                return Err(format!("unknown kind \"{key}\" (known: {})", known.join(", ")));
+                return Err(format!(
+                    "unknown kind \"{key}\" (known: {})",
+                    known.join(", ")
+                ));
             };
             let names = list
                 .as_array()
@@ -78,7 +87,9 @@ impl Manifest {
                 .map(|name| {
                     name.as_str()
                         .filter(|name| !name.is_empty() && !name.contains(','))
-                        .ok_or_else(|| format!("\"{key}\" must hold plain names, none with a comma"))
+                        .ok_or_else(|| {
+                            format!("\"{key}\" must hold plain names, none with a comma")
+                        })
                 })
                 .collect::<Result<_, _>>()?;
             lists.insert(*variable, names.join(","));
@@ -88,7 +99,10 @@ impl Manifest {
 
     /// The list of a kind, in the shape its variable takes: the manifest's where it names the kind, else the variable's own.
     pub fn list(&self, variable: &str) -> Option<String> {
-        self.lists.get(variable).cloned().or_else(|| std::env::var(variable).ok())
+        self.lists
+            .get(variable)
+            .cloned()
+            .or_else(|| std::env::var(variable).ok())
     }
 }
 
@@ -102,24 +116,48 @@ mod tests {
     fn the_example_names_every_kind_once_and_every_list_parses_as_its_variable_does() {
         let manifest = Manifest::parse(EXAMPLE).unwrap();
         for (kind, variable) in KINDS {
-            assert!(manifest.lists.contains_key(variable), "the example has no {kind}");
+            assert!(
+                manifest.lists.contains_key(variable),
+                "the example has no {kind}"
+            );
         }
-        assert_eq!(manifest.lists["EXTRA_CPU_LEVELS"], "pilots:daredevil,pilots:careful");
-        assert_eq!(crate::protocol::parse_extra_power_ups(&manifest.lists["EXTRA_POWER_UPS"]), vec!["ghost-shot:ghost"]);
+        assert_eq!(
+            manifest.lists["EXTRA_CPU_LEVELS"],
+            "pilots:daredevil,pilots:careful"
+        );
+        assert_eq!(
+            crate::protocol::parse_extra_power_ups(&manifest.lists["EXTRA_POWER_UPS"]),
+            vec!["ghost-shot:ghost"]
+        );
         assert!(crate::protocol::parse_extra_rules(&manifest.lists["EXTRA_RULES"]).is_ok());
-        assert_eq!(crate::cosmetics::parse_list(&manifest.lists["EXTRA_AVATARS"]), vec!["badge-pack:fox"]);
-        assert_eq!(crate::worlds::parse(&manifest.lists["EXTRA_PLANET_STYLES"]), vec!["prism-worlds:prism"]);
+        assert_eq!(
+            crate::cosmetics::parse_list(&manifest.lists["EXTRA_AVATARS"]),
+            vec!["badge-pack:fox"]
+        );
+        assert_eq!(
+            crate::worlds::parse(&manifest.lists["EXTRA_PLANET_STYLES"]),
+            vec!["prism-worlds:prism"]
+        );
     }
 
     #[test]
     fn a_mistake_is_named_and_never_half_read() {
         assert!(Manifest::parse("[]").unwrap_err().contains("object"));
         assert!(Manifest::parse("{").unwrap_err().contains("JSON"));
-        assert!(Manifest::parse(r#"{"powerup": []}"#).unwrap_err().contains("unknown kind \"powerup\""));
-        assert!(Manifest::parse(r#"{"powerUps": "a:b"}"#).unwrap_err().contains("array"));
-        assert!(Manifest::parse(r#"{"powerUps": ["a:b,c:d"]}"#).unwrap_err().contains("comma"));
+        assert!(Manifest::parse(r#"{"powerup": []}"#)
+            .unwrap_err()
+            .contains("unknown kind \"powerup\""));
+        assert!(Manifest::parse(r#"{"powerUps": "a:b"}"#)
+            .unwrap_err()
+            .contains("array"));
+        assert!(Manifest::parse(r#"{"powerUps": ["a:b,c:d"]}"#)
+            .unwrap_err()
+            .contains("comma"));
         assert!(Manifest::parse(r#"{"powerUps": [3]}"#).is_err());
-        let many = format!(r#"{{"powerUps": [{}]}}"#, vec![r#""a:b""#; MAX_NAMES + 1].join(","));
+        let many = format!(
+            r#"{{"powerUps": [{}]}}"#,
+            vec![r#""a:b""#; MAX_NAMES + 1].join(",")
+        );
         assert!(Manifest::parse(&many).unwrap_err().contains("more than"));
     }
 

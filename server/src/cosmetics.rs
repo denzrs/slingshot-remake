@@ -18,7 +18,12 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Avatar, Kind::Emblem, Kind::RoomSymbol, Kind::RoomColor];
+    pub const ALL: [Kind; 4] = [
+        Kind::Avatar,
+        Kind::Emblem,
+        Kind::RoomSymbol,
+        Kind::RoomColor,
+    ];
 
     fn index(self) -> usize {
         self as usize

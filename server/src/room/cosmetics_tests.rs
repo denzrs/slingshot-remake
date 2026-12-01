@@ -46,14 +46,26 @@ fn only_the_names_the_operator_listed_parse() {
     allow_test_cosmetics();
     use crate::protocol::{parse_avatar, parse_emblem};
     use crate::wire::{Avatar, Emblem, RoomColor, RoomSymbol, Wire};
-    assert_eq!(parse_avatar(Some(&json!("mine:fox"))), Some(Avatar::Extra("mine:fox")));
+    assert_eq!(
+        parse_avatar(Some(&json!("mine:fox"))),
+        Some(Avatar::Extra("mine:fox"))
+    );
     assert_eq!(parse_avatar(Some(&json!("made:up"))), None);
     assert_eq!(parse_avatar(Some(&json!("rocket"))), Some(Avatar::Rocket));
     // Each kind has its own list: a listed avatar is not a listed emblem.
     assert_eq!(parse_emblem(Some(&json!("mine:fox"))), None);
-    assert_eq!(parse_emblem(Some(&json!("mine:eagle"))), Some(Emblem::Extra("mine:eagle")));
-    assert_eq!(RoomSymbol::parse("mine:nebula"), Some(RoomSymbol::Extra("mine:nebula")));
-    assert_eq!(RoomColor::parse("mine:sunset"), Some(RoomColor::Extra("mine:sunset")));
+    assert_eq!(
+        parse_emblem(Some(&json!("mine:eagle"))),
+        Some(Emblem::Extra("mine:eagle"))
+    );
+    assert_eq!(
+        RoomSymbol::parse("mine:nebula"),
+        Some(RoomSymbol::Extra("mine:nebula"))
+    );
+    assert_eq!(
+        RoomColor::parse("mine:sunset"),
+        Some(RoomColor::Extra("mine:sunset"))
+    );
     assert_eq!(RoomColor::parse("#123456"), None);
     // They go out as they came in.
     assert_eq!(Avatar::Extra("mine:fox").as_str(), "mine:fox");
@@ -71,7 +83,10 @@ fn a_client_uses_only_what_it_said_it_has() {
     message["avatar"] = json!("mine:fox");
     rooms.handle(1, &message);
     let said = drain(&mut plain);
-    assert_eq!(last(&said, "error").unwrap()["message"], "That symbol is not one your game has");
+    assert_eq!(
+        last(&said, "error").unwrap()["message"],
+        "That symbol is not one your game has"
+    );
     assert!(last(&said, "room_update").is_none(), "no room was made");
 
     // A name it claimed that the operator never listed is dropped, so it is no better off.
@@ -81,7 +96,11 @@ fn a_client_uses_only_what_it_said_it_has() {
     assert!(last(&drain(&mut liar), "room_update").is_none());
 
     // One that has it makes the room, in the symbol and colour of its own.
-    let mut owner = connect(&mut rooms, 3, [&["mine:fox"], &[], &["mine:nebula"], &["mine:sunset"]]);
+    let mut owner = connect(
+        &mut rooms,
+        3,
+        [&["mine:fox"], &[], &["mine:nebula"], &["mine:sunset"]],
+    );
     drain(&mut owner);
     message["symbol"] = json!("mine:nebula");
     message["color"] = json!("mine:sunset");
@@ -91,28 +110,41 @@ fn a_client_uses_only_what_it_said_it_has() {
     assert_eq!(room["symbol"], "mine:nebula");
     assert_eq!(room["color"], "mine:sunset");
     // It cannot use one kind on the strength of another: a listed colour is not a listed room symbol it did not claim.
-    rooms.handle(3, &json!({"type":"set_room","look":{"symbol":"mine:nebula","color":"#c6e86a"}}));
+    rooms.handle(
+        3,
+        &json!({"type":"set_room","look":{"symbol":"mine:nebula","color":"#c6e86a"}}),
+    );
     assert!(last(&drain(&mut owner), "room_update").is_some());
     let mut other = connect(&mut rooms, 4, [&[], &[], &[], &["mine:sunset"]]);
     drain(&mut other);
     let mut with_symbol = create("Other");
     with_symbol["symbol"] = json!("mine:nebula");
     rooms.handle(4, &with_symbol);
-    assert_eq!(last(&drain(&mut other), "error").unwrap()["message"], "That room symbol is not one your game has");
+    assert_eq!(
+        last(&drain(&mut other), "error").unwrap()["message"],
+        "That room symbol is not one your game has"
+    );
 }
 
 #[test]
 fn a_client_without_the_extension_is_never_refused_for_what_somebody_else_picked() {
     allow_test_cosmetics();
     let mut rooms = RoomManager::new();
-    let mut owner = connect(&mut rooms, 1, [&["mine:fox"], &[], &["mine:nebula"], &["mine:sunset"]]);
+    let mut owner = connect(
+        &mut rooms,
+        1,
+        [&["mine:fox"], &[], &["mine:nebula"], &["mine:sunset"]],
+    );
     drain(&mut owner);
     let mut message = create("Host");
     message["avatar"] = json!("mine:fox");
     message["symbol"] = json!("mine:nebula");
     message["color"] = json!("mine:sunset");
     rooms.handle(1, &message);
-    let room_id = last(&drain(&mut owner), "room_update").unwrap()["room"]["id"].as_str().unwrap().to_owned();
+    let room_id = last(&drain(&mut owner), "room_update").unwrap()["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // The lobby lists the room as it is, for a client that cannot draw it: it draws its own placeholder.
     let mut plain = connect(&mut rooms, 2, NOTHING);
@@ -122,7 +154,10 @@ fn a_client_without_the_extension_is_never_refused_for_what_somebody_else_picked
     assert_eq!(listed["rooms"][0]["symbol"], "mine:nebula");
     assert_eq!(listed["rooms"][0]["color"], "mine:sunset");
 
-    rooms.handle(2, &json!({"type":"join_room","roomId":room_id,"name":"Plain"}));
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain"}),
+    );
     let said = drain(&mut plain);
     assert!(last(&said, "error").is_none(), "{said:?}");
     let room = last(&said, "room_update").unwrap()["room"].clone();
@@ -143,18 +178,33 @@ fn a_symbol_is_changed_only_to_one_the_client_has() {
     let mut host = connect(&mut rooms, 1, NOTHING);
     drain(&mut host);
     rooms.handle(1, &create("Host"));
-    let room_id = last(&drain(&mut host), "room_update").unwrap()["room"]["id"].as_str().unwrap().to_owned();
+    let room_id = last(&drain(&mut host), "room_update").unwrap()["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let mut guest = connect(&mut rooms, 2, [&["pro:wolf"], &[], &[], &[]]);
     drain(&mut guest);
-    rooms.handle(2, &json!({"type":"join_room","roomId":room_id,"name":"Guest"}));
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
     drain(&mut guest);
     rooms.handle(2, &json!({"type":"set_avatar","avatar":"mine:fox"}));
-    assert_eq!(last(&drain(&mut guest), "error").unwrap()["message"], "That symbol is not one your game has");
+    assert_eq!(
+        last(&drain(&mut guest), "error").unwrap()["message"],
+        "That symbol is not one your game has"
+    );
     rooms.handle(2, &json!({"type":"set_avatar","avatar":"pro:wolf"}));
-    assert_eq!(last(&drain(&mut host), "room_update").unwrap()["room"]["players"][1]["avatar"], "pro:wolf");
+    assert_eq!(
+        last(&drain(&mut host), "room_update").unwrap()["room"]["players"][1]["avatar"],
+        "pro:wolf"
+    );
     // And back to one of the game's own, which needs no claim.
     rooms.handle(2, &json!({"type":"set_avatar","avatar":"gem"}));
-    assert_eq!(last(&drain(&mut host), "room_update").unwrap()["room"]["players"][1]["avatar"], "gem");
+    assert_eq!(
+        last(&drain(&mut host), "room_update").unwrap()["room"]["players"][1]["avatar"],
+        "gem"
+    );
 }
 
 #[test]
@@ -165,15 +215,26 @@ fn a_tournament_asks_for_the_same_claims() {
         other => other.extension_cosmetics(),
     };
     assert_eq!(
-        uses(json!({"type":"tournament_team_look","team":0,"emblem":"mine:eagle","color":"mine:sunset"})),
-        vec![(Kind::Emblem, "mine:eagle"), (Kind::RoomColor, "mine:sunset")]
+        uses(
+            json!({"type":"tournament_team_look","team":0,"emblem":"mine:eagle","color":"mine:sunset"})
+        ),
+        vec![
+            (Kind::Emblem, "mine:eagle"),
+            (Kind::RoomColor, "mine:sunset")
+        ]
     );
     assert_eq!(
         uses(json!({"type":"tournament_join","code":"ABC","name":"N","avatar":"pro:wolf"})),
         vec![(Kind::Avatar, "pro:wolf")]
     );
-    assert_eq!(uses(json!({"type":"tournament_enter","avatar":"mine:fox"})), vec![(Kind::Avatar, "mine:fox")]);
-    assert!(uses(json!({"type":"tournament_team_look","team":0,"emblem":"crown","color":"#ff8660"})).is_empty());
+    assert_eq!(
+        uses(json!({"type":"tournament_enter","avatar":"mine:fox"})),
+        vec![(Kind::Avatar, "mine:fox")]
+    );
+    assert!(uses(
+        json!({"type":"tournament_team_look","team":0,"emblem":"crown","color":"#ff8660"})
+    )
+    .is_empty());
     assert!(matches!(
         RoomCommand::parse(&json!({"type":"tournament_enter","avatar":"made:up"})),
         RoomCommand::Tournament(TournamentCommand::Enter(Err(_)))

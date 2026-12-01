@@ -196,7 +196,11 @@ fn demo_facts(
         .with("powerUps", true.into());
     // The extension's power-up is laid in every other game and its anomaly is played in every third.
     if index.is_multiple_of(2) {
-        let mut kinds = rules.get("powerUpKinds").as_array().cloned().unwrap_or_default();
+        let mut kinds = rules
+            .get("powerUpKinds")
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         kinds.push(json!(DEMO_POWER_UP));
         rules = rules.with("powerUpKinds", kinds.into());
     }

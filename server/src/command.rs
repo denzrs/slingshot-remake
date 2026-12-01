@@ -123,7 +123,12 @@ pub struct CreateRoom {
 impl CreateRoom {
     /// The cosmetics of extensions this room is made with (see `RoomCommand::extension_cosmetics`).
     pub fn extension_cosmetics(&self) -> Vec<(crate::cosmetics::Kind, &'static str)> {
-        let mut used: Vec<_> = self.avatar.ok().and_then(Avatar::extra).into_iter().collect();
+        let mut used: Vec<_> = self
+            .avatar
+            .ok()
+            .and_then(Avatar::extra)
+            .into_iter()
+            .collect();
         if let Ok(look) = self.look {
             used.extend(look.symbol.extra());
             used.extend(look.color.extra());
@@ -169,7 +174,11 @@ pub struct JoinTarget {
 impl JoinRoom {
     /// The cosmetics of extensions a player joins with.
     pub fn extension_cosmetics(&self) -> Vec<(crate::cosmetics::Kind, &'static str)> {
-        self.avatar.ok().and_then(Avatar::extra).into_iter().collect()
+        self.avatar
+            .ok()
+            .and_then(Avatar::extra)
+            .into_iter()
+            .collect()
     }
 
     /// Whether the room and name are usable, so it is worth looking at the password.
@@ -466,11 +475,9 @@ impl<'a> RoomCommand<'a> {
                     .ok_or("Malformed game rules"),
                 game_mode: match message.get("gameMode") {
                     None | Some(Value::Null) => Ok(None),
-                    Some(value) => value
-                        .as_str()
-                        .and_then(GameMode::parse)
-                        .map(Some)
-                        .ok_or("gameMode must be classic, solar, horizon or a mode the relay knows"),
+                    Some(value) => value.as_str().and_then(GameMode::parse).map(Some).ok_or(
+                        "gameMode must be classic, solar, horizon or a mode the relay knows",
+                    ),
                 },
             },
             "set_room" => RoomCommand::SetRoom(

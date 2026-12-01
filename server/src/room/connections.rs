@@ -384,13 +384,16 @@ impl Connections {
         if !self.connected.contains(&conn) {
             return;
         }
-        let kept = crate::worlds::Kind::ALL.map(|kind| crate::worlds::claimed(kind, &lists[kind as usize]));
+        let kept = crate::worlds::Kind::ALL
+            .map(|kind| crate::worlds::claimed(kind, &lists[kind as usize]));
         self.worlds.insert(conn, kept);
     }
 
     /// The names of one kind a connection's client has: none for one that said nothing.
     pub fn worlds(&self, conn: u64, kind: crate::worlds::Kind) -> &[&'static str] {
-        self.worlds.get(&conn).map_or(&[], |lists| lists[kind as usize].as_slice())
+        self.worlds
+            .get(&conn)
+            .map_or(&[], |lists| lists[kind as usize].as_slice())
     }
 
     /// What a client says it has of the cosmetics of extensions the relay was told about, one list for each kind (`cosmetics::Kind::ALL`).
@@ -398,7 +401,8 @@ impl Connections {
         if !self.connected.contains(&conn) {
             return;
         }
-        let claims = crate::cosmetics::Claims::from_lists([&lists[0], &lists[1], &lists[2], &lists[3]]);
+        let claims =
+            crate::cosmetics::Claims::from_lists([&lists[0], &lists[1], &lists[2], &lists[3]]);
         self.cosmetics.insert(conn, claims);
     }
 

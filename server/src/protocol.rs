@@ -66,7 +66,12 @@ pub fn allow_extra_game_modes(names: Vec<String>) {
 
 /// The game modes of extensions this relay knows, in the order the operator named them.
 pub fn extra_game_modes() -> Vec<&'static str> {
-    EXTRA_GAME_MODES.get().into_iter().flatten().copied().collect()
+    EXTRA_GAME_MODES
+        .get()
+        .into_iter()
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// The extras of extensions (bonuses on a kill) that this relay lets a game pay and a report name: set once when it starts
@@ -109,7 +114,12 @@ pub fn allow_extra_anomalies(names: Vec<String>) {
 
 /// The anomalies of extensions this relay knows, in the order the operator named them.
 pub fn extra_anomalies() -> Vec<&'static str> {
-    EXTRA_ANOMALIES.get().into_iter().flatten().copied().collect()
+    EXTRA_ANOMALIES
+        .get()
+        .into_iter()
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// The names in a comma separated list of extras that are well formed (`extension:name`), each once. The game's own have no colon, so
@@ -141,7 +151,10 @@ pub fn extra_bonuses() -> Vec<&'static str> {
 
 /// The power-ups of extensions this relay knows.
 pub fn extra_power_ups() -> Vec<&'static str> {
-    known_power_ups().into_iter().skip(POWER_UP_KINDS.len()).collect()
+    known_power_ups()
+        .into_iter()
+        .skip(POWER_UP_KINDS.len())
+        .collect()
 }
 
 /// What a set rule may hold beyond the contract's options: the extensions' names the operator gave the relay.
@@ -192,7 +205,9 @@ fn parse_extra_rule(entry: &str) -> Result<ExtraRule, String> {
         .split_once('=')
         .ok_or_else(|| bad("expected extension:name=flag, =choice:a|b or =set:a|b"))?;
     if !power_up_name_is_well_formed(id) {
-        return Err(bad("the name is not extension:name in lower case, digits and hyphens"));
+        return Err(bad(
+            "the name is not extension:name in lower case, digits and hyphens",
+        ));
     }
     fn split_options(list: &str) -> Result<Vec<&str>, &'static str> {
         let options: Vec<&str> = list.split('|').collect();
@@ -211,11 +226,23 @@ fn parse_extra_rule(entry: &str) -> Result<ExtraRule, String> {
         Some(("choice", list)) => {
             let options = split_options(list).map_err(bad)?;
             let number = |option: &str| {
-                option.parse::<i64>().ok().filter(|n| n.to_string() == option && n.abs() <= 9_007_199_254_740_991)
+                option
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|n| n.to_string() == option && n.abs() <= 9_007_199_254_740_991)
             };
             if options.iter().all(|option| number(option).is_some()) {
-                ExtraRuleShape::Choice(options.iter().filter_map(|o| number(o)).map(Value::from).collect())
-            } else if options.iter().all(|option| option_word_is_well_formed(option)) {
+                ExtraRuleShape::Choice(
+                    options
+                        .iter()
+                        .filter_map(|o| number(o))
+                        .map(Value::from)
+                        .collect(),
+                )
+            } else if options
+                .iter()
+                .all(|option| option_word_is_well_formed(option))
+            {
                 ExtraRuleShape::Choice(options.into_iter().map(Value::from).collect())
             } else {
                 return Err(bad("the options of a choice are all whole numbers or all words (lower case, digits and hyphens, starting with a letter)"));
@@ -223,7 +250,10 @@ fn parse_extra_rule(entry: &str) -> Result<ExtraRule, String> {
         }
         Some(("set", list)) => {
             let options = split_options(list).map_err(bad)?;
-            if !options.iter().all(|option| option_word_is_well_formed(option)) {
+            if !options
+                .iter()
+                .all(|option| option_word_is_well_formed(option))
+            {
                 return Err(bad("the options of a set are words (lower case, digits and hyphens, starting with a letter)"));
             }
             ExtraRuleShape::Set(options.into_iter().map(str::to_string).collect())
@@ -288,7 +318,10 @@ fn legal_extra_value(shape: &ExtraRuleShape, value: &Value) -> Option<Value> {
 /// anything is off. In the operator's order.
 fn legal_extra(value: &Value) -> Option<serde_json::Map<String, Value>> {
     let given = value.as_object()?;
-    if given.keys().any(|id| !extra_rules().iter().any(|rule| rule.id == id)) {
+    if given
+        .keys()
+        .any(|id| !extra_rules().iter().any(|rule| rule.id == id))
+    {
         return None;
     }
     let mut kept = serde_json::Map::new();
@@ -346,7 +379,10 @@ pub fn extra_cpu_levels() -> &'static [&'static str] {
 
 /// The operator's spelling of a CPU level of an extension, when this relay knows it.
 pub fn extra_cpu_level(name: &str) -> Option<&'static str> {
-    extra_cpu_levels().iter().copied().find(|known| *known == name)
+    extra_cpu_levels()
+        .iter()
+        .copied()
+        .find(|known| *known == name)
 }
 
 /// The names in a comma separated list that are well formed, each once and none that is one of the game's own.
@@ -384,7 +420,10 @@ pub fn known_power_ups() -> Vec<&'static str> {
 #[cfg(test)]
 pub fn allow_test_power_ups() {
     allow_extra_power_ups(vec!["mine:ghost".to_string(), "pro:armour".to_string()]);
-    allow_extra_cpu_levels(vec!["mine:careful".to_string(), "pro:daredevil".to_string()]);
+    allow_extra_cpu_levels(vec![
+        "mine:careful".to_string(),
+        "pro:daredevil".to_string(),
+    ]);
     allow_extra_anomalies(vec!["mine:wind".to_string(), "pro:mirror".to_string()]);
     allow_extra_bonuses(vec!["mine:far-hit".to_string(), "pro:ace".to_string()]);
     allow_extra_game_modes(vec!["mine:orbit".to_string(), "pro:duel".to_string()]);
@@ -446,7 +485,10 @@ pub fn rules_for_table_with_rules(
     if let Some(extra) = value.get_mut("extra").and_then(Value::as_object_mut) {
         extra.retain(|id, _| allowed_rules.contains(&id.as_str()));
     }
-    if value["extra"].as_object().is_some_and(|extra| extra.is_empty()) {
+    if value["extra"]
+        .as_object()
+        .is_some_and(|extra| extra.is_empty())
+    {
         if let Some(object) = value.as_object_mut() {
             object.remove("extra");
         }
@@ -1529,7 +1571,10 @@ mod tests {
         // No rules of extensions, and an empty list, are the same: none.
         assert!(parse_rules(&json!({})).unwrap().extra().is_none());
         assert!(with(json!({})).unwrap().extra().is_none());
-        assert!(parse_rules(&json!({ "extra": null })).unwrap().extra().is_none());
+        assert!(parse_rules(&json!({ "extra": null }))
+            .unwrap()
+            .extra()
+            .is_none());
         for bad in [
             json!(true),
             json!([]),
@@ -1555,7 +1600,8 @@ mod tests {
     #[test]
     fn a_table_keeps_only_the_rules_every_client_has() {
         allow_test_power_ups();
-        let rules = parse_rules(&json!({ "extra": { "mine:drag": "heavy", "mine:fog": true } })).unwrap();
+        let rules =
+            parse_rules(&json!({ "extra": { "mine:drag": "heavy", "mine:fog": true } })).unwrap();
         assert_eq!(
             rules_for_table_with_rules(&rules, &[], &[], &["mine:drag", "mine:fog"])["extra"],
             json!({ "mine:drag": "heavy", "mine:fog": true })
@@ -1564,7 +1610,9 @@ mod tests {
             rules_for_table_with_rules(&rules, &[], &[], &["mine:fog"])["extra"],
             json!({ "mine:fog": true })
         );
-        assert!(rules_for_table_with_rules(&rules, &[], &[], &[]).get("extra").is_none());
+        assert!(rules_for_table_with_rules(&rules, &[], &[], &[])
+            .get("extra")
+            .is_none());
         // The rest of the rules are those of `rules_for_table`.
         assert_eq!(
             rules_for_table_with_rules(&rules, &[], &[], &[])["rounds"],
@@ -1586,7 +1634,9 @@ mod tests {
     #[test]
     fn extra_power_ups_are_the_operators_names_and_nothing_a_client_can_add() {
         assert_eq!(
-            parse_extra_power_ups("mine:ghost, mine:ghost,preview,Bad:Name,:x,x:,a:b:c,two--dashes:x,pro:armour"),
+            parse_extra_power_ups(
+                "mine:ghost, mine:ghost,preview,Bad:Name,:x,x:,a:b:c,two--dashes:x,pro:armour"
+            ),
             vec!["mine:ghost".to_string(), "pro:armour".to_string()]
         );
         assert!(parse_extra_power_ups("").is_empty());
@@ -1817,7 +1867,9 @@ mod tests {
     #[test]
     fn extra_cpu_levels_are_the_operators_names_and_nothing_a_client_can_add() {
         assert_eq!(
-            parse_extra_cpu_levels("mine:careful, mine:careful,easy,Bad:Name,:x,x:,a:b:c,pro:daredevil"),
+            parse_extra_cpu_levels(
+                "mine:careful, mine:careful,easy,Bad:Name,:x,x:,a:b:c,pro:daredevil"
+            ),
             vec!["mine:careful".to_string(), "pro:daredevil".to_string()]
         );
         assert!(parse_extra_cpu_levels("").is_empty());
@@ -1828,10 +1880,19 @@ mod tests {
         );
         assert!(parse_cpu_level(Some(&json!("mine:unknown"))).is_none());
         assert_eq!(CpuLevel::Extra("mine:careful").name(), "Careful");
-        assert_eq!(CpuLevel::Extra("mine:careful-pilot").name(), "Careful pilot");
-        assert_eq!(CpuLevel::Extra("mine:careful").nearest_builtin(), CpuLevel::Medium);
+        assert_eq!(
+            CpuLevel::Extra("mine:careful-pilot").name(),
+            "Careful pilot"
+        );
+        assert_eq!(
+            CpuLevel::Extra("mine:careful").nearest_builtin(),
+            CpuLevel::Medium
+        );
         // A report of a game played offline with a level this relay never named still counts, as the nearest built-in.
-        assert_eq!(CpuLevel::parse_or_nearest("mine:unknown"), Some(CpuLevel::Medium));
+        assert_eq!(
+            CpuLevel::parse_or_nearest("mine:unknown"),
+            Some(CpuLevel::Medium)
+        );
         assert_eq!(CpuLevel::parse_or_nearest("nonsense"), None);
     }
 

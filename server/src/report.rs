@@ -6,7 +6,9 @@ use std::ops::RangeInclusive;
 
 use serde_json::Value;
 
-use crate::protocol::{extra_power_ups, is_record, is_safe_integer, known_power_ups, parse_rules, RoomRules};
+use crate::protocol::{
+    extra_power_ups, is_record, is_safe_integer, known_power_ups, parse_rules, RoomRules,
+};
 use crate::wire::{CpuLevel, GameMode, RoomMode, Wire};
 
 /// A room never seats more than this many ships.
@@ -589,7 +591,10 @@ pub fn parse_local_game(value: &Value) -> Option<LocalGame> {
             }
             let cpu = match seat.get("cpu") {
                 None | Some(Value::Null) => None,
-                some => Some(some.and_then(Value::as_str).and_then(CpuLevel::parse_or_nearest)?),
+                some => Some(
+                    some.and_then(Value::as_str)
+                        .and_then(CpuLevel::parse_or_nearest)?,
+                ),
             };
             let team = match seat.get("team") {
                 None | Some(Value::Null) => None,
@@ -772,7 +777,10 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_bonus(&json!({"player": 1, "kind": "mine:far-miss", "points": 150}), 2),
+            parse_bonus(
+                &json!({"player": 1, "kind": "mine:far-miss", "points": 150}),
+                2
+            ),
             None
         );
     }
@@ -857,7 +865,10 @@ mod tests {
             parse_turn_report(&report)
         };
         // The game's own riders, and the extension's power-up the relay was told about, are kept as the text they came as.
-        assert_eq!(with(json!("plasma")).unwrap().shots[1].rider, Some("plasma"));
+        assert_eq!(
+            with(json!("plasma")).unwrap().shots[1].rider,
+            Some("plasma")
+        );
         assert_eq!(
             with(json!("mine:ghost")).unwrap().shots[1].rider,
             Some("mine:ghost")

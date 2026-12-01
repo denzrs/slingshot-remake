@@ -51,7 +51,9 @@ pub type Lists = [Vec<&'static str>; 2];
 pub fn parse(list: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for name in list.split(',').map(str::trim) {
-        if crate::protocol::power_up_name_is_well_formed(name) && !names.iter().any(|known| known == name) {
+        if crate::protocol::power_up_name_is_well_formed(name)
+            && !names.iter().any(|known| known == name)
+        {
             names.push(name.to_string());
         }
     }
@@ -70,7 +72,12 @@ pub fn allow(kind: Kind, names: Vec<String>) {
 
 /// The names of a kind this relay knows, in the order the operator named them.
 pub fn known(kind: Kind) -> Vec<&'static str> {
-    kind.known_cell().get().into_iter().flatten().copied().collect()
+    kind.known_cell()
+        .get()
+        .into_iter()
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// What a client says it has, kept to the names the relay knows.
@@ -83,7 +90,10 @@ pub fn claimed(kind: Kind, names: &[String]) -> Vec<&'static str> {
 
 #[cfg(test)]
 pub fn allow_for_tests() {
-    allow(Kind::PlanetStyle, vec!["mine:glass".to_string(), "pro:moss".to_string()]);
+    allow(
+        Kind::PlanetStyle,
+        vec!["mine:glass".to_string(), "pro:moss".to_string()],
+    );
     allow(Kind::SunKind, vec!["mine:violet".to_string()]);
 }
 
@@ -102,7 +112,13 @@ mod tests {
         assert_eq!(known(Kind::PlanetStyle), vec!["mine:glass", "pro:moss"]);
         assert_eq!(known(Kind::SunKind), vec!["mine:violet"]);
         let claims = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        assert_eq!(claimed(Kind::PlanetStyle, &claims(&["pro:moss", "made:up", "mine:glass"])), vec!["mine:glass", "pro:moss"]);
+        assert_eq!(
+            claimed(
+                Kind::PlanetStyle,
+                &claims(&["pro:moss", "made:up", "mine:glass"])
+            ),
+            vec!["mine:glass", "pro:moss"]
+        );
         // A claim for the other kind's name is nothing.
         assert!(claimed(Kind::SunKind, &claims(&["mine:glass"])).is_empty());
     }

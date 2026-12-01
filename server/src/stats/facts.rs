@@ -511,21 +511,39 @@ const NAMED: &[Named] = &[
         id: "extRiderShots",
         kind: Kind::PowerUp,
         at_least: 5,
-        sql: concat!("SELECT SUM(rider = ?1), ", pct!("rider = ?1", "1"), ", ", pct!(concat!(hit!(), " AND rider = ?1"), "rider = ?1"), " FROM stat_shots WHERE fork = 0"),
+        sql: concat!(
+            "SELECT SUM(rider = ?1), ",
+            pct!("rider = ?1", "1"),
+            ", ",
+            pct!(concat!(hit!(), " AND rider = ?1"), "rider = ?1"),
+            " FROM stat_shots WHERE fork = 0"
+        ),
     },
     // The rounds that lay power-ups, and how many of them lay this one.
     Named {
         id: "extPowerUpRounds",
         kind: Kind::PowerUp,
         at_least: 10,
-        sql: concat!("SELECT COUNT(*), ", pct!(lists_name!("powerUpKinds"), "1"), " FROM stat_rounds WHERE json_extract(rules, '$.powerUps') = 1"),
+        sql: concat!(
+            "SELECT COUNT(*), ",
+            pct!(lists_name!("powerUpKinds"), "1"),
+            " FROM stat_rounds WHERE json_extract(rules, '$.powerUps') = 1"
+        ),
     },
     // The rounds played by the anomaly, and their share of the rounds with any anomaly.
     Named {
         id: "extAnomalyRounds",
         kind: Kind::Anomaly,
         at_least: 5,
-        sql: concat!("SELECT SUM(", lists_name!("anomalies"), "), SUM(", lists_name!("anomalies"), "), ", pct!(lists_name!("anomalies"), anomalous!()), " FROM stat_rounds"),
+        sql: concat!(
+            "SELECT SUM(",
+            lists_name!("anomalies"),
+            "), SUM(",
+            lists_name!("anomalies"),
+            "), ",
+            pct!(lists_name!("anomalies"), anomalous!()),
+            " FROM stat_rounds"
+        ),
     },
     // Shots that hit with the anomaly on, and without any anomaly.
     Named {
@@ -533,10 +551,21 @@ const NAMED: &[Named] = &[
         kind: Kind::Anomaly,
         at_least: 20,
         sql: concat!(
-            "SELECT SUM(", lists_name!("anomalies"), "), ",
-            pct!(concat!(hit!(), " AND ", lists_name!("anomalies")), lists_name!("anomalies")), ", ",
-            pct!(concat!(hit!(), " AND NOT ", anomalous!()), concat!("NOT ", anomalous!())),
-            " FROM stat_shots", with_rules!("stat_shots"), " WHERE fork = 0"
+            "SELECT SUM(",
+            lists_name!("anomalies"),
+            "), ",
+            pct!(
+                concat!(hit!(), " AND ", lists_name!("anomalies")),
+                lists_name!("anomalies")
+            ),
+            ", ",
+            pct!(
+                concat!(hit!(), " AND NOT ", anomalous!()),
+                concat!("NOT ", anomalous!())
+            ),
+            " FROM stat_shots",
+            with_rules!("stat_shots"),
+            " WHERE fork = 0"
         ),
     },
 ];
@@ -1014,7 +1043,11 @@ mod tests {
             "no online round was Event Horizon"
         );
         assert_eq!(value(&local, "horizonShare"), Some(vec![100.0]));
-        assert_eq!(value(&local, "extensionShare"), None, "no round was a mode of an extension");
+        assert_eq!(
+            value(&local, "extensionShare"),
+            None,
+            "no round was a mode of an extension"
+        );
         // The menu's facts still count every game.
         assert_eq!(
             value(&stats.menu().await.facts, "longestShot"),
@@ -1429,7 +1462,10 @@ mod tests {
             let stats = &stats;
             async move {
                 let template = named(id);
-                stats.fact_of(template.sql, template.at_least, (name,)).await.unwrap()
+                stats
+                    .fact_of(template.sql, template.at_least, (name,))
+                    .await
+                    .unwrap()
             }
         };
         // 10 of the 60 shots carried the ghost, and all of them hit.
@@ -1461,11 +1497,11 @@ mod tests {
             .iter()
             .find(|f| f.id == "extRiderShots" && f.name == Some("mine:ghost"))
             .expect("the ghost's fact is in the menu");
-        assert_eq!(
-            ghost.json()["name"],
-            serde_json::json!("mine:ghost")
-        );
-        assert!(facts.iter().filter(|f| f.name.is_none()).all(|f| f.json().get("name").is_none()));
+        assert_eq!(ghost.json()["name"], serde_json::json!("mine:ghost"));
+        assert!(facts
+            .iter()
+            .filter(|f| f.name.is_none())
+            .all(|f| f.json().get("name").is_none()));
         let first_named = facts.iter().position(|f| f.name.is_some()).unwrap();
         assert!(facts[first_named..].iter().all(|f| f.name.is_some()));
     }
