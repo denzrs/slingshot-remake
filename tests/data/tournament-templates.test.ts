@@ -64,6 +64,8 @@ describe('a template file', () => {
   it('refuses any rule the game does not have, or a value it does not allow', () => {
     expect(error(withRule('evil', true))).toBe('rules');
     expect(error(withRule('__proto__', { polluted: true }))).toBe('rules');
+    // A rule of an extension is not part of a template: the file travels to people and relays that may not have it.
+    expect(error(withRule('extra', { 'my-ext:drag': 'heavy' }))).toBe('rules');
     expect(error(withRule('rounds', 0))).toBe('rules');
     expect(error(withRule('rounds', 1000))).toBe('rules');
     expect(error(withRule('rounds', '3'))).toBe('rules');

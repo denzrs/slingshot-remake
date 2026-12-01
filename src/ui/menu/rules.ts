@@ -338,6 +338,20 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
 
 const ruleText = (text: LocalizedText): string => pick(text);
 
+/** A value of a rule of an extension in words: on or off for a switch, the option's name for a choice, the names for a set. */
+export function extraValueText(rule: ExtraRuleDefinition, value: ExtraRuleValue): string {
+  if (rule.kind === 'flag') return t(value === true ? 'common.on' : 'common.off');
+  const named = (option: unknown): string => {
+    const text = rule.optionLabels?.[String(option)];
+    return text ? ruleText(text) : String(option);
+  };
+  if (rule.kind === 'set') {
+    const list = value as readonly unknown[];
+    return list.length ? list.map(named).join(', ') : t('common.off');
+  }
+  return named(value);
+}
+
 /** Whether a rule of an extension is listed for a game mode: online-only blocks are not offline. */
 const listed = (rule: ExtraRuleDefinition, mode: GameMode, online: boolean): boolean => (!rule.modes || rule.modes.includes(mode)) && (online || rule.group !== 'online');
 

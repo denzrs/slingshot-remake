@@ -1,16 +1,17 @@
 import { seatColor, teamColor } from '../../data/palette';
 import { loadCustomPresets } from '../../data/customPresets';
-import { t, tn } from '../../platform/i18n';
+import { pick, t, tn } from '../../platform/i18n';
+import { extraValue } from '../../data/extraRules';
 import { allGameModes, baseMode, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { activeSeats, seatTeamsFor, type Settings } from '../../data/settings';
-import { changedRules, presetRules } from '../presets/match-presets';
+import { changedExtraRules, changedRules, presetRules } from '../presets/match-presets';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { modeName } from '../menu/mode-name';
 import { powerUpSummary } from '../presets/powerup-summary';
 import { PresetCards, type PresetCard, type PresetHost, type PresetSelection } from '../presets/preset-cards';
-import { ruleItems, ruleValueText } from '../menu/rules';
+import { extraValueText, ruleItems, ruleValueText } from '../menu/rules';
 import type { App } from './app';
 import { enablePagerNavigation, modePagerHeader, positionModeCarousel, type ModeTransition } from './mode-pager';
 import { openPlayers } from './players';
@@ -154,13 +155,22 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
     crew.replaceChildren(...crewMarkers(s));
     const rules = rulesOf(s);
     const changes = changedRules(rules, standard, base).filter(({ key }) => !shownInPage.includes(key));
-    rulesHeading.textContent = t(changes.length ? 'briefing.rulesChanged' : 'briefing.rules');
-    rulesLabel.textContent = changes.length === 1 ? t('preset.modified.one') : changes.length > 1 ? t('preset.modified.many', { n: changes.length }) : t('briefing.rulesStandard');
-    summary.replaceChildren(...(changes.length
-      ? changes.map((row) => h(row.key === 'anomalies' ? 'div.is-anomaly' : 'div', null,
-        h('dt', null, row.key === 'anomalies' ? t('setup.group.anomalies') : row.label),
-        h('dd', null, row.key === 'anomalies' ? `+${rules.anomalies.length}` : ruleValueText(row, rules)),
-      ))
+    // The rules of extensions that differ, after the game's own.
+    const extraChanges = changedExtraRules(rules, standard, base);
+    const total = changes.length + extraChanges.length;
+    rulesHeading.textContent = t(total ? 'briefing.rulesChanged' : 'briefing.rules');
+    rulesLabel.textContent = total === 1 ? t('preset.modified.one') : total > 1 ? t('preset.modified.many', { n: total }) : t('briefing.rulesStandard');
+    summary.replaceChildren(...(total
+      ? [
+        ...changes.map((row) => h(row.key === 'anomalies' ? 'div.is-anomaly' : 'div', null,
+          h('dt', null, row.key === 'anomalies' ? t('setup.group.anomalies') : row.label),
+          h('dd', null, row.key === 'anomalies' ? `+${rules.anomalies.length}` : ruleValueText(row, rules)),
+        )),
+        ...extraChanges.map((rule) => h('div', null,
+          h('dt', null, pick(rule.label)),
+          h('dd', null, extraValueText(rule, extraValue(rules.extra, rule.id) ?? rule.default)),
+        )),
+      ]
       : [h('div', null, h('dt', null, t('briefing.rulesStandard')))]));
     powerups.update();
   };

@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS, cloneSettings } from '../../src/data/settings';
 import { rulesOf } from '../../src/data/roomRules';
 import { presetsForMode, matchingPreset, presetRules, handpickedPresets, matchingHandpicked, pickOfTheDay, samePick, MAYHEM_PRESET_LEVEL } from '../../src/ui/presets/match-presets';
 import { rulesFor } from '../../src/ui/menu/rules';
+import { registerRule, unregisterRule } from '../../src/data/extraRules';
+import { changedExtraRules } from '../../src/ui/presets/match-presets';
 
 describe('match presets', () => {
   it('recognises the original defaults without applying a preset', () => {
@@ -291,6 +293,36 @@ describe('anomaly combinations', () => {
   it('are no regular presets: those play without anomalies', () => {
     for (const mode of ['classic', 'solar', 'horizon'] as const) {
       for (const preset of presetsForMode(mode)) expect(presetRules(preset, mode).anomalies, `${mode}/${preset}`).toEqual([]);
+    }
+  });
+});
+
+describe('the rules of extensions in the presets', () => {
+  const rule = { id: 'my-ext:drag', kind: 'choice' as const, default: 'none', options: ['none', 'light', 'heavy'], label: { de: 'Luft', en: 'Air' }, hint: { de: 'x', en: 'x' }, group: 'shots' as const };
+
+  it('count: a game with a rule of an extension changed is no longer a preset, and is again once put back', () => {
+    expect(registerRule(rule)).toBe(true);
+    try {
+      const rules = presetRules('simultaneous', 'classic');
+      expect(matchingPreset(rules, 'classic')).toBe('simultaneous');
+      const heavy = { ...rules, extra: { 'my-ext:drag': 'heavy' } };
+      expect(matchingPreset(heavy, 'classic')).toBeUndefined();
+      expect(changedExtraRules(heavy, rules, 'classic').map((r) => r.id)).toEqual(['my-ext:drag']);
+      expect(changedExtraRules(rules, rules, 'classic')).toEqual([]);
+      // A value that is the default is the same as none at all.
+      expect(changedExtraRules({ ...rules, extra: { 'my-ext:drag': 'none' } }, rules, 'classic')).toEqual([]);
+    } finally {
+      unregisterRule(rule.id);
+    }
+  });
+
+  it('are not counted in a mode the rule does not exist in', () => {
+    expect(registerRule({ ...rule, modes: ['horizon'] })).toBe(true);
+    try {
+      const rules = presetRules('standard', 'classic');
+      expect(changedExtraRules({ ...rules, extra: { 'my-ext:drag': 'heavy' } }, rules, 'classic')).toEqual([]);
+    } finally {
+      unregisterRule(rule.id);
     }
   });
 });

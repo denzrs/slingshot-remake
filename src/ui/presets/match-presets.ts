@@ -2,6 +2,7 @@ import { ANOMALIES } from '../../sim/config';
 import { GAME_MODES, type GameMode } from '../../sim/modes';
 import { loadCustomPresets, loadOverride, type CustomPreset } from '../../data/customPresets';
 import { defaultRoomRules } from '../../data/roomRules';
+import { extraValue, registeredRules, sameExtraValue, type ExtraRuleDefinition } from '../../data/extraRules';
 import type { Key } from '../../platform/i18n';
 import type { RoomRules } from '../../net/net';
 import type { PowerUpKind } from '../../sim/powerups';
@@ -71,9 +72,19 @@ export const isOverridden = (preset: MatchPreset, mode: GameMode): boolean => lo
 /** Whether two lists hold the same items, in any order. */
 const sameItems = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((item) => b.includes(item));
 
+/**
+ * The rules extensions added that two sets of rules play differently in a mode. The game's own presets never set one, so a preset
+ * stands for the default of each; a player's own preset holds what it was saved with.
+ */
+export function changedExtraRules(rules: RoomRules, baseline: RoomRules, mode: GameMode): ExtraRuleDefinition[] {
+  return registeredRules().filter((rule) => (!rule.modes || rule.modes.includes(mode))
+    && !sameExtraValue(extraValue(rules.extra, rule.id) ?? rule.default, extraValue(baseline.extra, rule.id) ?? rule.default));
+}
+
 /** Whether a set of rules plays as the expected ones in a mode: rules the mode doesn't have, and rows that are out of play in both, don't count. */
 function sameRules(rules: RoomRules, expected: RoomRules, mode: GameMode, anyMayhemLevel = false): boolean {
   if (rules.powerUps !== expected.powerUps) return false;
+  if (changedExtraRules(rules, expected, mode).length) return false;
   return rulesFor(mode).every(({ key, when, inactive }) => {
     if (key === 'powerUpKinds' && !rules.powerUps && !expected.powerUps) return true;
     if (when && !when(rules) && !when(expected)) return true;
