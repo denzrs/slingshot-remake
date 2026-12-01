@@ -1,4 +1,4 @@
-import { fmt, fmtInt, getLang, intlLocale, t, tn } from '../../platform/i18n';
+import { fmt, fmtInt, intlLocale, t, tn } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
 import type { StatsBetting, StatsDay, StatsFact, StatsGame, StatsReplay } from '../../net/net';
 import { replayNeeds } from '../../net/netMatch';
@@ -39,8 +39,8 @@ const metricCount = (metric: Metric, value: number): string => tn(`stats.${metri
 /** A large figure kept short: 1.234.567 as "1,2 Mio.". */
 const compact = (n: number): string => (n < 100_000 ? fmtInt(n) : new Intl.NumberFormat(intlLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n));
 
-/** "20 %" in German, "20%" in English, as the facts write them. */
-const percent = (n: number): string => (getLang() === 'de' ? `${fmt(n, 0)}\u00a0%` : `${fmt(n, 0)}%`);
+/** "20 %" in German, "20%" in English, and whatever a language pack's locale writes: `Intl` knows where the sign goes. */
+const percent = (n: number): string => new Intl.NumberFormat(intlLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(Math.round(n) / 100);
 
 /** "2 hours ago" / "vor 2 Stunden" for a unix time. */
 function ago(seconds: number): string {
