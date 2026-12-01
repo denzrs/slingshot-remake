@@ -66,11 +66,11 @@ describe('the example', () => {
     expect(problemsWith(prism)).toEqual([]);
     expect(prism.optIn).toBe(true);
     host(prism).start();
-    const match = prism.mode!.create(settings, {} as App);
-    const planets = match.world.planets;
-    expect(planets[0].seed).toBeGreaterThanOrEqual(EXTRA_SUN_SEED);
-    expect(planets.slice(1).some((planet) => planet.style === 'prism-worlds:prism')).toBe(true);
-    expect(structuredClone(match.world)).toEqual(match.world);
+    // The seed is random and the sun is violet nine times in ten, so one match could miss it: twelve matches never all do.
+    const matches = Array.from({ length: 12 }, () => prism.mode!.create(settings, {} as App));
+    expect(matches.some((match) => match.world.planets[0].seed >= EXTRA_SUN_SEED)).toBe(true);
+    expect(matches.some((match) => match.world.planets.slice(1).some((planet) => planet.style === 'prism-worlds:prism'))).toBe(true);
+    expect(structuredClone(matches[0].world)).toEqual(matches[0].world);
   });
 
   it('is listed by the planet lexicon, which lists nothing of the sort when no extension has any', () => {
