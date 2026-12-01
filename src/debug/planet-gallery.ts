@@ -6,8 +6,7 @@ import '@fontsource/b612-mono/700';
 import './looks-gallery.css';
 import './planet-gallery.css';
 import type { Match } from '../game';
-import { LOOKS, lookLabelKey, setLook, type Look } from '../data/look';
-import { t } from '../platform/i18n';
+import { allLooks, lookName, setLook, type Look } from '../data/look';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
 import { FIELD } from '../sim/config';
@@ -62,7 +61,7 @@ const MARGIN = 80;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
-let shown: Look | 'all' = (LOOKS as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
+let shown: Look | 'all' = (allLooks() as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
 let page = Math.min(PAGES.length - 1, Math.max(0, Number(params.get('page')) || 0));
 const rows = (): Row[] => PAGES[page].rows;
 
@@ -115,7 +114,7 @@ main.innerHTML = `
   <div class="tools">
     <div class="tabs" role="tablist" aria-label="Look">
       <button type="button" role="tab" data-look="all">Alle</button>
-      ${LOOKS.map((look) => `<button type="button" role="tab" data-look="${look}">${t(lookLabelKey(look))}</button>`).join('')}
+      ${allLooks().map((look) => `<button type="button" role="tab" data-look="${look}">${lookName(look)}</button>`).join('')}
     </div>
     <div class="tabs" role="tablist" aria-label="Seite">
       ${PAGES.map((p, i) => `<button type="button" role="tab" data-page="${i}">${p.name}</button>`).join('')}
@@ -129,9 +128,9 @@ document.body.append(main);
 
 let match = field(seed);
 const host = main.querySelector('#cards')!;
-const cards: Card[] = LOOKS.map((look) => {
+const cards: Card[] = allLooks().map((look) => {
   const figure = document.createElement('figure');
-  figure.innerHTML = `<div class="stage"><canvas aria-label="Planeten, ${t(lookLabelKey(look))}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${t(lookLabelKey(look))}</b><span class="rows"></span></figcaption>`;
+  figure.innerHTML = `<div class="stage"><canvas aria-label="Planeten, ${lookName(look)}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${lookName(look)}</b><span class="rows"></span></figcaption>`;
   host.append(figure);
   const stage = figure.querySelector<HTMLElement>('.stage')!;
   const renderer = new Renderer(stage.querySelector('canvas')!, () => ({ width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) }));

@@ -1,5 +1,5 @@
 import { FIELD } from '../sim/config';
-import { LOOKS, setLook, type Look } from '../data/look';
+import { allLooks, setLook, type Look } from '../data/look';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
 import { aiming } from './gallery-match';
@@ -57,7 +57,8 @@ async function run(look: Look): Promise<FrameTime[]> {
 }
 
 const asked = new URLSearchParams(location.search).get('run')?.split(',');
-for (const look of LOOKS) {
+// The game's looks and, with `?ext=name`, the ones extensions added (`extensions/dev-looks.ts`).
+for (const look of allLooks()) {
   if (asked && !asked.includes(look)) continue;
   const line = document.createElement('div');
   line.textContent = `${look} …`;

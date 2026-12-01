@@ -7,8 +7,7 @@ import './looks-gallery.css';
 import './planet-gallery.css';
 import './sun-gallery.css';
 import type { Match } from '../game';
-import { LOOKS, lookLabelKey, setLook, type Look } from '../data/look';
-import { t } from '../platform/i18n';
+import { allLooks, lookName, setLook, type Look } from '../data/look';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
 import { registeredSunKinds, SUN_KINDS, sunBeat, sunKind, type ExtraSunKind, type SunKindId } from '../render/sun-kinds';
@@ -43,7 +42,7 @@ const STORM_LIFE = 7;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
-let shown: Look | 'all' = (LOOKS as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
+let shown: Look | 'all' = (allLooks() as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
 let focus: SunKindId | ExtraSunKind | 'all' = (allKinds() as readonly string[]).includes(params.get('kind') ?? '') ? (params.get('kind') as SunKindId) : 'all';
 let giant = Math.min(1, Math.max(0, Number(params.get('giant')) || 0));
 let nova = false;
@@ -139,7 +138,7 @@ main.innerHTML = `
   <div class="tools">
     <div class="tabs" role="tablist" aria-label="Look">
       <button type="button" role="tab" data-look="all">Alle</button>
-      ${LOOKS.map((look) => `<button type="button" role="tab" data-look="${look}">${t(lookLabelKey(look))}</button>`).join('')}
+      ${allLooks().map((look) => `<button type="button" role="tab" data-look="${look}">${lookName(look)}</button>`).join('')}
     </div>
     <div class="tabs" role="tablist" aria-label="Art">
       <button type="button" role="tab" data-kind="all">Alle Arten</button>
@@ -160,9 +159,9 @@ document.body.append(main);
 
 let match = field();
 const host = main.querySelector('#cards')!;
-const cards: Card[] = LOOKS.map((look) => {
+const cards: Card[] = allLooks().map((look) => {
   const figure = document.createElement('figure');
-  figure.innerHTML = `<div class="stage"><canvas aria-label="Sonnen, ${t(lookLabelKey(look))}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${t(lookLabelKey(look))}</b><span class="rows"></span></figcaption>`;
+  figure.innerHTML = `<div class="stage"><canvas aria-label="Sonnen, ${lookName(look)}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${lookName(look)}</b><span class="rows"></span></figcaption>`;
   host.append(figure);
   const stage = figure.querySelector<HTMLElement>('.stage')!;
   const renderer = new Renderer(stage.querySelector('canvas')!, () => ({ width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) }));
