@@ -228,6 +228,8 @@ It is shown where the game's own extras are: the callout over the kill, in the b
 
 The statistics keep an extra by its name; the fact that names the most-paid extra ranks the game's own only (a fact numbers its kinds by their place in the game's list), and the points of an extension's extras are in the totals.
 
+**Not covered.** A bonus is paid for a kill, never at the end of a round, and it has no mark on the scorecard: a round-end extra (the game's own `comeback` is one) is not an extension point yet. The statistics count a bonus in `bonusPoints` and in the table, but the fact `topBonus` ("the extra paid most often") names the game's own only, since a fact carries a kind as its place in the game's own list and an operator's name has none.
+
 ## CPU levels of your own
 
 `cpuLevels: [level]` adds levels for a CPU seat, named `<extension id>:<id>`, next to Kepler, Newton, Einstein and Hawking. A level does not search for itself: the game's planner does ([`ai.ts`](../src/sim/ai.ts)), and the level changes what it aims at, how hard it tries and what it counts as a good shot ([`cpu-levels.ts`](../src/sim/cpu-levels.ts)). [`pilots`](../src/extensions/bundled/pilots.ts) has a daredevil and a careful one.
