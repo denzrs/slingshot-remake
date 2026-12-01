@@ -2,7 +2,7 @@ import type { GameMode } from '../../sim/modes';
 import type { MatchPreset } from '../presets/match-presets';
 import { nextSpaceArtId, spaceArt } from './space-art';
 
-export type ModeArt = 'daily' | 'quick' | 'classic' | 'solar' | 'horizon' | 'trickshot' | 'simultaneous' | 'rooms' | 'create' | 'code' | 'tournament' | 'customAdd';
+export type ModeArt = 'daily' | 'quick' | 'classic' | 'solar' | 'horizon' | 'trickshot' | 'simultaneous' | 'rooms' | 'create' | 'code' | 'tournament' | 'customAdd' | 'extension';
 export type MatchPresetArt = 'standard' | 'trickshot';
 export type MayhemPresetArt = 'wildClassic' | 'insaneHorizon';
 export type SolarPresetArt = 'powerups' | 'mayhem';
@@ -89,6 +89,12 @@ export function modeArt(kind: ModeArt, treatment?: PresetArtTreatment): SVGEleme
       scene = `<ellipse cx="160" cy="100" rx="96" ry="62" fill="none" stroke="#ffad65" stroke-opacity=".5" stroke-width="2" stroke-dasharray="6 9"/>
         <circle cx="160" cy="100" r="34" fill="#ffad65" opacity=".08"/><circle cx="160" cy="100" r="30" fill="none" stroke="#ffad65" stroke-width="2"/>
         <path d="M160 82v36M142 100h36" stroke="#ffad65" stroke-width="4" stroke-linecap="round"/>`;
+      break;
+    case 'extension':
+      // Something added from outside: a planet with a module docked on its orbit.
+      scene = `${orbit(128, 52, -16)}${orbit(84, 33, -16)}${planet(122, 104, 30)}
+        <g transform="rotate(-16 232 62)"><rect x="214" y="46" width="36" height="32" rx="5" fill="#0c2035" stroke="#ffad65" stroke-width="2"/><path d="M232 54v16M224 62h16" stroke="#ffad65" stroke-width="2.5" stroke-linecap="round"/></g>
+        ${ship(52, 150, 40, '#6fe3c8', .95)}`;
       break;
     case 'quick':
       // Two crossing arrows, as on a shuffle button, and a ship already on its way.

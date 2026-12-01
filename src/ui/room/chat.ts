@@ -1,6 +1,7 @@
 import { seatColor } from '../../data/palette';
 import { applySuggestion, emojify, suggest, type Suggestion } from '../../platform/emoji';
-import { getLang, relayText, t } from '../../platform/i18n';
+import { getLangCode, relayText, t } from '../../platform/i18n';
+import { platform } from '../../platform/ports';
 import type { MultiplayerSession } from '../../net/multiplayer';
 import { eyeIcon, h } from '../dom';
 import './chat.css';
@@ -10,11 +11,11 @@ const KEY = 'slingshot.chat.collapsed';
 export type ChatLocation = { kind: 'lobby' } | { kind: 'game' } | { kind: 'results' } | null;
 
 function remembered(): boolean {
-  try { return localStorage.getItem(KEY) !== '0'; } catch { return true; }
+  try { return platform().storage.getItem(KEY) !== '0'; } catch { return true; }
 }
 
 function remember(collapsed: boolean): void {
-  try { localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch { /* Storage is optional. */ }
+  try { platform().storage.setItem(KEY, collapsed ? '1' : '0'); } catch { /* Storage is optional. */ }
 }
 
 function icon(path: string): SVGElement {
@@ -185,7 +186,7 @@ export class ChatPanel {
     }
     if (chatTotal < this.seen) this.seen = 0;
     if (!collapsed) this.seen = chatTotal;
-    const key = `${room.id}|${room.name}|${location.kind}|${collapsed}|${canChat}|${chatTotal}|${getLang()}|${this.session.you.playerId}|${this.session.you.spectatorId}`;
+    const key = `${room.id}|${room.name}|${location.kind}|${collapsed}|${canChat}|${chatTotal}|${getLangCode()}|${this.session.you.playerId}|${this.session.you.spectatorId}`;
     if (key === this.shown) return;
     this.shown = key;
     this.root.classList.toggle('is-lobby', location.kind === 'lobby');

@@ -1,11 +1,11 @@
-import { AVATAR_PATHS, type Avatar } from '../../platform/avatars';
-import { EMBLEM_PATHS, EMBLEMS, type Emblem } from '../../platform/emblems';
-import { type Key } from '../../platform/i18n';
+import { avatarPaths, drawnAvatar, extensionAvatarName, type Avatar, type BuiltinAvatar } from '../../platform/avatars';
+import { drawnEmblem, emblemPaths, EMBLEMS, extensionEmblemName, type BuiltinEmblem, type Emblem } from '../../platform/emblems';
+import { t, type Key } from '../../platform/i18n';
 import { h } from '../menu/menu';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export const AVATAR_LABEL: Record<Avatar, Key> = {
+export const AVATAR_LABEL: Record<BuiltinAvatar, Key> = {
   rocket: 'avatar.rocket',
   satellite: 'avatar.satellite',
   alien: 'avatar.alien',
@@ -33,19 +33,29 @@ export const AVATAR_LABEL: Record<Avatar, Key> = {
 };
 
 /** The label of each team emblem. */
-export const EMBLEM_LABEL = Object.fromEntries(EMBLEMS.map((e) => [e, `emblem.${e}`])) as Record<Emblem, Key>;
+export const EMBLEM_LABEL = Object.fromEntries(EMBLEMS.map((e) => [e, `emblem.${e}`])) as Record<BuiltinEmblem, Key>;
+
+/** The name of an avatar in the player's language: an extension's own, or the game's from the translations; a name this client does not have reads as the avatar that stands in for it. */
+export function avatarLabel(avatar: Avatar): string {
+  return extensionAvatarName(avatar) ?? t(AVATAR_LABEL[drawnAvatar(avatar) as BuiltinAvatar] ?? AVATAR_LABEL.rocket);
+}
+
+/** The same for a team's emblem. */
+export function emblemLabel(emblem: Emblem): string {
+  return extensionEmblemName(emblem) ?? t(EMBLEM_LABEL[drawnEmblem(emblem) as BuiltinEmblem]);
+}
 
 /** A symbol as an SVG, in the colour around it. All its shapes form one path, so the cut-outs are holes. */
 export function avatarSvg(avatar: Avatar): SVGSVGElement {
-  return pathSvg(AVATAR_PATHS[avatar]);
+  return pathSvg(avatarPaths(avatar));
 }
 
 /** A team's emblem as an SVG, in the colour around it. */
 export function emblemSvg(emblem: Emblem): SVGSVGElement {
-  return pathSvg(EMBLEM_PATHS[emblem]);
+  return pathSvg(emblemPaths(emblem));
 }
 
-function pathSvg(shapes: string[]): SVGSVGElement {
+export function pathSvg(shapes: string[]): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');

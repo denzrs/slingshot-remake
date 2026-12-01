@@ -1,4 +1,4 @@
 export type { App } from './app';
 export { gameOverScreen } from './game-over';
 export { pauseScreen, skipVoteScreen } from './pause';
-export { titleScreen } from './title';
+export { gameTitleScreen, resetTitleScreen, setTitleScreen, titleScreen, type TitleScreenFactory } from './title';

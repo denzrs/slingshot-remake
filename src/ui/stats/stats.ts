@@ -1,4 +1,4 @@
-import { fmt, fmtInt, getLang, t, tn } from '../../platform/i18n';
+import { fmt, fmtInt, getLang, intlLocale, t, tn } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
 import type { StatsBetting, StatsDay, StatsFact, StatsGame } from '../../net/net';
 import { buildHeatmap, METRICS, StatsBoard, type Metric, type Source, type StatsOverview } from '../../net/statsBoard';
@@ -7,9 +7,12 @@ import { factValues, modeShares, monthTotals, summarize, weekdayAverages } from 
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { modeArt } from '../menu/mode-icons';
+import { modeArtName, modeName } from '../menu/mode-name';
+import { isAnyGameMode } from '../../sim/modes';
 import { leaderboardAvailable } from '../daily/leaderboard';
 import { enablePagerNavigation, pagePagerHeader, positionModeCarousel, type ModeTransition } from '../screens/mode-pager';
 import type { App } from '../screens';
+import { FACT_NAMES } from './fact-names';
 import { loadFacts } from './facts';
 
 /** The statistics live on the multiplayer relay, like the daily board: a build without one has none to show. */
@@ -19,13 +22,13 @@ const utcToday = (): string => new Date().toISOString().slice(0, 10);
 
 /** "Oct 23" / "23. Okt." for a UTC date. */
 function shortDay(day: string): string {
-  return new Intl.DateTimeFormat(getLang(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
 }
 
-const monthName = (month: number): string => new Intl.DateTimeFormat(getLang(), { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, month, 1)));
+const monthName = (month: number): string => new Intl.DateTimeFormat(intlLocale(), { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, month, 1)));
 
 /** A weekday's short name, Monday = 0. 2026-01-05 was a Monday. */
-const weekdayName = (index: number): string => new Intl.DateTimeFormat(getLang(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 5 + index)));
+const weekdayName = (index: number): string => new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 5 + index)));
 
 const metricLabel = (metric: Metric): string => t(`stats.metric.${metric}`);
 
@@ -33,7 +36,7 @@ const metricLabel = (metric: Metric): string => t(`stats.metric.${metric}`);
 const metricCount = (metric: Metric, value: number): string => tn(`stats.${metric}`, value, { n: fmtInt(Math.round(value)) });
 
 /** A large figure kept short: 1.234.567 as "1,2 Mio.". */
-const compact = (n: number): string => (n < 100_000 ? fmtInt(n) : new Intl.NumberFormat(getLang(), { notation: 'compact', maximumFractionDigits: 1 }).format(n));
+const compact = (n: number): string => (n < 100_000 ? fmtInt(n) : new Intl.NumberFormat(intlLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n));
 
 /** "20 %" in German, "20%" in English, as the facts write them. */
 const percent = (n: number): string => (getLang() === 'de' ? `${fmt(n, 0)}\u00a0%` : `${fmt(n, 0)}%`);
@@ -41,12 +44,12 @@ const percent = (n: number): string => (getLang() === 'de' ? `${fmt(n, 0)}\u00a0
 /** "2 hours ago" / "vor 2 Stunden" for a unix time. */
 function ago(seconds: number): string {
   const diff = seconds - Date.now() / 1000;
-  const format = new Intl.RelativeTimeFormat(getLang(), { numeric: 'auto' });
+  const format = new Intl.RelativeTimeFormat(intlLocale(), { numeric: 'auto' });
   const abs = Math.abs(diff);
   if (abs < 3600) return format.format(Math.round(diff / 60), 'minute');
   if (abs < 86_400) return format.format(Math.round(diff / 3600), 'hour');
   if (abs < 7 * 86_400) return format.format(Math.round(diff / 86_400), 'day');
-  return new Intl.DateTimeFormat(getLang(), { day: 'numeric', month: 'short' }).format(new Date(seconds * 1000));
+  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short' }).format(new Date(seconds * 1000));
 }
 
 /** Takes the tooltip off the page, and hands it back to be reused. */
@@ -227,6 +230,7 @@ function modesView(facts: readonly StatsFact[]): HTMLElement[] {
   const rows: HTMLElement[] = [];
   if (modes) {
     for (const mode of ['classic', 'horizon', 'solar'] as const) rows.push(shareRow(t(`mode.${mode}`).replace('­', ''), modes[mode], modeArt(mode)));
+    if (modes.extensions > 0) rows.push(shareRow(t('stats.share.extensions'), modes.extensions, modeArt('extension')));
   }
   const extras: HTMLElement[] = [];
   for (const [id, key] of [['teamShare', 'stats.share.team'], ['anomalyShare', 'stats.share.anomaly'], ['loopShare', 'stats.share.loop'], ['weekend', 'stats.share.weekend']] as const) {
@@ -259,19 +263,21 @@ function recordsView(facts: readonly StatsFact[]): HTMLElement[] {
 function gameRow(game: StatsGame, watch: (game: StatsGame, button: HTMLButtonElement) => void): HTMLElement {
   const players = [game.humans ? tn('stats.players', game.humans) : '', game.cpus ? `${game.cpus} ${tn('lineup.cpu', game.cpus)}` : ''].filter(Boolean).join(' · ');
   // A game can be flown again when the relay has the whole of it (its host logged what it takes); the button says why not.
-  const why = game.replay ? t('stats.rewatch.hint') : game.local ? t('stats.rewatch.local') : t('stats.rewatch.none');
-  const rewatch = h('button.st-game__watch', { type: 'button', title: why, 'aria-label': `${t('stats.rewatch')}: ${t(`mode.${game.gameMode}`)}, ${ago(game.at)}` }, t('stats.rewatch')) as HTMLButtonElement;
-  if (game.replay) rewatch.addEventListener('click', () => watch(game, rewatch));
+  // A game of a mode this build does not have (an extension's) cannot be flown again here.
+  const lacksMode = !isAnyGameMode(game.gameMode);
+  const why = lacksMode ? t('multiplayer.modeMissing.hint') : game.replay ? t('stats.rewatch.hint') : game.local ? t('stats.rewatch.local') : t('stats.rewatch.none');
+  const rewatch = h('button.st-game__watch', { type: 'button', title: why, 'aria-label': `${t('stats.rewatch')}: ${modeName(game.gameMode)}, ${ago(game.at)}` }, t('stats.rewatch')) as HTMLButtonElement;
+  if (game.replay && !lacksMode) rewatch.addEventListener('click', () => watch(game, rewatch));
   else rewatch.disabled = true;
-  const time = new Intl.DateTimeFormat(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(game.at * 1000));
+  const time = new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(game.at * 1000));
   return h(
     'li.st-game',
     null,
-    h('span.st-game__art', { 'aria-hidden': 'true' }, modeArt(game.gameMode)),
+    h('span.st-game__art', { 'aria-hidden': 'true' }, modeArt(modeArtName(game.gameMode))),
     h(
       'span.st-game__main',
       null,
-      h('span.st-game__mode', null, t(`mode.${game.gameMode}`), ...(game.mode === 'team' ? [h('span.st-game__tag', null, t('stats.team'))] : [])),
+      h('span.st-game__mode', null, modeName(game.gameMode), ...(game.mode === 'team' ? [h('span.st-game__tag', null, t('stats.team'))] : [])),
       h('span.st-game__meta', null, h('time', { datetime: new Date(game.at * 1000).toISOString(), title: time }, ago(game.at)), ` · ${players}`),
     ),
     h('span.st-game__score', null, h('strong', null, fmtInt(game.points)), h('span', null, tn('stats.rounds', game.rounds))),
@@ -431,7 +437,7 @@ function overviewBody(app: App, state: StatsState, status: HTMLElement): { body:
 function factsBody(state: StatsState, status: HTMLElement): { body: HTMLElement; paint: () => void } {
   const body = h('div.st-factsPage', null);
   const paint = (): void => {
-    const groups = state.facts ? factsByGroup(state.facts) : [];
+    const groups = state.facts ? factsByGroup(state.facts, FACT_NAMES) : [];
     status.textContent = state.facts ? (groups.length ? '' : state.factsFailed ? t('stats.failed') : t('stats.facts.none')) : t('stats.loading');
     body.replaceChildren(
       ...groups.map(({ group, lines }) =>

@@ -7,6 +7,8 @@ export { h } from '../dom';
 export interface Choice<T> {
   value: T;
   label: string;
+  /** A sentence about the choice, shown as its tooltip. */
+  hint?: string;
 }
 
 /** One tile of a `tiles` row. */
@@ -37,6 +39,8 @@ interface Live {
   twisted?: () => boolean;
   /** An edit is over (a slider let go of, a switch flipped): save it, send it on. */
   commit?: () => void;
+  /** A sentence about the rule, in a tooltip on its label (the rules of extensions have one). */
+  hint?: string;
 }
 
 export type MenuItem =

@@ -1,13 +1,14 @@
 import type { MultiplayerSession } from '../../net/multiplayer';
 import type { TournamentMatch, TournamentView } from '../../net/net';
 import type { Emblem } from '../../platform/emblems';
-import type { RoomColor } from '../../data/roomLook';
+import { roomColorCss } from '../../data/roomLook';
 
 /** A team as the ticker names it: kept with the line, so a team removed later still reads as it did then. */
 export interface TickerTeam {
   name: string;
   emblem: Emblem;
-  color: RoomColor;
+  /** A CSS colour: a team's colour as the page draws it (see `roomColorCss`). */
+  color: string;
 }
 
 /** What happened in a tournament, as the arena's ticker tells it; the words are put to it when it is drawn. `stage` counts from the final (0). */
@@ -27,7 +28,7 @@ export type TickerLine = TickerEvent & { at: number };
 
 const teamOf = (view: TournamentView, team: number): TickerTeam => {
   const { name, emblem, color } = view.teams[team];
-  return { name, emblem, color };
+  return { name, emblem, color: roomColorCss(color) };
 };
 
 /** Which side of a score is ahead: 0, 1, or null when level. */

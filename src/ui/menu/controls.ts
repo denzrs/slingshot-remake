@@ -53,7 +53,11 @@ export function twistMark(): HTMLElement {
 }
 
 /** A row's name, with the sign of Mayhem after it (unseen until the row is twisted). */
-const label = (item: { label: string }): HTMLElement => h('span.item__label', null, item.label, twistMark());
+const label = (item: { label: string; hint?: string }): HTMLElement => {
+  const el = h('span.item__label', null, item.label, twistMark());
+  if (item.hint) attachTooltip(el, item.hint, 0, item.label);
+  return el;
+};
 
 const syncTwisted = (el: HTMLElement, item: { twisted?: () => boolean }): void => {
   el.classList.toggle('is-twisted', item.twisted?.() ?? false);
@@ -567,10 +571,10 @@ function choiceControl(item: Item<'choice'>, env: Env): Control {
 }
 
 /** A compact radio selector with every option visible, shared by local and online CPU seats. */
-export function optionSelector<T>(label: string, choices: readonly { value: T; label: string }[], get: () => T, change: (value: T) => void): Control {
+export function optionSelector<T>(label: string, choices: readonly { value: T; label: string; hint?: string }[], get: () => T, change: (value: T) => void): Control {
   const el = h('div.option-selector', { role: 'radiogroup', 'aria-label': label });
   const buttons = choices.map((choice, index) => {
-    const button = h('button.option-selector__choice', { type: 'button', role: 'radio', title: choice.label },
+    const button = h('button.option-selector__choice', { type: 'button', role: 'radio', title: choice.hint ? `${choice.label}: ${choice.hint}` : choice.label },
       h('span.option-selector__rank', { 'aria-hidden': 'true' }, ...choices.map((_, i) => h(i <= index ? 'i.is-on' : 'i', null))),
       h('span', null, choice.label),
     ) as HTMLButtonElement;

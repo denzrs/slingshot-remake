@@ -1,8 +1,8 @@
 import { t, type Key } from '../../platform/i18n';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
-import type { RoomInfo, RoomRules } from '../../net/net';
-import type { GameMode } from '../../sim/modes';
+import type { RoomInfo, RoomRules, TableCuts } from '../../net/net';
+import { baseMode, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { buildControl, type Control } from '../menu/controls';
 import { h } from '../menu/menu';
@@ -10,6 +10,7 @@ import { menuPage } from '../menu/menu-page';
 import { modeName } from '../menu/mode-name';
 import { anomalySummary } from '../presets/anomaly-summary';
 import { powerUpSummary } from '../presets/powerup-summary';
+import { tableNote } from './table-note';
 import { PresetCards, type PresetCard, type PresetCreator, type PresetSelection } from '../presets/preset-cards';
 import { presetNameField } from '../presets/preset-name';
 import { presetCarousel } from '../presets/preset-carousel';
@@ -48,6 +49,8 @@ export interface Briefing {
   rebuild(): void;
   /** Shows the room's game and rules, locked, for as long as the room is shown; the guest's own come back with `leaveRoom`. */
   follow(room: RoomInfo): void;
+  /** Says under the power-ups and anomalies what the people in the room cannot play of the host's choice; says nothing when it is all playable. */
+  showTable(table: TableCuts | undefined): void;
   leaveRoom(): void;
   /** The page with all the rules is open. */
   dialogOpen(): boolean;
@@ -164,7 +167,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     rulesTimer = setTimeout(pushRules, 250);
   };
   const createPowerups = powerUpSummary(() => prefs.rules, {
-    mode: prefs.gameMode,
+    mode: baseMode(prefs.gameMode),
     canChange: () => !readOnly(),
     patch: (values) => {
       if (readOnly()) return;
@@ -177,6 +180,9 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
   });
   /** What anomalies are in play, for the host and everybody else in the room. */
   const createAnomalies = anomalySummary(() => prefs.rules.anomalies);
+  /** What of those the table cannot play, as the relay says it: for the host and everybody else alike. */
+  const createTable = tableNote();
+  let tableCuts: TableCuts | undefined;
   /** Plays these rules from now on, and redraws everything that shows them. */
   const playRules = (rules: RoomRules) => {
     prefs.rules = rulesOf(rules);
@@ -187,7 +193,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     createPowerups.update(); createAnomalies.update();
   };
   const presetCards = new PresetCards({
-    mode: () => prefs.gameMode,
+    mode: () => baseMode(prefs.gameMode),
     online: true,
     rules: () => prefs.rules,
     apply: playRules,
@@ -199,7 +205,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
   const buildCreateRules = () => {
     if (readOnly() || !presetCards.selection()) presetCards.detect();
     createRulesForm?.dispose();
-    createRulesForm = rulesForm(prefs.gameMode, {
+    createRulesForm = rulesForm(baseMode(prefs.gameMode), {
       get: () => prefs.rules,
       patch: (v) => (prefs.rules = { ...prefs.rules, ...v }),
       commit: commitRules,
@@ -311,7 +317,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     const quickKeys = ['rounds', 'shotTime', 'mayhem'];
     /** What a host wants to flip during a room, one click away instead of in the rules page. */
     const switchLabels: Partial<Record<keyof RoomRules, Key>> = { betting: 'room.betting', chatPlayersOnly: 'room.chatPlayersOnly' };
-    const all = ruleItems(prefs.gameMode, {
+    const all = ruleItems(baseMode(prefs.gameMode), {
       get: () => prefs.rules,
       patch: (v) => (prefs.rules = { ...prefs.rules, ...v }),
       commit: commitRules,
@@ -332,8 +338,8 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     createQuickControls.push(...switches);
     const sliders = createQuickControls.slice(0, createQuickControls.length - switches.length).map(({ el }) => el);
     const mayhem = sliders.pop()!;
-    createQuick.replaceChildren(...sliders, h('div.briefing__mayhem', null, mayhem), createPowerups.el, createAnomalies.el, h('div.briefing__switches', null, ...switches.map(({ el }) => el), rulesLink));
-    createPowerups.update(); createAnomalies.update();
+    createQuick.replaceChildren(...sliders, h('div.briefing__mayhem', null, mayhem), createPowerups.el, createAnomalies.el, createTable.el, h('div.briefing__switches', null, ...switches.map(({ el }) => el), rulesLink));
+    createPowerups.update(); createAnomalies.update(); createTable.show(tableCuts);
   };
 
   const createSetupMain = h('div.online-create__main', null,
@@ -345,7 +351,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
   );
 
   /** The host's own game and rules, kept aside while the room's are on show; they come back when the room is left. */
-  let ownGame: { gameMode: GameMode; rules: RoomRules } | null = null;
+  let ownGame: { gameMode: AnyGameMode; rules: RoomRules } | null = null;
   let followed = '';
   const rebuild = () => {
     buildCreateRules();
@@ -380,8 +386,14 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
         rebuild();
       }
     },
+    showTable: (table) => {
+      tableCuts = table;
+      createTable.show(table);
+    },
     leaveRoom: () => {
       followed = '';
+      tableCuts = undefined;
+      createTable.show(undefined);
       if (!ownGame) return;
       prefs.gameMode = ownGame.gameMode;
       prefs.rules = ownGame.rules;

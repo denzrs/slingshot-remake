@@ -2,7 +2,7 @@ import { relayText, t, type Key } from '../../platform/i18n';
 import { inviteJoinAttempt, readInvite, shouldAutoConnectInvite, withoutInvite, withoutInvitePassword } from '../../net/invite';
 import { loadLobbyPrefs, saveLobbyPrefs } from '../../data/lobbyPrefs';
 import { DEFAULT_SERVER, isSecureRelay, type MultiplayerSession } from '../../net/multiplayer';
-import { GAME_MODES, type GameMode } from '../../sim/modes';
+import { allGameModes, type AnyGameMode } from '../../sim/modes';
 import { h, type Screen } from '../menu/menu';
 import type { App } from '../screens';
 import { menuPage } from '../menu/menu-page';
@@ -99,9 +99,9 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   // A new lobby starts on the mode's first preset, as the local setup does; the pager and the cards change it from there.
   briefing.begin();
 
-  const currentMode = (): GameMode => prefs.gameMode;
+  const currentMode = (): AnyGameMode => prefs.gameMode;
   /** The host's pick in the pager: the game starts from that mode's first preset, and the room follows. */
-  const setMode = (mode: GameMode, direction: OnlineSectionDirection) => {
+  const setMode = (mode: AnyGameMode, direction: OnlineSectionDirection) => {
     if (mode === currentMode()) return;
     prefs.gameMode = mode;
     briefing.startGame();
@@ -155,7 +155,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const paintOnlineSectionNav = (inRoom: boolean): void => {
     const picking = hostPicking();
     const entries: { id: string; label: string }[] = picking
-      ? GAME_MODES.map((mode) => ({ id: mode, label: t(`mode.${mode}`) }))
+      ? allGameModes().map((mode) => ({ id: mode, label: modeName(mode) }))
       : ONLINE_SECTIONS.map((section) => ({ id: section, label: t(ONLINE_SECTION_TITLE[section]) }));
     const index = Math.max(0, entries.findIndex((entry) => entry.id === (picking ? currentMode() : view)));
     onlineSectionButtons.forEach((item, distance) => {
@@ -313,7 +313,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     enter(next);
   };
   onlineSectionButtons.forEach((item) => item.addEventListener('click', () => {
-    const mode = item.dataset.mode as GameMode | undefined;
+    const mode = item.dataset.mode as AnyGameMode | undefined;
     if (mode) {
       setMode(mode, 'next');
       focusOnlineSection();
@@ -326,7 +326,8 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const stepPager = (direction: OnlineSectionDirection): void => {
     const step = direction === 'next' ? 1 : -1;
     if (hostPicking()) {
-      setMode(GAME_MODES[(GAME_MODES.indexOf(currentMode()) + step + GAME_MODES.length) % GAME_MODES.length], direction);
+      const modes = allGameModes();
+      setMode(modes[(modes.indexOf(currentMode()) + step + modes.length) % modes.length], direction);
       focusOnlineSection();
       return;
     }

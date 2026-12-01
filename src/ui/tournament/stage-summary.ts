@@ -3,9 +3,9 @@ import type { RoomRules, TournamentStage } from '../../net/net';
 import { loadCustomPresets } from '../../data/customPresets';
 import { rulesOf } from '../../data/roomRules';
 import type { PresetSelection } from '../presets/preset-cards';
-import { POWER_UP_KINDS } from '../../sim/powerups';
-import { POWER_UP_COLORS } from '../../render/powerup-art';
-import { ANOMALY_COLORS } from '../../render/anomaly-art';
+import { allPowerUps } from '../../sim/powerups';
+import { powerUpColor } from '../../render/powerup-art';
+import { anomalyColor, anomalyName } from '../../render/anomaly-art';
 import { changedRules, handpickedPresets, pickOfTheDay, presetLabelKey, presetRules, samePick } from '../presets/match-presets';
 import { pickName } from '../presets/pick-of-day';
 import { ruleValueText } from '../menu/rules';
@@ -79,14 +79,14 @@ function stageGame(stage: TournamentStage): { name: string; changes: { label: st
 export function stageSummary(stage: TournamentStage): HTMLElement {
   const rules = stage.rules as RoomRules;
   const game = stageGame(stage);
-  const kinds = rules.powerUps ? POWER_UP_KINDS.filter((kind) => rules.powerUpKinds.includes(kind)) : [];
+  const kinds = rules.powerUps ? allPowerUps().filter((kind) => rules.powerUpKinds.includes(kind)) : [];
   const dot = (color: string) => {
     const el = h('i.ts-sum__dot', null);
     el.style.background = color;
     el.style.color = color;
     return el;
   };
-  const dots = h('span.ts-sum__dots', null, ...(kinds.length ? kinds.map((kind) => dot(POWER_UP_COLORS[kind])) : [h('span.ts-sum__off', null, '–')]));
+  const dots = h('span.ts-sum__dots', null, ...(kinds.length ? kinds.map((kind) => dot(powerUpColor(kind))) : [h('span.ts-sum__off', null, '–')]));
   const anomalies = rules.anomalies ?? [];
   const facts = h('span.ts-sum__facts', null,
     h('span.ts-sum__fact', null, icon('rounds'), h('b', null, String(rules.rounds))),
@@ -94,7 +94,7 @@ export function stageSummary(stage: TournamentStage): HTMLElement {
     h('span.ts-sum__fact.ts-sum__fact--power', null, icon('power'), dots),
     // The anomalies in play, like the power-ups: a dot each in its own colour, only when there are any.
     ...(anomalies.length ? [h('span.ts-sum__fact.ts-sum__fact--anomaly', null, icon('anomaly'),
-      h('span.ts-sum__dots', null, ...anomalies.map((anomaly) => dot(ANOMALY_COLORS[anomaly]))))] : []),
+      h('span.ts-sum__dots', null, ...anomalies.map((anomaly) => dot(anomalyColor(anomaly)))))] : []),
   );
   const mode = t(`mode.${stage.gameMode}`).replace(/­/g, '');
   const title = [
@@ -102,7 +102,7 @@ export function stageSummary(stage: TournamentStage): HTMLElement {
     `${t('settings.rounds')}: ${rules.rounds}`,
     `${t('settings.shotTime')}: ${rules.shotTime} s`,
     `${t('settings.powerUps')}: ${kinds.length || '–'}`,
-    ...(anomalies.length ? [`${t('setup.group.anomalies')}: ${anomalies.map((anomaly) => t(`anomaly.${anomaly}`)).join(', ')}`] : []),
+    ...(anomalies.length ? [`${t('setup.group.anomalies')}: ${anomalies.map((anomaly) => anomalyName(anomaly)).join(', ')}`] : []),
     ...game.changes.map(({ label, value }) => `${label}: ${value}`),
   ].join('\n');
   return h('span.ts-sum', { title },

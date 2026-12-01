@@ -19,10 +19,10 @@ import { arenaView } from './arena';
 import { morph } from './morph';
 import { saveTemplate } from '../../data/tournamentTemplates';
 import type { App } from '../screens';
-import { EMBLEMS, type Emblem } from '../../platform/emblems';
-import { ROOM_COLORS, type RoomColor } from '../../data/roomLook';
-import { EMBLEM_LABEL, emblemSvg, playerIcon } from '../room/avatars';
-import { COLOR_LABEL, picker } from '../room/roomLook';
+import { EMBLEMS, ownedExtensionEmblems, type Emblem } from '../../platform/emblems';
+import { roomColorCss, type RoomColor } from '../../data/roomLook';
+import { emblemLabel, emblemSvg, playerIcon } from '../room/avatars';
+import { colorChoices, picker } from '../room/roomLook';
 import './tournament.css';
 
 export { keepTournamentTicker } from './ticker';
@@ -190,14 +190,14 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
       h('div.slot-card__head', null,
         h('span.slot-card__number', null, `P${seat + 1}`),
         h('span.slot-card__kind', null, t(p.connected ? 'slots.online' : 'hud.away'))),
-      h('div.slot-card__portrait', { 'aria-hidden': 'true' }, playerIcon(p.avatar, info.color)),
+      h('div.slot-card__portrait', { 'aria-hidden': 'true' }, playerIcon(p.avatar, roomColorCss(info.color))),
       h('div.player-slot__identity', null,
         h('span.lobby__player-name', { title: p.name }, p.name),
         ...(id === view.you.id ? [h('span.lobby__tag', null, t('tournament.you'))] : []),
         ...(p.organizer ? [h('span.lobby__tag.lobby__tag--host', null, t('tournament.organizer'))] : [])),
       ...(promote ? [h('div.player-slot__controls', null, promote)] : []),
     );
-    card.style.setProperty('--slot-tone', info.color);
+    card.style.setProperty('--slot-tone', roomColorCss(info.color));
     card.classList.toggle('is-self', id === view.you.id);
     card.classList.toggle('is-away', !p.connected);
     return card;
@@ -209,14 +209,10 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
   /** The team's emblem and colour, with the room's own pickers. */
   const lookPickers = (team: number, emblem: Emblem, color: RoomColor) => {
     const emblems = picker<Emblem>(t('tournament.emblem'),
-      EMBLEMS.map((e) => ({ value: e, label: t(EMBLEM_LABEL[e]), face: emblemSvg(e) })), false,
+      [...EMBLEMS, ...ownedExtensionEmblems()].map((e) => ({ value: e as Emblem, label: emblemLabel(e), face: emblemSvg(e) })), false,
       (e) => session.setTeamLook(team, e, color),
       { row: 8 });
-    const colours = picker<RoomColor>(t('tournament.colour'), ROOM_COLORS.map((c) => {
-      const swatch = h('span.room-swatch', null);
-      swatch.style.background = c;
-      return { value: c, label: t(COLOR_LABEL[c]), face: swatch };
-    }), false, (c) => session.setTeamLook(team, emblem, c),
+    const colours = picker<RoomColor>(t('tournament.colour'), colorChoices(), false, (c) => session.setTeamLook(team, emblem, c),
     { row: 8 });
     emblems.show(emblem);
     colours.show(color);
@@ -281,7 +277,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
       ...(actions.length ? [h('div.lobby__actions.t-teamcard__actions', null, ...actions)] : []),
     );
     card.style.setProperty('--seats', String(seats));
-    card.style.setProperty('--tone', info.color);
+    card.style.setProperty('--tone', roomColorCss(info.color));
     return card;
   };
 

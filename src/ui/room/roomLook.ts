@@ -1,13 +1,14 @@
 import type { Sound } from '../../platform/audio';
 import { t, type Key } from '../../platform/i18n';
-import { ROOM_COLORS, ROOM_SYMBOLS, type RoomColor, type RoomLook, type RoomSymbol, type RoomVisibility } from '../../data/roomLook';
+import { drawnRoomSymbol, extensionRoomColorName, extensionRoomSymbolName, extensionRoomSymbolPaths, ownedExtensionRoomColors, ownedExtensionRoomSymbols, ROOM_COLORS, ROOM_SYMBOLS, roomColorCss, type BuiltinRoomColor, type BuiltinRoomSymbol, type RoomColor, type RoomLook, type RoomSymbol, type RoomVisibility } from '../../data/roomLook';
+import { pathSvg } from './avatars';
 import { segmentedControl } from '../menu/controls';
 import { h } from '../menu/menu';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** The predefined symbols, drawn on a 24-unit grid in the current colour. */
-const SYMBOL_SVG: Record<RoomSymbol, string> = {
+const SYMBOL_SVG: Record<BuiltinRoomSymbol, string> = {
   planet: '<circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="11" ry="3.4" transform="rotate(-18 12 12)" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   moon: '<path d="M14.6 3.1A9 9 0 1 0 20.9 16.4 7.2 7.2 0 0 1 14.6 3.1Z"/>',
   star: '<path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>',
@@ -18,7 +19,7 @@ const SYMBOL_SVG: Record<RoomSymbol, string> = {
   asteroid: '<path d="M6.2 7.1l4.1-3.4 5.2.9 3.9 3.1.9 4.4-2.1 3.4.9 4.3-4.1 2.9-5.1-1-3.1-3.1-2.6-3.9z"/>',
 };
 
-const SYMBOL_LABEL: Record<RoomSymbol, Key> = {
+const SYMBOL_LABEL: Record<BuiltinRoomSymbol, Key> = {
   planet: 'roomLook.symbol.planet',
   moon: 'roomLook.symbol.moon',
   star: 'roomLook.symbol.star',
@@ -29,7 +30,7 @@ const SYMBOL_LABEL: Record<RoomSymbol, Key> = {
   asteroid: 'roomLook.symbol.asteroid',
 };
 
-export const COLOR_LABEL: Record<RoomColor, Key> = {
+export const COLOR_LABEL: Record<BuiltinRoomColor, Key> = {
   '#ff8660': 'roomLook.colour.coral',
   '#ffd27a': 'roomLook.colour.gold',
   '#c6e86a': 'roomLook.colour.lime',
@@ -50,21 +51,40 @@ export const COLOR_LABEL: Record<RoomColor, Key> = {
 
 /** A symbol as an element; it takes the colour of its surroundings. */
 function symbolSvg(symbol: RoomSymbol): SVGSVGElement {
+  // An extension's symbol is path data like an avatar's; one this client does not have is drawn as one of the game's own.
+  const paths = extensionRoomSymbolPaths(symbol);
+  if (paths) return pathSvg(paths);
+  symbol = drawnRoomSymbol(symbol);
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('fill', 'currentColor');
   // Only our own constants go in here.
-  svg.innerHTML = SYMBOL_SVG[symbol];
+  svg.innerHTML = SYMBOL_SVG[symbol as BuiltinRoomSymbol];
   return svg;
 }
 
 /** A room's symbol in the room's colour, as it shows in the lobby. */
-export function roomIcon(symbol: RoomSymbol, color: string): HTMLElement {
+export function roomIcon(symbol: RoomSymbol, color: RoomColor): HTMLElement {
   const icon = h('span.room-icon', null, symbolSvg(symbol));
-  icon.style.setProperty('--tone', color);
+  icon.style.setProperty('--tone', roomColorCss(color));
   return icon;
 }
+
+/** The name of a room symbol / colour in the player's language: an extension's own, or the game's from the translations. */
+export const symbolLabel = (symbol: RoomSymbol): string => extensionRoomSymbolName(symbol) ?? t(SYMBOL_LABEL[drawnRoomSymbol(symbol) as BuiltinRoomSymbol]);
+export const colorLabel = (color: RoomColor): string => extensionRoomColorName(color) ?? t(COLOR_LABEL[color as BuiltinRoomColor] ?? COLOR_LABEL[ROOM_COLORS[0]]);
+
+/** A colour as a swatch of the picker. */
+function colorSwatch(color: RoomColor): HTMLElement {
+  const swatch = h('span.room-swatch', null);
+  swatch.style.background = roomColorCss(color);
+  return swatch;
+}
+
+/** The symbols and colours this client can pick: the game's own, then those of the extensions it has. */
+export const symbolChoices = () => [...ROOM_SYMBOLS, ...ownedExtensionRoomSymbols()].map((symbol) => ({ value: symbol as RoomSymbol, label: symbolLabel(symbol), face: symbolSvg(symbol) }));
+export const colorChoices = () => [...ROOM_COLORS, ...ownedExtensionRoomColors()].map((color) => ({ value: color as RoomColor, label: colorLabel(color), face: colorSwatch(color) }));
 
 interface PickOption<T> {
   value: T;
@@ -203,7 +223,7 @@ export function lookDialog(look: RoomLook, change: (patch: Partial<RoomLook>) =>
   let shown = false;
   let anchor: HTMLElement | null = null;
   const redraw = (): void => {
-    card.style.setProperty('--tone', current.color);
+    card.style.setProperty('--tone', roomColorCss(current.color));
     preview.replaceChildren(symbolSvg(current.symbol));
     symbols.show(current.symbol);
     colours.show(current.color);
@@ -215,7 +235,7 @@ export function lookDialog(look: RoomLook, change: (patch: Partial<RoomLook>) =>
   };
   const symbols = picker<RoomSymbol>(
     t('multiplayer.symbol'),
-    ROOM_SYMBOLS.map((symbol) => ({ value: symbol, label: t(SYMBOL_LABEL[symbol]), face: symbolSvg(symbol) })),
+    symbolChoices(),
     false,
     (symbol) => {
       sound?.blip();
@@ -225,11 +245,7 @@ export function lookDialog(look: RoomLook, change: (patch: Partial<RoomLook>) =>
   // The card is over the page, so the whole set of colours fits in it.
   const colours = picker<RoomColor>(
     t('multiplayer.color'),
-    ROOM_COLORS.map((color) => {
-      const swatch = h('span.room-swatch', null);
-      swatch.style.background = color;
-      return { value: color, label: t(COLOR_LABEL[color]), face: swatch };
-    }),
+    colorChoices(),
     false,
     (color) => {
       sound?.blip();

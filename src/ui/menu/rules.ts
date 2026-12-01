@@ -1,12 +1,14 @@
-import { AIM, ANOMALIES, EDGE_MODES, type Anomaly, type EdgeMode } from '../../sim/config';
+import { allAnomalies, type AnyAnomaly } from '../../sim/anomalies';
+import { AIM, EDGE_MODES, type Anomaly, type EdgeMode } from '../../sim/config';
 import { KILLCAM_MODES, RULES, type KillcamMode } from '../../data/roomRules';
 import type { GameMode } from '../../sim/modes';
-import { t, type Key } from '../../platform/i18n';
+import { pick, t, type Key, type LocalizedText } from '../../platform/i18n';
+import { extraValue, registeredRules, withExtraValue, type ExtraRuleDefinition, type ExtraRuleValue } from '../../data/extraRules';
 import type { RoomRules } from '../../net/net';
-import { POWER_UP_KINDS, type PowerUpKind } from '../../sim/powerups';
+import { allPowerUps, type AnyPowerUp } from '../../sim/powerups';
 import { twistedRules } from '../../game/mayhem';
-import { drawPowerUpSymbol, POWER_UP_COLORS } from '../../render/powerup-art';
-import { ANOMALY_COLORS, drawAnomalySymbol } from '../../render/anomaly-art';
+import { drawPowerUpSymbol, powerUpColor, powerUpName } from '../../render/powerup-art';
+import { anomalyColor, anomalyHint, anomalyName, drawAnomalySymbol } from '../../render/anomaly-art';
 import type { MenuItem } from './menu';
 
 /** The blocks the setup screen and the lobby sort the rules into. */
@@ -103,7 +105,7 @@ export interface RuleRow {
   key: keyof RoomRules;
   label: string;
   /** Every value the rule can take — for a slider, its stops from lowest to highest. */
-  options: { value: number | boolean | PowerMode | PowerUpKind | KillcamMode | EdgeMode | Anomaly; label: string }[];
+  options: { value: number | boolean | PowerMode | AnyPowerUp | KillcamMode | EdgeMode | Anomaly; label: string }[];
   /** Switches for on/off rules, sliders for numbers, a segmented bar for a choice between a few words, tiles for several that can each be on or off. */
   control: 'toggle' | 'slider' | 'segmented' | 'tiles';
   group: RuleGroup;
@@ -151,8 +153,8 @@ export function ruleRows(): RuleRow[] {
     { key: 'fadingTrails', group: 'twists', control: 'slider', label: t('settings.fadingTrails'), options: numbers(RULES.fadingTrails.options, (n) => (n ? seconds(n) : t('common.off'))) },
     { key: 'betting', group: 'online', control: 'toggle', label: t('settings.betting'), options: [], onlineOnly: true },
     { key: 'chatPlayersOnly', group: 'online', control: 'toggle', label: t('settings.chatPlayersOnly'), options: [], onlineOnly: true },
-    { key: 'anomalies', group: 'anomalies', control: 'tiles', label: t('anomalies.kinds'), options: ANOMALIES.map((anomaly) => ({ value: anomaly, label: t(`anomaly.${anomaly}`) })) },
-    { key: 'powerUpKinds', group: 'powerups', control: 'tiles', label: t('powerups.kinds'), options: POWER_UP_KINDS.map((kind) => ({ value: kind, label: capital(t(`powerup.${kind}`)) })) },
+    { key: 'anomalies', group: 'anomalies', control: 'tiles', label: t('anomalies.kinds'), options: allAnomalies().map((anomaly) => ({ value: anomaly, label: anomalyName(anomaly) })) },
+    { key: 'powerUpKinds', group: 'powerups', control: 'tiles', label: t('powerups.kinds'), options: allPowerUps().map((kind) => ({ value: kind, label: capital(powerUpName(kind)) })) },
     { key: 'powerUpAmount', group: 'powerups', control: 'segmented', label: t('powerups.amount'), options: numbers(RULES.powerUpAmount.options), when: (r) => r.powerUps, reserve: (r) => r.mayhem > 0 },
   ];
 }
@@ -164,8 +166,8 @@ export function ruleValueText(row: RuleRow, rules: RoomRules): string {
     const mode = powerModeOf(rules);
     return mode === 'cap' ? `${option(mode)} ${rules.maxPower}` : mode === 'fixed' ? `${option(mode)} ${rules.fixedPowerLevel}` : option(mode);
   }
-  if (row.key === 'powerUpKinds') return rules.powerUps ? `${rules.powerUpKinds.length}/${POWER_UP_KINDS.length}` : t('common.off');
-  if (row.key === 'anomalies') return rules.anomalies.length ? rules.anomalies.map((anomaly) => t(`anomaly.${anomaly}`)).join(', ') : t('common.off');
+  if (row.key === 'powerUpKinds') return rules.powerUps ? `${rules.powerUpKinds.length}/${allPowerUps().length}` : t('common.off');
+  if (row.key === 'anomalies') return rules.anomalies.length ? rules.anomalies.map((anomaly) => anomalyName(anomaly)).join(', ') : t('common.off');
   if (row.control === 'toggle') return t(rules[row.key] ? 'common.on' : 'common.off');
   return option(rules[row.key]);
 }
@@ -227,7 +229,7 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
   /** The cap to come back to after trying another power mode. */
   let lastCap = source.get().maxPower < AIM.MAX_POWER ? source.get().maxPower : DEFAULT_CAP;
   const commit = source.commit;
-  return rulesFor(mode, online).map((row): { key: keyof RuleValues; group: RuleGroup; item: RuleItem } => {
+  const own = rulesFor(mode, online).map((row): { key: keyof RuleValues; group: RuleGroup; item: RuleItem } => {
     const hidden = row.when ? () => !row.when!(source.get()) : undefined;
     const reserve = row.reserve ? () => row.reserve!(source.get()) : undefined;
     const inactive = row.inactive ? () => row.inactive!(source.get()) : undefined;
@@ -252,15 +254,15 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
           reserve,
           twisted,
           commit,
-          tiles: (row.options as { value: Anomaly; label: string }[]).map((o) => ({
+          tiles: (row.options as { value: AnyAnomaly; label: string }[]).map((o) => ({
             value: o.value,
             label: o.label,
-            hint: t(`anomaly.${o.value}.hint`),
-            color: ANOMALY_COLORS[o.value],
+            hint: anomalyHint(o.value),
+            color: anomalyColor(o.value),
             draw: (ctx, r) => drawAnomalySymbol(ctx, o.value, 0, 0, r),
           })),
           get: () => source.get().anomalies,
-          set: (list) => source.patch({ anomalies: ANOMALIES.filter((anomaly) => list.includes(anomaly)) }),
+          set: (list) => source.patch({ anomalies: allAnomalies().filter((anomaly) => list.includes(anomaly)) }),
         },
       };
     }
@@ -277,15 +279,15 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
           reserve,
           twisted,
           commit,
-          tiles: (row.options as { value: PowerUpKind; label: string }[]).map((o) => ({
+          tiles: (row.options as { value: AnyPowerUp; label: string }[]).map((o) => ({
             value: o.value,
             label: o.label,
-            color: POWER_UP_COLORS[o.value],
+            color: powerUpColor(o.value),
             draw: (ctx, r) => drawPowerUpSymbol(ctx, o.value, 0, 0, r),
           })),
           get: () => source.get().powerUps ? source.get().powerUpKinds : [],
           set: (kinds) => kinds.length
-            ? source.patch({ powerUps: true, powerUpKinds: POWER_UP_KINDS.filter((k) => kinds.includes(k)) })
+            ? source.patch({ powerUps: true, powerUpKinds: allPowerUps().filter((k) => kinds.includes(k)) })
             : source.patch({ powerUps: false }),
         },
       };
@@ -328,5 +330,64 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
         },
       },
     };
+  });
+  return [...own, ...extensionRuleItems(mode, source, online)];
+}
+
+// ————————————————————————————— The rules of extensions —————————————————————————————
+
+const ruleText = (text: LocalizedText): string => pick(text);
+
+/** Whether a rule of an extension is listed for a game mode: online-only blocks are not offline. */
+const listed = (rule: ExtraRuleDefinition, mode: GameMode, online: boolean): boolean => (!rule.modes || rule.modes.includes(mode)) && (online || rule.group !== 'online');
+
+/** The controls for the rules extensions added: a switch is a toggle, a choice a bar (a few words) or a slider, a set tiles. They are kept in `rules.extra`. */
+function extensionRuleItems(mode: GameMode, source: RuleSource, online: boolean): { key: keyof RuleValues; group: RuleGroup; item: RuleItem }[] {
+  const commit = source.commit;
+  return registeredRules().filter((rule) => listed(rule, mode, online)).map((rule): { key: keyof RuleValues; group: RuleGroup; item: RuleItem } => {
+    const label = ruleText(rule.label);
+    const hint = ruleText(rule.hint);
+    const get = (): ExtraRuleValue => extraValue(source.get().extra, rule.id) ?? rule.default;
+    const set = (value: ExtraRuleValue): void => {
+      const extra = withExtraValue(source.get().extra, rule.id, value);
+      source.patch({ extra: Object.keys(extra).length ? extra : undefined });
+    };
+    const named = (option: number | string): string => {
+      const text = rule.optionLabels?.[String(option)];
+      return text ? ruleText(text) : String(option);
+    };
+    const options = rule.options.map((value) => ({ value, label: named(value) }));
+    const placed = { key: 'extra' as const, group: rule.group };
+    if (rule.kind === 'flag') return { ...placed, item: { kind: 'toggle', label, hint, commit, get: () => get() === true, set: (value) => set(value) } };
+    if (rule.kind === 'set') {
+      return {
+        ...placed,
+        item: {
+          kind: 'tiles',
+          label,
+          hint,
+          allowEmpty: true,
+          quick: { all: t('powerups.all'), none: t('powerups.none') },
+          commit,
+          tiles: options.map((option) => ({
+            value: option.value,
+            label: option.label,
+            color: '#9fb4d0',
+            draw: (ctx, r) => {
+              ctx.beginPath();
+              ctx.arc(0, 0, r * 0.6, 0, Math.PI * 2);
+              ctx.stroke();
+            },
+          })),
+          get: () => [...(get() as readonly string[])],
+          set: (list) => set(rule.options.filter((option) => list.includes(option)) as string[]),
+        },
+      };
+    }
+    // A few words sit side by side; numbers and long lists are a slider.
+    if (rule.options.every((option) => typeof option === 'string') && rule.options.length <= 4) {
+      return { ...placed, item: { kind: 'segmented', label, hint, commit, options, get, set: (value) => set(value as ExtraRuleValue) } };
+    }
+    return { ...placed, item: { kind: 'slider', label, hint, commit, steps: options, get, set: (value) => set(value as ExtraRuleValue) } };
   });
 }

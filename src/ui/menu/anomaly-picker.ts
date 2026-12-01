@@ -1,6 +1,6 @@
 import { t } from '../../platform/i18n';
-import { ANOMALY_COLORS, drawAnomalySymbol } from '../../render/anomaly-art';
-import type { Anomaly } from '../../sim/config';
+import { anomalyColor, anomalyName, drawAnomalySymbol } from '../../render/anomaly-art';
+import type { AnyAnomaly } from '../../sim/anomalies';
 import { h } from './menu';
 import { groupTitle } from './rules';
 
@@ -25,7 +25,7 @@ export interface AnomalyPicker {
  * The anomalies' tiles are an entry in the list of rules that opens them in a sheet, as on the local rules page; only on phones
  * (`narrow`) are they in the list itself. `close` is what a click beside the sheet does.
  */
-export function anomalyPicker(group: HTMLElement, narrow: MediaQueryList, active: () => readonly Anomaly[], close: () => void): AnomalyPicker {
+export function anomalyPicker(group: HTMLElement, narrow: MediaQueryList, active: () => readonly AnyAnomaly[], close: () => void): AnomalyPicker {
   const rows = group.querySelector<HTMLElement>('.setup__rows')!;
   group.classList.add('anomaly-menu');
   const slot = h('div', { 'data-section': 'rules-anomalies-trigger' });
@@ -81,15 +81,15 @@ export function anomalyPicker(group: HTMLElement, narrow: MediaQueryList, active
     if (key === shown) return;
     shown = key;
     symbols.hidden = !chosen.length;
-    trigger.setAttribute('aria-label', `${groupTitle('anomalies')}: ${chosen.length ? chosen.map((anomaly) => t(`anomaly.${anomaly}`)).join(', ') : t('common.off')}`);
+    trigger.setAttribute('aria-label', `${groupTitle('anomalies')}: ${chosen.length ? chosen.map((anomaly) => anomalyName(anomaly)).join(', ') : t('common.off')}`);
     const size = 22;
     const dpr = Math.max(1, devicePixelRatio || 1);
     symbols.replaceChildren(...chosen.map((anomaly) => {
-      const icon = h('canvas', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), title: t(`anomaly.${anomaly}`) }) as HTMLCanvasElement;
+      const icon = h('canvas', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), title: anomalyName(anomaly) }) as HTMLCanvasElement;
       const ctx = icon.getContext('2d');
       if (ctx) {
         ctx.scale(dpr, dpr);
-        ctx.strokeStyle = ctx.fillStyle = ANOMALY_COLORS[anomaly];
+        ctx.strokeStyle = ctx.fillStyle = anomalyColor(anomaly);
         ctx.lineWidth = 1.7;
         ctx.lineCap = ctx.lineJoin = 'round';
         drawAnomalySymbol(ctx, anomaly, size / 2, size / 2, 8);

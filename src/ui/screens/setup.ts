@@ -1,7 +1,7 @@
 import { seatColor, teamColor } from '../../data/palette';
 import { loadCustomPresets } from '../../data/customPresets';
 import { t, tn } from '../../platform/i18n';
-import { GAME_MODES, type GameMode } from '../../sim/modes';
+import { allGameModes, baseMode, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { activeSeats, seatTeamsFor, type Settings } from '../../data/settings';
 import { changedRules, presetRules } from '../presets/match-presets';
@@ -48,10 +48,10 @@ function lineup(s: Settings): string {
   return parts.join(' · ');
 }
 
-const localPresetSelections = new WeakMap<App, Map<GameMode, { current?: PresetSelection }>>();
+const localPresetSelections = new WeakMap<App, Map<AnyGameMode, { current?: PresetSelection }>>();
 
 /** The card chosen on a mode's setup page, kept for as long as the app runs so that rebuilding the page keeps it. */
-function localPresetSelectionState(app: App, mode: GameMode): { current?: PresetSelection } {
+function localPresetSelectionState(app: App, mode: AnyGameMode): { current?: PresetSelection } {
   let byMode = localPresetSelections.get(app);
   if (!byMode) {
     byMode = new Map();
@@ -66,9 +66,10 @@ function localPresetSelectionState(app: App, mode: GameMode): { current?: Preset
 }
 
 /** The preset cards of a mode's setup page: the rules they play are the local settings. */
-function localPresetCards(app: App, mode: GameMode, showCreator: PresetHost['showCreator'] = () => {}): PresetCards {
+function localPresetCards(app: App, mode: AnyGameMode, showCreator: PresetHost['showCreator'] = () => {}): PresetCards {
   return new PresetCards({
-    mode: () => mode,
+    // A mode of an extension is listed under the presets of the game's mode it is built on.
+    mode: () => baseMode(mode),
     rules: () => rulesOf(app.settings),
     apply: (rules) => { Object.assign(app.settings, rules); app.settingsChanged(); app.menu.refresh(); },
     repaint: () => app.menu.refresh(),
@@ -79,13 +80,13 @@ function localPresetCards(app: App, mode: GameMode, showCreator: PresetHost['sho
 }
 
 /** Default once on entry; rebuilding after rule or crew edits keeps the player's subsequent choices. */
-export function prepareModeScreen(app: App, mode: GameMode, transition?: ModeTransition): () => Screen {
+export function prepareModeScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): () => Screen {
   Object.assign(app.settings, localPresetCards(app, mode).startRules());
   app.settingsChanged();
   return () => setupScreen(app, mode, transition);
 }
 
-function changeLocalMode(app: App, from: GameMode, to: GameMode, transition: ModeTransition): void {
+function changeLocalMode(app: App, from: AnyGameMode, to: AnyGameMode, transition: ModeTransition): void {
   if (from === to) return;
   app.menu.replace(
     prepareModeScreen(app, to, transition),
@@ -93,10 +94,11 @@ function changeLocalMode(app: App, from: GameMode, to: GameMode, transition: Mod
   );
 }
 
-function modePagerItems(app: App, current: GameMode): MenuItem[] {
-  const currentIndex = GAME_MODES.indexOf(current);
+function modePagerItems(app: App, current: AnyGameMode): MenuItem[] {
+  const all = allGameModes();
+  const currentIndex = all.indexOf(current);
   // Rotate the cycle so the active mode stays first and the next two always peek in from the right.
-  const modes = GAME_MODES.map((_, distance) => GAME_MODES[(currentIndex + distance) % GAME_MODES.length]);
+  const modes = all.map((_, distance) => all[(currentIndex + distance) % all.length]);
   return modes.map((mode, distance): MenuItem => ({
     kind: 'action', section: 'mode-pager',
     label: modeName(mode),
@@ -106,31 +108,33 @@ function modePagerItems(app: App, current: GameMode): MenuItem[] {
   }));
 }
 
-function enableModeSwipe(root: HTMLElement, app: App, current: GameMode): () => void {
+function enableModeSwipe(root: HTMLElement, app: App, current: AnyGameMode): () => void {
   return enablePagerNavigation(root, (direction) => {
-    const index = GAME_MODES.indexOf(current);
-    const next = GAME_MODES[(index + (direction === 'next' ? 1 : -1) + GAME_MODES.length) % GAME_MODES.length];
+    const all = allGameModes();
+    const index = all.indexOf(current);
+    const next = all[(index + (direction === 'next' ? 1 : -1) + all.length) % all.length];
     changeLocalMode(app, current, next, direction);
   }, '.briefing__cards, .preset-carousel__nav, .briefing__quick, .briefing__players, .briefing__edit');
 }
 
 /** A concise briefing; rule and crew subpages preserve edits made after entering the mode. */
-function setupScreen(app: App, mode: GameMode, transition?: ModeTransition): Screen {
+function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): Screen {
   const s = app.settings;
-  const customs = loadCustomPresets(mode);
-  const presets: PresetCards = localPresetCards(app, mode, (creator) => app.menu.push(() => rulesScreen(app, mode, { creator })));
+  const base = baseMode(mode);
+  const customs = loadCustomPresets(base);
+  const presets: PresetCards = localPresetCards(app, mode, (creator) => app.menu.push(() => rulesScreen(app, base, { creator })));
   if (!presets.selection()) presets.detect();
   const summary = h('dl.briefing__facts', { 'aria-live': 'polite' });
   const rulesLabel = h('p.briefing__rules-label', { 'aria-live': 'polite' });
   const rulesHeading = h('h3.setup__title', null, t('briefing.rules'));
   // The rounds, the shot clock and the power-ups sit in the page itself: the summary lists what else differs from the standard.
   const shownInPage: readonly string[] = ['rounds', 'shotTime', 'powerUpKinds', 'powerUpAmount'];
-  const standard = presetRules('standard', mode);
+  const standard = presetRules('standard', base);
   const crew = h('div.briefing__crew', { 'aria-hidden': 'true' });
   const crewLabel = h('p.briefing__lineup', null);
   const quickKeys = ['rounds', 'shotTime'] as const;
   const powerups = powerUpSummary(() => s, {
-    mode,
+    mode: base,
     patch: (values) => {
       Object.assign(s, values);
       app.settingsChanged();
@@ -138,7 +142,7 @@ function setupScreen(app: App, mode: GameMode, transition?: ModeTransition): Scr
       app.menu.refresh();
     },
   });
-  const rules = ruleItems(mode, {
+  const rules = ruleItems(base, {
     get: () => rulesOf(s),
     patch: (values) => { Object.assign(s, values); app.settingsChanged(); app.menu.refresh(); },
   });
@@ -149,7 +153,7 @@ function setupScreen(app: App, mode: GameMode, transition?: ModeTransition): Scr
     crewLabel.textContent = lineup(s);
     crew.replaceChildren(...crewMarkers(s));
     const rules = rulesOf(s);
-    const changes = changedRules(rules, standard, mode).filter(({ key }) => !shownInPage.includes(key));
+    const changes = changedRules(rules, standard, base).filter(({ key }) => !shownInPage.includes(key));
     rulesHeading.textContent = t(changes.length ? 'briefing.rulesChanged' : 'briefing.rules');
     rulesLabel.textContent = changes.length === 1 ? t('preset.modified.one') : changes.length > 1 ? t('preset.modified.many', { n: changes.length }) : t('briefing.rulesStandard');
     summary.replaceChildren(...(changes.length
@@ -167,7 +171,7 @@ function setupScreen(app: App, mode: GameMode, transition?: ModeTransition): Scr
     ...quick.map(({ item }): MenuItem => ({ ...item, section: 'quick' })),
     { ...mayhem.item, section: 'quick-mayhem' },
     { kind: 'action', section: 'players', label: t('briefing.editCrew'), run: () => openPlayers(app) },
-    { kind: 'action', section: 'edit', label: t('briefing.editRules'), run: () => app.menu.push(() => rulesScreen(app, mode, { reset: () => presets.resetToStandard() })) },
+    { kind: 'action', section: 'edit', label: t('briefing.editRules'), run: () => app.menu.push(() => rulesScreen(app, base, { reset: () => presets.resetToStandard() })) },
     { kind: 'action', section: 'actions', label: t('common.back'), run: () => app.menu.back() },
     { kind: 'action', section: 'actions', label: t('setup.start'), primary: true, run: () => app.start(mode) },
   ];

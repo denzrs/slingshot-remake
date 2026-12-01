@@ -1,10 +1,11 @@
-import { COLORS } from '../../sim/config';
+import { COLORS, type AnyBonus } from '../../sim/config';
 import { teamColor } from '../../data/palette';
 import { teamTitle, type Match } from '../../game';
 import { fmtInt, t, tn } from '../../platform/i18n';
 import { roundTitle } from '../../game/mayhem';
 import { awardLabel, awardValue, awardWho, matchMoments } from '../../game/scorecard';
 import { awards } from '../../data/stats';
+import { bonusColor, bonusName, isOwnBonus } from '../../game/bonuses';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import type { App } from './app';
@@ -85,6 +86,27 @@ export function gameOverScreen(app: App, match: Match, view: ResultPage = 'resul
       if (bettors.length) {
         const rows = bettors.map(({ player, score }, i) => entry(i + 1, match.players[player].name, match.players[player].color, `${net(score.net)}  ·  ${score.won}/${score.bets}`));
         lists.push(section(t('bets.match'), h('ol.ranking.ranking--small', null, ...rows)));
+      }
+      // What the extras of extensions paid over the match, by extra and player: the game's own are in the round's callouts only.
+      const paid = new Map<string, { kind: AnyBonus; player: number; n: number; points: number }>();
+      for (const b of match.matchStats.bonuses) {
+        if (isOwnBonus(b.kind)) continue;
+        const key = `${b.kind}|${b.player}`;
+        const row = paid.get(key) ?? { kind: b.kind, player: b.player, n: 0, points: 0 };
+        row.n++;
+        row.points += b.points;
+        paid.set(key, row);
+      }
+      if (paid.size) {
+        const rows = [...paid.values()].map(({ kind, player, n, points }) => {
+          const who = match.players[player];
+          const label = h('span.highlights__label', null, bonusName(kind));
+          label.style.color = bonusColor(kind, COLORS.sodium);
+          const name = h('span.highlights__who', null, who?.name ?? '?');
+          if (who) name.style.color = who.color;
+          return h('li.match-highlight', null, label, name, h('span.highlights__value', null, `${n}× · +${fmtInt(points)}`));
+        });
+        lists.push(section(t('bonus.extras'), h('ul.highlights', null, ...rows)));
       }
       const standings = h(`section.result-standing${winner ? '.result-standing--decided' : ''}`, null,
         h('h3.result-standing__winner', null, headline),

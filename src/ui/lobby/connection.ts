@@ -1,4 +1,4 @@
-import type { Avatar } from '../../platform/avatars';
+import { ownAvatar, type Avatar } from '../../platform/avatars';
 import { relayText, t } from '../../platform/i18n';
 import type { Invite } from '../../net/invite';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
@@ -281,7 +281,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
     paint: (connected, lobby, page) => {
       const { connecting } = session;
       profileLabel.textContent = playerName.value.trim() || t('multiplayer.name');
-      profileAvatar.replaceChildren(avatarSvg(prefs.avatar));
+      profileAvatar.replaceChildren(avatarSvg(ownAvatar(prefs.avatar)));
       connectionLabel.textContent = t(connected ? 'flow.connected' : 'flow.connection');
       connectionServer.textContent = connected && !configuredServer ? (session.client.address || prefs.server).replace(/^wss?:\/\//, '') : '';
       connectionServer.hidden = !connectionServer.textContent;
@@ -290,7 +290,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       if (wasConnected !== null && connected !== wasConnected) flashConnection(connected ? 'is-linked' : 'is-dropped', lobby, page);
       wasConnected = connected;
       disconnectButton.hidden = hosted || !connected;
-      avatarBar.show(prefs.avatar);
+      avatarBar.show(ownAvatar(prefs.avatar));
     },
     paintCard: (connecting) => {
       barName.append(nameField);

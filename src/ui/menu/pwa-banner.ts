@@ -1,4 +1,4 @@
-import { getLang, t } from '../../platform/i18n';
+import { getLangCode, t } from '../../platform/i18n';
 import { installHint, isIos, isStandalone, loadInstallDismissed, saveInstallDismissed, updateNoticeVisible, type Pwa } from '../../platform/pwa';
 import { h } from '../dom';
 import icon from './pwa-icon.png';
@@ -87,7 +87,7 @@ export class PwaBanner {
           ? 'none'
           : installHint({ standalone: this.standalone, ios: this.ios, hasPrompt: this.pwa.canInstall, dismissedAt: this.dismissedAt, now: Date.now() });
     const kind = this.forced ?? natural;
-    const key = `${kind}:${getLang()}`;
+    const key = `${kind}:${getLangCode()}`;
     if (key === this.shown) return;
     this.shown = key;
     this.root.replaceChildren();
