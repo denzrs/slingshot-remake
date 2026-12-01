@@ -469,6 +469,9 @@ pub struct RoundFacts {
     pub local: bool,
     /// A quick game: its rules were dealt from the favourites, so it is not counted among them.
     pub quick: bool,
+    /// What the table had in common that a replay needs and the rules do not say: the extras of extensions it paid (`bonuses`),
+    /// its planet styles and sun kinds. None for a game of the game's own, which is nearly every one.
+    pub extras: Option<Value>,
 }
 
 /// The database half: what a writer task needs, and what the tests read back.
@@ -526,6 +529,7 @@ impl Store {
             ("stat_seats", "returns", "INTEGER"),
             ("stat_rounds", "bonuses", "INTEGER"),
             ("stat_matches", "quick", "INTEGER"),
+            ("stat_matches", "extras", "TEXT"),
         ] {
             Self::ensure_column(&conn, table, column, declared).await?;
         }
@@ -835,6 +839,14 @@ impl Store {
             Sql::Integer(facts.quick.into()),
         ];
         self.conn.execute(INSERT_MATCH, row).await?;
+        if let Some(extras) = &facts.extras {
+            self.conn
+                .execute(
+                    "UPDATE stat_matches SET extras = ?2 WHERE match_id = ?1",
+                    vec![Sql::Text(facts.match_id.clone()), Sql::Text(extras.to_string())],
+                )
+                .await?;
+        }
         Ok(())
     }
 
@@ -1474,6 +1486,20 @@ impl Store {
             row.get::<String>(4)?,
         );
         drop(rows);
+        // What the table had in common beyond the rules (extras of extensions): NULL for a game of the game's own.
+        let mut extras: Option<Value> = None;
+        let mut rows = self
+            .replay_reader
+            .query("SELECT extras FROM stat_matches WHERE match_id = ?1", (id.clone(),))
+            .await?;
+        if let Some(row) = rows.next().await? {
+            extras = row
+                .get::<String>(0)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object);
+        }
+        drop(rows);
         // The turns, in order: a turn nobody shot in still has its row among the seats'.
         let mut turns: Vec<(i64, i64, Vec<Value>, Vec<Value>)> = Vec::new();
         let mut rows = self
@@ -1585,6 +1611,12 @@ impl Store {
                 "round": round, "turn": turn, "placements": placements, "shots": shots,
             })).collect::<Vec<_>>(),
         });
+        // Beside the rules, left out for a game of the game's own.
+        if let Some(Value::Object(extras)) = extras {
+            for (key, value) in extras {
+                replay[key] = value;
+            }
+        }
         // Left out when nobody left the table, as it is from a client that did not record them.
         if !seat_changes.is_empty() {
             replay["seatChanges"] = Value::from(seat_changes);
@@ -1820,6 +1852,7 @@ impl Stats {
             room_id: format!("{:032x}", rng.gen::<u128>()),
             match_id: format!("{:016x}", rng.gen::<u64>()),
             seed: 0,
+            extras: None,
             game_mode: game.game_mode.as_str(),
             mode: game.mode.as_str(),
             rules: crate::protocol::rules_to_value(&game.rules),
@@ -1968,6 +2001,7 @@ mod tests {
             room_id: "abc123".into(),
             match_id: "0123456789abcdef".into(),
             seed: 99,
+            extras: None,
             game_mode: "classic",
             mode: "ffa",
             rules: json!({"rounds": 1}),
@@ -2405,6 +2439,30 @@ mod tests {
         );
         let replay = stats.replay("0123456789abcdef").await.unwrap().expect("a whole game");
         assert_eq!(replay["turns"][0]["shots"][0]["rider"], "mine:ghost");
+    }
+
+    /// The extras the table had (bonuses, planet styles, sun kinds) are kept with the game and come back with its replay, so a client
+    /// builds the same worlds and pays the same extras; a game of the game's own has none of them in its replay.
+    #[tokio::test]
+    async fn the_extras_of_a_table_are_kept_with_the_game_and_replayed() {
+        let stats = Stats::in_memory().await;
+        let ann = [10, 0, 0, 1];
+        let mut with = facts(ann, "ann");
+        with.extras = Some(json!({"bonuses": ["mine:far-hit"], "planetStyles": ["mine:prism"]}));
+        stats.record(&Job::Turn(with.clone(), turn(1, 1))).await.unwrap();
+        stats.record(&turn_job(ann, 1, 2)).await.unwrap();
+        stats.record(&round_job(ann, 1)).await.unwrap();
+        let replay = stats.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        assert_eq!(replay["bonuses"], json!(["mine:far-hit"]));
+        assert_eq!(replay["planetStyles"], json!(["mine:prism"]));
+        assert!(replay.get("sunKinds").is_none());
+
+        let plain = Stats::in_memory().await;
+        plain.record(&turn_job(ann, 1, 1)).await.unwrap();
+        plain.record(&turn_job(ann, 1, 2)).await.unwrap();
+        plain.record(&round_job(ann, 1)).await.unwrap();
+        let replay = plain.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        assert!(replay.get("bonuses").is_none() && replay.get("planetStyles").is_none());
     }
 
     #[tokio::test]

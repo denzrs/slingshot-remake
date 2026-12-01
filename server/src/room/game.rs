@@ -33,6 +33,23 @@ struct Reporting {
     host: crate::admission::Who,
 }
 
+/// What the table had in common beyond the rules, as `game_start` says it (`bonuses`, `planetStyles`, `sunKinds`), for the
+/// statistics to keep with the game: a replay builds the same worlds and pays the same extras only with it. None when the table
+/// had none of them, which is nearly every game.
+fn table_extras(room: &Room) -> Option<serde_json::Value> {
+    let mut extras = serde_json::Map::new();
+    if !room.extra_bonuses.is_empty() {
+        extras.insert("bonuses".into(), json!(room.extra_bonuses));
+    }
+    for kind in crate::worlds::Kind::ALL {
+        let names = &room.extra_worlds[kind as usize];
+        if !names.is_empty() {
+            extras.insert(kind.field().into(), json!(names));
+        }
+    }
+    (!extras.is_empty()).then_some(serde_json::Value::Object(extras))
+}
+
 impl RoomManager {
     pub(super) fn start_game(&mut self, conn: u64) {
         let Some((room_id, is_host)) = self
@@ -475,6 +492,7 @@ impl RoomManager {
                     room_id: room.uid.clone(),
                     match_id: room.match_id.clone(),
                     seed: room.seed,
+                    extras: table_extras(room),
                     game_mode: room.game_mode.as_str(),
                     mode: room.mode.as_str(),
                     rules: rules_to_value(&room.rules),

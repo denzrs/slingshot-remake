@@ -226,6 +226,7 @@ fn demo_facts(
         room_id: format!("{id:032x}"),
         match_id: format!("{id:016x}"),
         seed: id as u32,
+        extras: None,
         game_mode,
         mode: if team_mode { "team" } else { "ffa" },
         rules: rules_to_value(&rules),

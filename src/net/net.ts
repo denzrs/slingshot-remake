@@ -270,6 +270,10 @@ export interface StatsReplay {
   skipped?: number[];
   /** Who dropped out, came back or left, in the order it came; absent when nobody did. */
   seatChanges?: SeatChange[];
+  /** What the table had in common that the rules do not say (`game_start`'s `bonuses`, `planetStyles`, `sunKinds`); absent for a game of the game's own. */
+  bonuses?: string[];
+  planetStyles?: string[];
+  sunKinds?: string[];
 }
 
 /** One run on a daily leaderboard, as the relay ranks it. */

@@ -7,7 +7,7 @@ import { problemsWith } from '../../src/extensions/registry';
 import type { Extension } from '../../src/extensions/types';
 import { createMatch } from '../../src/game';
 import { withProtocol } from '../../src/net/net';
-import { netMatch, type NetGame } from '../../src/net/netMatch';
+import { netMatch, replayNeeds, type NetGame } from '../../src/net/netMatch';
 import { registeredPlanetStyleArts, unregisterPlanetStyleArt } from '../../src/render/planet-style-art';
 import { registeredSunKinds, unregisterSunKind } from '../../src/render/sun-kinds';
 import { EXTRA_SUN_SEED } from '../../src/sim/planet-styles';
@@ -106,6 +106,20 @@ describe('the table\'s list of styles', () => {
     expect(laid).not.toBe(JSON.stringify(netMatch(game({ seed }), base)!.world));
     // Two clients with the same list lay the same world.
     expect(JSON.stringify(netMatch(game({ ...ask, seed }), base)!.world)).toBe(laid);
+  });
+
+  it('is needed by a replay: one that names a style this build lacks is not flown, and the page can say which', () => {
+    const named = { planetStyles: ['prism-worlds:prism', 'gone:style'], sunKinds: ['gone:kind'] };
+    expect(replayNeeds(named)).toEqual(['prism-worlds:prism', 'gone:style', 'gone:kind']);
+    host(prism).start();
+    expect(replayNeeds(named)).toEqual(['gone:style', 'gone:kind']);
+    expect(replayNeeds({ planetStyles: ['prism-worlds:prism'] })).toEqual([]);
+    expect(replayNeeds({})).toEqual([]);
+    const script = { turns: [] };
+    expect(netMatch(game(named), base, { script })).toBeNull();
+    expect(netMatch(game({ planetStyles: ['prism-worlds:prism'] }), base, { script })).not.toBeNull();
+    // A live game goes on, whatever the list says.
+    expect(netMatch(game(named), base)).not.toBeNull();
   });
 
   it('does not reach a match that never asked: any other seed is the game\'s own, with the extension on', () => {

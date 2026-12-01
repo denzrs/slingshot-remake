@@ -1,6 +1,7 @@
 import { fmt, fmtInt, getLang, intlLocale, t, tn } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
-import type { StatsBetting, StatsDay, StatsFact, StatsGame } from '../../net/net';
+import type { StatsBetting, StatsDay, StatsFact, StatsGame, StatsReplay } from '../../net/net';
+import { replayNeeds } from '../../net/netMatch';
 import { buildHeatmap, METRICS, StatsBoard, type Metric, type Source, type StatsOverview } from '../../net/statsBoard';
 import { factsByGroup, type FactPart } from '../../net/statsFacts';
 import { factValues, modeShares, monthTotals, summarize, weekdayAverages } from '../../net/statsSummary';
@@ -386,7 +387,19 @@ function overviewBody(app: App, state: StatsState, status: HTMLElement): { body:
       status.textContent = t('replay.failed');
     };
     // A reply that comes after the player has left this page must not pull them into a replay.
-    state.board.replay(game.id).then((replay) => (!grid.isConnected ? undefined : replay ? app.watchReplay(replay) : failedToLoad()), () => grid.isConnected && failedToLoad());
+    const fly = (replay: StatsReplay | null): void => {
+      if (!grid.isConnected) return;
+      if (!replay) return failedToLoad();
+      const needs = replayNeeds(replay);
+      if (needs.length) {
+        button.disabled = false;
+        button.textContent = label;
+        status.textContent = t('replay.needs', { names: needs.join(', ') });
+        return;
+      }
+      app.watchReplay(replay);
+    };
+    state.board.replay(game.id).then(fly, () => grid.isConnected && failedToLoad());
   };
 
   let opened = false;

@@ -4,6 +4,7 @@ import type { ReplayScript } from '../game/replay';
 import { roomRulesFrom } from '../data/roomRules';
 import type { Avatar } from '../platform/avatars';
 import type { NetworkCpuLevel, RoomMode, RoomRules } from './net';
+import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
 import { baseMode, isAnyGameMode, type AnyGameMode } from '../sim/modes';
 import type { Seat, Settings } from '../data/settings';
 
@@ -24,6 +25,17 @@ export interface NetGame {
 }
 
 /**
+ * The names a game's worlds need that this build does not have: the planet styles and sun kinds of its table. Every client builds a
+ * world from the seed, so a build without one would lay other worlds and fly the recording into the wrong ones; it must not play it.
+ * Bonuses are not asked for: a replay without one flies the same and shows lower points, which is no wrong picture.
+ */
+export function replayNeeds(game: Pick<NetGame, 'planetStyles' | 'sunKinds'>): string[] {
+  const styles = new Set<string>(registeredPlanetStyles());
+  const suns = new Set<string>(registeredSunKindIds());
+  return [...(game.planetStyles ?? []).filter((name) => !styles.has(name)), ...(game.sunKinds ?? []).filter((name) => !suns.has(name))];
+}
+
+/**
  * The match of an online game, built the same way for the people playing it and for whoever flies it again later,
  * so both get the same match from the same game. The room's rules decide, not whatever this person has set up
  * for offline games: from this device only the display settings (lines, particles, menu and game sounds, language) carry over.
@@ -32,6 +44,9 @@ export interface NetGame {
 export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions, 'online' | 'script'> = {}): NetMatch | null {
   // A game of a mode this build does not have (an extension's, off here) cannot be played or flown again: it would be Classic by mistake.
   if (!isAnyGameMode(game.gameMode)) return null;
+  // A replay of worlds of styles this build lacks would fly into other worlds (`replayNeeds`; the stats page says which before it gets here).
+  // A live game is not refused: the relay names only what every client at the table has.
+  if (extra.script && replayNeeds(game).length) return null;
   // A CPU seat plays the level the host gave it; the host's simulation runs it for everybody.
   const seats: Seat[] = Array.from({ length: MAX_PLAYERS }, (_, i) => (i < game.players.length ? (game.players[i].cpu ?? 'human') : 'off'));
   const settings: Settings = {
