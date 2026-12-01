@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
  *
  * net and render do not know each other. A folder's own files may import each other freely.
  */
-const RANK: Record<string, number> = { platform: 0, sim: 1, data: 2, game: 3, net: 4, render: 4, debug: 5, ui: 6 };
+const RANK: Record<string, number> = { platform: 0, sim: 1, data: 2, game: 3, net: 4, render: 4, debug: 5, ui: 6, extensions: 7 };
 
 const src = fileURLToPath(new URL('../src', import.meta.url));
 

@@ -1,0 +1,35 @@
+.kill-ticker {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 12px calc(96px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.kill-ticker__line {
+  padding: 3px 9px;
+  border: 1px solid rgb(91 125 179 / 0.45);
+  background: rgb(11 26 51 / 0.78);
+  color: var(--sodium);
+  font-size: 13px;
+  line-height: 1.35;
+  animation: kill-ticker-in 0.18s ease-out;
+}
+
+.kill-ticker__line span:first-child {
+  font-weight: 700;
+}
+
+@keyframes kill-ticker-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kill-ticker__line {
+    animation: none;
+  }
+}

@@ -11,7 +11,9 @@ import { t } from '../platform/i18n';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
 import { FIELD } from '../sim/config';
-import type { Planet, PlanetStyle } from '../sim/physics';
+import type { AnyPlanetStyle, Planet, PlanetStyle } from '../sim/physics';
+import { tintsOf } from '../sim/planet-styles';
+import { registeredPlanetStyleArts } from '../render/planet-style-art';
 import { createRng, pick } from '../sim/rng';
 import { PLANET_TINTS } from '../sim/world';
 import { hasLifeBand, isLocked, lockFace } from '../render/planet-common';
@@ -29,11 +31,11 @@ import { aiming, GALLERY_OPTIONS, STYLE_NAMES } from './gallery-match';
 const SIZES = [10, 16, 24, 34, 46, 60];
 /** A row of the grid: a style, what it is called, and which of its seeds it shows (lava and ice rows leave out the locked worlds, which have a row of their own). */
 interface Row {
-  style: PlanetStyle;
+  style: AnyPlanetStyle;
   name: string;
   fits: (p: Planet) => boolean;
 }
-const row = (style: PlanetStyle, name = STYLE_NAMES[style], fits: (p: Planet) => boolean = (p) => !isLocked(p)): Row => ({ style, name, fits });
+const row = (style: AnyPlanetStyle, name = STYLE_NAMES[style as PlanetStyle] ?? style, fits: (p: Planet) => boolean = (p) => !isLocked(p)): Row => ({ style, name, fits });
 const PAGES: { name: string; rows: Row[] }[] = [
   { name: 'Fels · Gas · Eis · Lava', rows: [row('rocky'), row('gas'), row('ice'), row('lava')] },
   { name: 'Ozean · Wüste · Säure · Kohlenstoff', rows: [row('ocean'), row('desert'), row('acid'), row('carbon')] },
@@ -50,6 +52,9 @@ const PAGES: { name: string; rows: Row[] }[] = [
   },
   { name: 'Varianten', rows: [row('lava', 'Lava, gebunden', isLocked), row('ice', 'Eis, Geysire', (p) => forgedPlanetTraits(p).map === 'iceCryo')] },
 ];
+// The styles of extensions the address asked for (`?ext=`), four to a page, as the game's own.
+const EXTRA = registeredPlanetStyleArts();
+for (let i = 0; i < EXTRA.length; i += 4) PAGES.push({ name: `Erweiterungen${EXTRA.length > 4 ? ` ${i / 4 + 1}` : ''}`, rows: EXTRA.slice(i, i + 4).map((art) => row(art.id, art.name.de, () => true)) });
 /** The most rows a page has: every page is laid out for as many, so a size looks the same on each. */
 const ROWS = Math.max(...PAGES.map((page) => page.rows.length));
 /** Room left and right of the grid, in field units. */
@@ -71,7 +76,7 @@ function grid(seed: number): Planet[] {
     let x = MARGIN;
     for (const radius of SIZES) {
       x += radius;
-      const tint = pick(rng, PLANET_TINTS[style]);
+      const tint = pick(rng, tintsOf(style, PLANET_TINTS));
       let planet: Planet;
       let tries = 0;
       do planet = { x, y: rowHeight * (row + 0.5), radius, mass: radius ** 3, seed: Math.floor(rng() * 2 ** 31), style, tint };

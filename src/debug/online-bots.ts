@@ -1,4 +1,5 @@
 import { t } from '../platform/i18n';
+import { cpuLevelName } from '../sim/cpu-levels';
 import { AVATARS, type Avatar } from '../platform/avatars';
 import { NetworkClient, type NetworkCpuLevel, type RoomInfo, type ServerMessage, type TournamentView } from '../net/net';
 import { botAddress, impersonationUrl } from './impersonate';
@@ -178,7 +179,7 @@ export function mountOnlineBots(panel: HTMLElement, host: OnlineBotsHost): void 
   title.className = 'dev-bots__title';
   title.textContent = t('dev.bots.title');
   const level = document.createElement('select');
-  for (const name of LEVELS) level.append(new Option(t(`cpu.${name}`), name, name === 'medium', name === 'medium'));
+  for (const name of LEVELS) level.append(new Option(cpuLevelName(name), name, name === 'medium', name === 'medium'));
   const actions = document.createElement('div');
   actions.className = 'dev-bots__actions';
   const list = document.createElement('ul');
@@ -258,7 +259,7 @@ export function mountOnlineBots(panel: HTMLElement, host: OnlineBotsHost): void 
     list.replaceChildren(...bots.map((bot) => {
       const row = document.createElement('li');
       const text = document.createElement('span');
-      text.textContent = `${bot.name} (${t(`cpu.${bot.level}`)}) · ${bot.where()}${bot.notice ? ` – ${bot.notice}` : ''}`;
+      text.textContent = `${bot.name} (${cpuLevelName(bot.level)}) · ${bot.where()}${bot.notice ? ` – ${bot.notice}` : ''}`;
       const look = document.createElement('button');
       look.type = 'button';
       look.textContent = t('dev.bots.view');
