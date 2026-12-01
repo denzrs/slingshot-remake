@@ -1,9 +1,9 @@
 //! Validation helpers for untrusted wire input, checked before the room logic sees it.
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use rustrict::{Censor, Trie, Type};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::wire::{Avatar, CpuLevel, Emblem, RoomColor, RoomSymbol, Visibility, Wire};
 
@@ -31,6 +31,428 @@ pub const POWER_UP_KINDS: [&str; 12] = [
     "defense",
     "plasma",
 ];
+
+/// The power-ups beyond the game's own that this relay lays: set once when it starts (`EXTRA_POWER_UPS`), empty otherwise.
+static EXTRA_POWER_UPS: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The anomalies beyond the game's own that this relay lays: set once when it starts (`EXTRA_ANOMALIES`), empty otherwise.
+static EXTRA_ANOMALIES: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The game modes beyond the game's own that this relay lets rooms play: set once when it starts (`EXTRA_GAME_MODES`), empty otherwise.
+static EXTRA_GAME_MODES: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The names in a comma separated list of game modes that are well formed (`extension:name`), each once and none that is one of the game's own.
+pub fn parse_extra_game_modes(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        if power_up_name_is_well_formed(name)
+            && !crate::wire::GameMode::NAMES.contains(&name)
+            && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Lets rooms play these game modes, besides the game's own. Called once when the relay starts, from what the operator named.
+pub fn allow_extra_game_modes(names: Vec<String>) {
+    let leaked: Vec<&'static str> = names
+        .into_iter()
+        .map(|name| &*Box::leak(name.into_boxed_str()))
+        .collect();
+    let _ = EXTRA_GAME_MODES.set(leaked);
+}
+
+/// The game modes of extensions this relay knows, in the order the operator named them.
+pub fn extra_game_modes() -> Vec<&'static str> {
+    EXTRA_GAME_MODES.get().into_iter().flatten().copied().collect()
+}
+
+/// The extras of extensions (bonuses on a kill) that this relay lets a game pay and a report name: set once when it starts
+/// (`EXTRA_BONUSES`), empty otherwise. They are no rule of a room: a table plays by the ones every client at it has.
+static EXTRA_BONUSES: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The game's own anomalies, in the contract's order.
+fn builtin_anomalies() -> Vec<&'static str> {
+    contract()["rules"]["anomalies"]["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// The names in a comma separated list of anomalies that are well formed, each once and none that is one of the game's own.
+pub fn parse_extra_anomalies(list: &str) -> Vec<String> {
+    let own = builtin_anomalies();
+    let mut names: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        if power_up_name_is_well_formed(name)
+            && !own.contains(&name)
+            && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Lets rooms play by these anomalies, besides the game's own. Called once when the relay starts, from what the operator named.
+pub fn allow_extra_anomalies(names: Vec<String>) {
+    let leaked: Vec<&'static str> = names
+        .into_iter()
+        .map(|name| &*Box::leak(name.into_boxed_str()))
+        .collect();
+    let _ = EXTRA_ANOMALIES.set(leaked);
+}
+
+/// The anomalies of extensions this relay knows, in the order the operator named them.
+pub fn extra_anomalies() -> Vec<&'static str> {
+    EXTRA_ANOMALIES.get().into_iter().flatten().copied().collect()
+}
+
+/// The names in a comma separated list of extras that are well formed (`extension:name`), each once. The game's own have no colon, so
+/// none of them can be named here.
+pub fn parse_extra_bonuses(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        if power_up_name_is_well_formed(name) && !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Lets games pay these extras and reports name them, besides the game's own. Called once when the relay starts, from what the operator
+/// named: nothing else can add to the list, so no client can invent one.
+pub fn allow_extra_bonuses(names: Vec<String>) {
+    let leaked: Vec<&'static str> = names
+        .into_iter()
+        .map(|name| &*Box::leak(name.into_boxed_str()))
+        .collect();
+    let _ = EXTRA_BONUSES.set(leaked);
+}
+
+/// The extras of extensions this relay knows, in the order the operator named them.
+pub fn extra_bonuses() -> Vec<&'static str> {
+    EXTRA_BONUSES.get().into_iter().flatten().copied().collect()
+}
+
+/// The power-ups of extensions this relay knows.
+pub fn extra_power_ups() -> Vec<&'static str> {
+    known_power_ups().into_iter().skip(POWER_UP_KINDS.len()).collect()
+}
+
+/// What a set rule may hold beyond the contract's options: the extensions' names the operator gave the relay.
+fn extras_for_rule(key: &str) -> Vec<&'static str> {
+    match key {
+        "powerUpKinds" => extra_power_ups(),
+        "anomalies" => extra_anomalies(),
+        _ => Vec::new(),
+    }
+}
+
+/// What an extension's rule holds, as the operator described it (`EXTRA_RULES`): a switch, one of a few words or whole numbers, or
+/// several words, each once.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExtraRuleShape {
+    Flag,
+    /// The options, all words or all whole numbers.
+    Choice(Vec<Value>),
+    Set(Vec<String>),
+}
+
+/// A rule of an extension that rooms may have, named by the operator: `extension:name` and the shape of what it holds. The relay needs
+/// no default: a rule that is missing from a room's rules has its default on every client, and only the values that differ are sent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtraRule {
+    pub id: &'static str,
+    pub shape: ExtraRuleShape,
+}
+
+/// The rules beyond the game's own that this relay lets rooms have: set once when it starts (`EXTRA_RULES`), none otherwise.
+static EXTRA_RULES: OnceLock<Vec<ExtraRule>> = OnceLock::new();
+
+/// A word an option or a set's member can be: lower case, digits and hyphens, starting with a letter (so it never reads as a number).
+fn option_word_is_well_formed(word: &str) -> bool {
+    word.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && !word.ends_with('-')
+        && !word.contains("--")
+        && word
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// One rule out of the operator's list: `extension:name=flag`, `extension:name=choice:a|b|c` (words or whole numbers) or
+/// `extension:name=set:a|b|c`.
+fn parse_extra_rule(entry: &str) -> Result<ExtraRule, String> {
+    let bad = |why: &str| format!("rule \"{entry}\": {why}");
+    let (id, shape) = entry
+        .split_once('=')
+        .ok_or_else(|| bad("expected extension:name=flag, =choice:a|b or =set:a|b"))?;
+    if !power_up_name_is_well_formed(id) {
+        return Err(bad("the name is not extension:name in lower case, digits and hyphens"));
+    }
+    fn split_options(list: &str) -> Result<Vec<&str>, &'static str> {
+        let options: Vec<&str> = list.split('|').collect();
+        if options.len() > 32 {
+            return Err("at most 32 options");
+        }
+        for (at, option) in options.iter().enumerate() {
+            if options[..at].contains(option) {
+                return Err("an option is listed twice");
+            }
+        }
+        Ok(options)
+    }
+    let shape = match shape.split_once(':') {
+        None if shape == "flag" => ExtraRuleShape::Flag,
+        Some(("choice", list)) => {
+            let options = split_options(list).map_err(bad)?;
+            let number = |option: &str| {
+                option.parse::<i64>().ok().filter(|n| n.to_string() == option && n.abs() <= 9_007_199_254_740_991)
+            };
+            if options.iter().all(|option| number(option).is_some()) {
+                ExtraRuleShape::Choice(options.iter().filter_map(|o| number(o)).map(Value::from).collect())
+            } else if options.iter().all(|option| option_word_is_well_formed(option)) {
+                ExtraRuleShape::Choice(options.into_iter().map(Value::from).collect())
+            } else {
+                return Err(bad("the options of a choice are all whole numbers or all words (lower case, digits and hyphens, starting with a letter)"));
+            }
+        }
+        Some(("set", list)) => {
+            let options = split_options(list).map_err(bad)?;
+            if !options.iter().all(|option| option_word_is_well_formed(option)) {
+                return Err(bad("the options of a set are words (lower case, digits and hyphens, starting with a letter)"));
+            }
+            ExtraRuleShape::Set(options.into_iter().map(str::to_string).collect())
+        }
+        _ => return Err(bad("expected =flag, =choice:a|b or =set:a|b")),
+    };
+    Ok(ExtraRule {
+        id: Box::leak(id.to_string().into_boxed_str()),
+        shape,
+    })
+}
+
+/// The rules in a comma separated list (`mine:drag=choice:none|light|heavy,mine:fog=flag`). An operator's mistake is an error, not a
+/// rule quietly left out: a relay that misreads what its rooms may have must not start.
+pub fn parse_extra_rules(list: &str) -> Result<Vec<ExtraRule>, String> {
+    let mut rules: Vec<ExtraRule> = Vec::new();
+    for entry in list.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+        let rule = parse_extra_rule(entry)?;
+        if rules.iter().any(|known| known.id == rule.id) {
+            return Err(format!("rule \"{}\" is named twice", rule.id));
+        }
+        rules.push(rule);
+    }
+    Ok(rules)
+}
+
+/// Lets rooms have these rules, besides the game's own. Called once when the relay starts, from what the operator named.
+pub fn allow_extra_rules(rules: Vec<ExtraRule>) {
+    let _ = EXTRA_RULES.set(rules);
+}
+
+/// The rules of extensions this relay knows, in the order the operator named them.
+pub fn extra_rules() -> &'static [ExtraRule] {
+    EXTRA_RULES.get().map_or(&[], Vec::as_slice)
+}
+
+/// A client's value for a rule of an extension, if it is a legal one: a boolean for a switch, one of the options for a choice, distinct
+/// options for a set (in the operator's order).
+fn legal_extra_value(shape: &ExtraRuleShape, value: &Value) -> Option<Value> {
+    match shape {
+        ExtraRuleShape::Flag => value.as_bool().map(Value::Bool),
+        ExtraRuleShape::Choice(options) => {
+            let given = match value.as_str() {
+                Some(_) => value.clone(),
+                None => Value::from(whole(value)?),
+            };
+            options.contains(&given).then_some(given)
+        }
+        ExtraRuleShape::Set(options) => {
+            let chosen = value.as_array()?;
+            let kept: Vec<Value> = options
+                .iter()
+                .filter(|option| chosen.iter().any(|item| item.as_str() == Some(option)))
+                .map(|option| Value::from(option.as_str()))
+                .collect();
+            (kept.len() == chosen.len()).then_some(Value::Array(kept))
+        }
+    }
+}
+
+/// The values a client gave for rules of extensions: every one has to be a rule the operator named, with a legal value. None when
+/// anything is off. In the operator's order.
+fn legal_extra(value: &Value) -> Option<serde_json::Map<String, Value>> {
+    let given = value.as_object()?;
+    if given.keys().any(|id| !extra_rules().iter().any(|rule| rule.id == id)) {
+        return None;
+    }
+    let mut kept = serde_json::Map::new();
+    for rule in extra_rules() {
+        if let Some(v) = given.get(rule.id) {
+            kept.insert(rule.id.to_string(), legal_extra_value(&rule.shape, v)?);
+        }
+    }
+    Some(kept)
+}
+
+/// Whether a name is one an extension can give a power-up: `extension:name`, lower case, digits and hyphens on both sides of the colon.
+pub fn power_up_name_is_well_formed(name: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+            && !part.contains("--")
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    matches!(name.split_once(':'), Some((a, b)) if part(a) && part(b))
+}
+
+/// The CPU levels of extensions that rooms may seat, set once when the relay starts (`EXTRA_CPU_LEVELS`): empty otherwise.
+static EXTRA_CPU_LEVELS: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The levels in a comma separated list (`mine:careful,mine:reckless`) that are well formed (`extension:name`), each once. The game's own
+/// levels have no colon, so none of them can be named here.
+pub fn parse_extra_cpu_levels(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        if power_up_name_is_well_formed(name) && !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Lets rooms seat these CPU levels, besides the game's own. Called once when the relay starts, from what the operator named: nothing
+/// else can add to the list, so no client can invent a level. A second call changes nothing.
+pub fn allow_extra_cpu_levels(names: Vec<String>) {
+    let leaked: Vec<&'static str> = names
+        .into_iter()
+        .map(|name| &*Box::leak(name.into_boxed_str()))
+        .collect();
+    let _ = EXTRA_CPU_LEVELS.set(leaked);
+}
+
+/// The CPU levels of extensions this relay knows, in the order the operator named them.
+pub fn extra_cpu_levels() -> &'static [&'static str] {
+    EXTRA_CPU_LEVELS.get().map_or(&[], Vec::as_slice)
+}
+
+/// The operator's spelling of a CPU level of an extension, when this relay knows it.
+pub fn extra_cpu_level(name: &str) -> Option<&'static str> {
+    extra_cpu_levels().iter().copied().find(|known| *known == name)
+}
+
+/// The names in a comma separated list that are well formed, each once and none that is one of the game's own.
+pub fn parse_extra_power_ups(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        if power_up_name_is_well_formed(name)
+            && !POWER_UP_KINDS.contains(&name)
+            && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// Lets rooms lay these power-ups, besides the game's own. Called once when the relay starts, from what the operator named: nothing
+/// else can add to the list, so no client can invent one. A second call changes nothing.
+pub fn allow_extra_power_ups(names: Vec<String>) {
+    let leaked: Vec<&'static str> = names
+        .into_iter()
+        .map(|name| &*Box::leak(name.into_boxed_str()))
+        .collect();
+    let _ = EXTRA_POWER_UPS.set(leaked);
+}
+
+/// Every power-up this relay knows: the game's own, then those the operator named.
+pub fn known_power_ups() -> Vec<&'static str> {
+    let mut kinds: Vec<&'static str> = POWER_UP_KINDS.to_vec();
+    kinds.extend(EXTRA_POWER_UPS.get().into_iter().flatten().copied());
+    kinds
+}
+
+/// Names the power-ups of extensions the tests lay: whichever test runs first sets them, and they are the same in all.
+#[cfg(test)]
+pub fn allow_test_power_ups() {
+    allow_extra_power_ups(vec!["mine:ghost".to_string(), "pro:armour".to_string()]);
+    allow_extra_cpu_levels(vec!["mine:careful".to_string(), "pro:daredevil".to_string()]);
+    allow_extra_anomalies(vec!["mine:wind".to_string(), "pro:mirror".to_string()]);
+    allow_extra_bonuses(vec!["mine:far-hit".to_string(), "pro:ace".to_string()]);
+    allow_extra_game_modes(vec!["mine:orbit".to_string(), "pro:duel".to_string()]);
+    allow_extra_rules(
+        parse_extra_rules(
+            "mine:drag=choice:none|light|heavy,mine:fog=flag,mine:tags=set:a|b|c,pro:level=choice:1|2|3",
+        )
+        .expect("the tests' rules are well formed"),
+    );
+}
+
+/// The rules a game is played by when only some of the extensions' power-ups and anomalies are at the table: the kinds that are the
+/// game's own or in `allowed` (and the anomalies in `allowed_anomalies`), in the usual order. When none is left the power-ups are switched off and the kinds stand as the standard rules have them,
+/// so the rules stay as legal as they came.
+pub fn rules_for_table(rules: &RoomRules, allowed: &[&str], allowed_anomalies: &[&str]) -> Value {
+    let mut value = rules.to_value();
+    let own = builtin_anomalies();
+    let anomalies: Vec<Value> = rules
+        .get("anomalies")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|kind| {
+            kind.as_str()
+                .is_some_and(|name| own.contains(&name) || allowed_anomalies.contains(&name))
+        })
+        .cloned()
+        .collect();
+    value["anomalies"] = Value::Array(anomalies);
+    let kinds: Vec<Value> = rules
+        .get("powerUpKinds")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|kind| {
+            kind.as_str()
+                .is_some_and(|name| POWER_UP_KINDS.contains(&name) || allowed.contains(&name))
+        })
+        .cloned()
+        .collect();
+    if kinds.is_empty() {
+        value["powerUps"] = json!(false);
+        value["powerUpKinds"] = json!(POWER_UP_KINDS);
+    } else {
+        value["powerUpKinds"] = Value::Array(kinds);
+    }
+    value
+}
+
+/// `rules_for_table`, and the rules of extensions cut down as well: those at the table (`allowed_rules`) keep their values, any other
+/// is left out, which is its default on every client.
+pub fn rules_for_table_with_rules(
+    rules: &RoomRules,
+    allowed: &[&str],
+    allowed_anomalies: &[&str],
+    allowed_rules: &[&str],
+) -> Value {
+    let mut value = rules_for_table(rules, allowed, allowed_anomalies);
+    if let Some(extra) = value.get_mut("extra").and_then(Value::as_object_mut) {
+        extra.retain(|id, _| allowed_rules.contains(&id.as_str()));
+    }
+    if value["extra"].as_object().is_some_and(|extra| extra.is_empty()) {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("extra");
+        }
+    }
+    value
+}
 
 /// The most points one stake may name on the wire; the host holds a player to what they actually have.
 const MAX_STAKE: f64 = 1_000_000.0;
@@ -63,6 +485,11 @@ pub const NAME_REFUSED: &str = "That name is not allowed";
 
 /// What a player is told when somebody in the room already goes by that name.
 pub const NAME_TAKEN: &str = "That name is taken in this room";
+/// What a player is told when a room plays a game mode of an extension their version does not have.
+pub const NO_GAME_MODE: &str = "This game mode needs an extension your version does not have";
+/// What the host is told when somebody at the table lacks the extension's game mode the room would change to.
+pub const NO_GAME_MODE_AT_TABLE: &str =
+    "Somebody in this room does not have the extension of that game mode";
 /// What a player is told when they rename again right after a rename.
 pub const RENAME_TOO_FAST: &str = "Wait a moment before changing your name again";
 
@@ -598,6 +1025,11 @@ impl RoomRules {
         self
     }
 
+    /// The values of the rules of extensions that differ from their default (a missing rule has its default); none when none does.
+    pub fn extra(&self) -> Option<&serde_json::Map<String, Value>> {
+        self.0.get("extra").and_then(Value::as_object)
+    }
+
     pub fn mayhem(&self) -> i64 {
         self.get("mayhem").as_i64().unwrap_or(0)
     }
@@ -651,9 +1083,11 @@ fn legal_value(key: &str, spec: &Value, value: &Value) -> Option<Value> {
         }
         "set" => {
             let chosen = value.as_array()?;
-            let options = spec["options"].as_array()?;
+            let mut options = spec["options"].as_array()?.clone();
+            // What the operator named (power-ups, anomalies) is legal beside the contract's: nothing else is.
+            options.extend(extras_for_rule(key).into_iter().map(Value::from));
             let mut kept = Vec::new();
-            for option in options {
+            for option in &options {
                 let times = chosen.iter().filter(|item| *item == option).count();
                 if times > 1 {
                     return None;
@@ -689,6 +1123,13 @@ pub fn parse_rules(value: &Value) -> Option<RoomRules> {
             Some(v) => legal_value(key, spec, v)?,
         };
         rules.insert(key.clone(), legal);
+    }
+    // The rules of extensions are not in the contract: the operator's list says which there are. A rule it did not name refuses the rules.
+    if let Some(given) = value.get("extra").filter(|v| !v.is_null()) {
+        let extra = legal_extra(given)?;
+        if !extra.is_empty() {
+            rules.insert("extra".to_string(), Value::Object(extra));
+        }
     }
     Some(RoomRules(rules))
 }
@@ -1033,6 +1474,169 @@ mod tests {
     }
 
     #[test]
+    fn the_operators_rules_are_read_whole_or_refused() {
+        let rules = parse_extra_rules(
+            "mine:drag=choice:none|light|heavy, mine:fog=flag,mine:tags=set:a|b|c,pro:level=choice:-1|2|30",
+        )
+        .expect("well formed");
+        assert_eq!(rules.len(), 4);
+        assert_eq!(rules[0].id, "mine:drag");
+        assert_eq!(
+            rules[0].shape,
+            ExtraRuleShape::Choice(vec![json!("none"), json!("light"), json!("heavy")])
+        );
+        assert_eq!(rules[1].shape, ExtraRuleShape::Flag);
+        assert_eq!(
+            rules[2].shape,
+            ExtraRuleShape::Set(vec!["a".into(), "b".into(), "c".into()])
+        );
+        assert_eq!(
+            rules[3].shape,
+            ExtraRuleShape::Choice(vec![json!(-1), json!(2), json!(30)])
+        );
+        assert!(parse_extra_rules("").expect("none").is_empty());
+        for bad in [
+            "mine:fog",
+            "fog=flag",
+            "Mine:fog=flag",
+            "mine:fog=switch",
+            "mine:fog=flag:on",
+            "mine:drag=choice:",
+            "mine:drag=choice:a|a",
+            "mine:drag=choice:a|1",
+            "mine:drag=choice:007|8",
+            "mine:drag=choice:Light|heavy",
+            "mine:tags=set:1|2",
+            "mine:tags=set:a--b",
+            "mine:fog=flag,mine:fog=flag",
+        ] {
+            assert!(parse_extra_rules(bad).is_err(), "should refuse: {bad}");
+        }
+    }
+
+    #[test]
+    fn a_rooms_rules_carry_only_the_rules_the_operator_named_at_legal_values() {
+        allow_test_power_ups();
+        let with = |extra: Value| parse_rules(&json!({ "extra": extra }));
+        let kept = with(json!({ "mine:tags": ["c", "a"], "mine:fog": false, "pro:level": 2, "mine:drag": "light" }))
+            .expect("legal");
+        // In the operator's order, a set in the options' order.
+        assert_eq!(
+            kept.to_value()["extra"],
+            json!({ "mine:drag": "light", "mine:fog": false, "mine:tags": ["a", "c"], "pro:level": 2 })
+        );
+        assert_eq!(kept.extra().map(|extra| extra.len()), Some(4));
+        // No rules of extensions, and an empty list, are the same: none.
+        assert!(parse_rules(&json!({})).unwrap().extra().is_none());
+        assert!(with(json!({})).unwrap().extra().is_none());
+        assert!(parse_rules(&json!({ "extra": null })).unwrap().extra().is_none());
+        for bad in [
+            json!(true),
+            json!([]),
+            json!({ "made:up": true }),
+            json!({ "mine:fog": 1 }),
+            json!({ "mine:drag": "heavy ", "mine:fog": true }),
+            json!({ "mine:drag": 1 }),
+            json!({ "mine:tags": ["a", "a"] }),
+            json!({ "mine:tags": ["a", 7] }),
+            json!({ "mine:tags": "a" }),
+            json!({ "pro:level": 1.5 }),
+            json!({ "pro:level": "2" }),
+        ] {
+            assert!(with(bad.clone()).is_none(), "should refuse: {bad}");
+        }
+        // A whole number written with a fraction part of zero is the number.
+        assert_eq!(
+            with(json!({ "pro:level": 3.0 })).unwrap().to_value()["extra"],
+            json!({ "pro:level": 3 })
+        );
+    }
+
+    #[test]
+    fn a_table_keeps_only_the_rules_every_client_has() {
+        allow_test_power_ups();
+        let rules = parse_rules(&json!({ "extra": { "mine:drag": "heavy", "mine:fog": true } })).unwrap();
+        assert_eq!(
+            rules_for_table_with_rules(&rules, &[], &[], &["mine:drag", "mine:fog"])["extra"],
+            json!({ "mine:drag": "heavy", "mine:fog": true })
+        );
+        assert_eq!(
+            rules_for_table_with_rules(&rules, &[], &[], &["mine:fog"])["extra"],
+            json!({ "mine:fog": true })
+        );
+        assert!(rules_for_table_with_rules(&rules, &[], &[], &[]).get("extra").is_none());
+        // The rest of the rules are those of `rules_for_table`.
+        assert_eq!(
+            rules_for_table_with_rules(&rules, &[], &[], &[])["rounds"],
+            rules_for_table(&rules, &[], &[])["rounds"]
+        );
+    }
+
+    #[test]
+    fn extra_bonuses_are_the_operators_names_and_none_of_the_games_own() {
+        assert_eq!(
+            parse_extra_bonuses("mine:far-hit, mine:far-hit,bounty,Bad:Name,:x,x:,a:b:c,pro:ace"),
+            vec!["mine:far-hit".to_string(), "pro:ace".to_string()]
+        );
+        assert!(parse_extra_bonuses("").is_empty());
+        allow_test_power_ups();
+        assert_eq!(extra_bonuses(), vec!["mine:far-hit", "pro:ace"]);
+    }
+
+    #[test]
+    fn extra_power_ups_are_the_operators_names_and_nothing_a_client_can_add() {
+        assert_eq!(
+            parse_extra_power_ups("mine:ghost, mine:ghost,preview,Bad:Name,:x,x:,a:b:c,two--dashes:x,pro:armour"),
+            vec!["mine:ghost".to_string(), "pro:armour".to_string()]
+        );
+        assert!(parse_extra_power_ups("").is_empty());
+
+        let mut rules = valid_rules();
+        rules["powerUpKinds"] = json!(["teleport", "mine:ghost"]);
+        allow_test_power_ups();
+        assert_eq!(known_power_ups().last(), Some(&"pro:armour"));
+        let kept = rules_to_value(&parse_rules(&rules).expect("a named power-up is accepted"));
+        assert_eq!(kept["powerUpKinds"], json!(["teleport", "mine:ghost"]));
+        // The order is the game's, then the operator's, whichever way the client wrote it.
+        rules["powerUpKinds"] = json!(["mine:ghost", "shield"]);
+        let kept = rules_to_value(&parse_rules(&rules).expect("accepted"));
+        assert_eq!(kept["powerUpKinds"], json!(["shield", "mine:ghost"]));
+        // A name nobody gave the relay is still refused, and a default room lays only the game's own.
+        rules["powerUpKinds"] = json!(["other:thing"]);
+        assert!(parse_rules(&rules).is_none());
+        assert_eq!(
+            rules_to_value(&parse_rules(&json!({})).unwrap())["powerUpKinds"],
+            json!(POWER_UP_KINDS)
+        );
+    }
+
+    #[test]
+    fn rules_for_a_table_keep_the_games_own_and_what_everybody_has() {
+        allow_test_power_ups();
+        let mut rules = valid_rules();
+        rules["powerUpKinds"] = json!(["teleport", "mine:ghost", "pro:armour"]);
+        let rules = parse_rules(&rules).unwrap();
+        assert_eq!(
+            rules_for_table(&rules, &["mine:ghost", "pro:armour"], &[])["powerUpKinds"],
+            json!(["teleport", "mine:ghost", "pro:armour"])
+        );
+        assert_eq!(
+            rules_for_table(&rules, &["pro:armour"], &[])["powerUpKinds"],
+            json!(["teleport", "pro:armour"])
+        );
+        let table = rules_for_table(&rules, &[], &[]);
+        assert_eq!(table["powerUpKinds"], json!(["teleport"]));
+        assert_eq!(table["powerUps"], json!(true));
+
+        // Nothing left: the power-ups are off and the kinds stand as the standard rules have them.
+        let mut only = valid_rules();
+        only["powerUpKinds"] = json!(["mine:ghost"]);
+        let table = rules_for_table(&parse_rules(&only).unwrap(), &[], &[]);
+        assert_eq!(table["powerUps"], json!(false));
+        assert_eq!(table["powerUpKinds"], json!(POWER_UP_KINDS));
+    }
+
+    #[test]
     fn whole_numbers_are_whole_however_they_were_written() {
         let mut rules = valid_rules();
         rules["rounds"] = json!(7.0);
@@ -1208,6 +1812,27 @@ mod tests {
         assert!(parse_cpu_level(None).is_none());
         assert!(parse_cpu_level(Some(&json!("einstein"))).is_none());
         assert!(parse_cpu_level(Some(&json!(2))).is_none());
+    }
+
+    #[test]
+    fn extra_cpu_levels_are_the_operators_names_and_nothing_a_client_can_add() {
+        assert_eq!(
+            parse_extra_cpu_levels("mine:careful, mine:careful,easy,Bad:Name,:x,x:,a:b:c,pro:daredevil"),
+            vec!["mine:careful".to_string(), "pro:daredevil".to_string()]
+        );
+        assert!(parse_extra_cpu_levels("").is_empty());
+        allow_test_power_ups();
+        assert_eq!(
+            parse_cpu_level(Some(&json!("mine:careful"))),
+            Some(CpuLevel::Extra("mine:careful"))
+        );
+        assert!(parse_cpu_level(Some(&json!("mine:unknown"))).is_none());
+        assert_eq!(CpuLevel::Extra("mine:careful").name(), "Careful");
+        assert_eq!(CpuLevel::Extra("mine:careful-pilot").name(), "Careful pilot");
+        assert_eq!(CpuLevel::Extra("mine:careful").nearest_builtin(), CpuLevel::Medium);
+        // A report of a game played offline with a level this relay never named still counts, as the nearest built-in.
+        assert_eq!(CpuLevel::parse_or_nearest("mine:unknown"), Some(CpuLevel::Medium));
+        assert_eq!(CpuLevel::parse_or_nearest("nonsense"), None);
     }
 
     #[test]

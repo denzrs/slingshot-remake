@@ -22,6 +22,9 @@ mod simulate;
 mod spectate;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cosmetics_tests;
 mod tournament;
 #[cfg(test)]
 mod tournament_tests;
@@ -170,13 +173,30 @@ impl RoomManager {
         }
     }
 
+    /// Tells a client that used a cosmetic of an extension it did not say it has; true when it did.
+    fn refuses_cosmetics(&mut self, conn: u64, used: &[(crate::cosmetics::Kind, &'static str)]) -> bool {
+        match self.net.unclaimed_cosmetic(conn, used) {
+            Some(kind) => {
+                self.error(conn, kind.refusal());
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn create_room(&mut self, conn: u64, create: CreateRoom, prehashed: Option<Hashed>) {
+        if self.refuses_cosmetics(conn, &create.extension_cosmetics()) {
+            return;
+        }
         let before = self.room_of(conn);
         self.open_room(conn, create, prehashed);
         self.resync(before, conn);
     }
 
     pub fn join_room(&mut self, conn: u64, join: JoinRoom, preverified: Option<bool>) {
+        if self.refuses_cosmetics(conn, &join.extension_cosmetics()) {
+            return;
+        }
         let before = self.room_of(conn);
         self.enter_room(conn, join, preverified);
         self.resync(before, conn);
@@ -263,6 +283,10 @@ impl RoomManager {
         if !self.net.is_connected(conn) {
             return;
         }
+        // A symbol, emblem or colour of an extension is let in only from a client that said it has it.
+        if self.refuses_cosmetics(conn, &command.extension_cosmetics()) {
+            return;
+        }
         let before = self.room_of(conn);
         let concerns_tournament = self.concerns_tournament(conn, before.as_deref());
         self.carry_out(conn, command);
@@ -335,6 +359,39 @@ impl RoomManager {
     /// Who a connection counts as for the abuse limits: its client, and its browser if it said.
     pub fn who(&self, conn: u64) -> Option<crate::admission::Who> {
         self.net.who(conn)
+    }
+
+    pub fn set_power_ups(&mut self, conn: u64, names: &[String]) {
+        self.net.set_power_ups(conn, names);
+    }
+
+    pub fn set_anomalies(&mut self, conn: u64, names: &[String]) {
+        self.net.set_anomalies(conn, names);
+    }
+
+    /// What a client says it has of the rules the relay was told about.
+    pub fn set_extra_rules(&mut self, conn: u64, names: &[String]) {
+        self.net.set_extra_rules(conn, names);
+    }
+
+    /// What a client says it has of the extras of extensions the relay was told about.
+    pub fn set_bonuses(&mut self, conn: u64, names: &[String]) {
+        self.net.set_bonuses(conn, names);
+    }
+
+    /// What a client says it has of the planet styles and sun kinds the relay was told about.
+    pub fn set_worlds(&mut self, conn: u64, lists: &[Vec<String>; 2]) {
+        self.net.set_worlds(conn, lists);
+    }
+
+    /// What a client says it has of the game modes the relay was told about.
+    /// What a client says it has of the cosmetics of extensions (avatars, emblems, room symbols and colours).
+    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; 4]) {
+        self.net.set_cosmetics(conn, lists);
+    }
+
+    pub fn set_game_modes(&mut self, conn: u64, names: &[String]) {
+        self.net.set_game_modes(conn, names);
     }
 
     pub fn set_browser(&mut self, conn: u64, browser: crate::admission::BrowserId) {

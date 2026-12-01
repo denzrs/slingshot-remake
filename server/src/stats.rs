@@ -26,6 +26,7 @@ use crate::report::{LocalGame, RoundReport, SeatReport, ShotRound, TurnReport, R
 
 mod demo;
 mod facts;
+pub use demo::name_demo_extras;
 pub use facts::{Fact, SharedFacts};
 
 /// Days a round is kept before the sweeper drops it.
@@ -2383,6 +2384,27 @@ mod tests {
             ),
             json!({"powerUps": true, "powerUpAmount": 3, "fixedPower": true, "fixedPowerLevel": 70})
         );
+    }
+
+    /// The rider of an extension is text in the column that always held the game's three: the same schema, so no database needs a
+    /// migration, and a game with one is flown again with it.
+    #[tokio::test]
+    async fn the_rider_of_an_extension_is_stored_and_replayed_as_the_text_it_came_as() {
+        crate::protocol::allow_test_power_ups();
+        let stats = Stats::in_memory().await;
+        let ann = [10, 0, 0, 1];
+        let mut ghost = turn(1, 1);
+        ghost.shots[0].power_up = Some("mine:ghost");
+        ghost.shots[0].rider = Some("mine:ghost");
+        stats.record(&Job::Turn(facts(ann, "ann"), ghost)).await.unwrap();
+        stats.record(&turn_job(ann, 1, 2)).await.unwrap();
+        stats.record(&round_job(ann, 1)).await.unwrap();
+        assert_eq!(
+            text(&stats, "SELECT COALESCE(rider, '-') FROM stat_shots ORDER BY n").await,
+            [Some("mine:ghost".into()), Some("plasma".into()), Some("-".into()), Some("plasma".into())]
+        );
+        let replay = stats.replay("0123456789abcdef").await.unwrap().expect("a whole game");
+        assert_eq!(replay["turns"][0]["shots"][0]["rider"], "mine:ghost");
     }
 
     #[tokio::test]

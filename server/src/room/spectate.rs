@@ -33,6 +33,27 @@ impl RoomManager {
             self.error(conn, "This game can only be watched from the start");
             return;
         }
+        // A running game that lays power-ups or plays by anomalies or rules this client does not have could not be read by it.
+        if playing
+            && (room.rules.extra().is_some_and(|extra| {
+                room.extra_rules
+                    .iter()
+                    .any(|id| extra.contains_key(*id) && !self.net.extra_rules(conn).contains(id))
+            }) || !room
+                .extra_power_ups
+                .iter()
+                .all(|kind| self.net.power_ups(conn).contains(kind))
+                || !room
+                    .extra_anomalies
+                    .iter()
+                    .all(|kind| self.net.anomalies(conn).contains(kind)))
+        {
+            self.error(
+                conn,
+                "This game uses power-ups, anomalies or rules your version does not have",
+            );
+            return;
+        }
         if room.spectators.len() >= MAX_SPECTATORS {
             self.error(conn, "The stands are full");
             return;

@@ -595,6 +595,11 @@ impl RoomManager {
                     team_colors,
                 }),
                 scores: Vec::new(),
+                extra_power_ups: Vec::new(),
+                extra_anomalies: Vec::new(),
+                extra_rules: Vec::new(),
+                extra_bonuses: Vec::new(),
+                extra_worlds: Default::default(),
             },
         );
         self.tournaments

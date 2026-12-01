@@ -54,8 +54,9 @@ describe('stats facts on the overview', () => {
   });
 
   it('gives Classic what the other modes leave', () => {
-    expect(modeShares([{ id: 'horizonShare', values: [30] }, { id: 'solarShare', values: [20] }])).toEqual({ classic: 50, horizon: 30, solar: 20 });
-    expect(modeShares([{ id: 'solarShare', values: [10] }])).toEqual({ classic: 90, horizon: 0, solar: 10 });
+    expect(modeShares([{ id: 'horizonShare', values: [30] }, { id: 'solarShare', values: [20] }])).toEqual({ classic: 50, horizon: 30, solar: 20, extensions: 0 });
+    expect(modeShares([{ id: 'solarShare', values: [10] }])).toEqual({ classic: 90, horizon: 0, solar: 10, extensions: 0 });
+    expect(modeShares([{ id: 'horizonShare', values: [10] }, { id: 'extensionShare', values: [15] }])).toEqual({ classic: 75, horizon: 10, solar: 0, extensions: 15 });
     expect(modeShares([])).toBeNull();
   });
 });

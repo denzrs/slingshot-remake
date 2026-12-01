@@ -81,6 +81,58 @@ describe('factParts', () => {
   });
 });
 
+describe('facts about the power-ups and anomalies of extensions', () => {
+  beforeAll(() => setLang('en'));
+  const names = { powerUp: (id: string) => (id === 'mine:ghost' ? 'Ghost shot' : id), anomaly: (id: string) => (id === 'mine:wind' ? 'Crosswind' : id) };
+
+  it('words each with the name the page has for it, and the id of one it has not', () => {
+    expect(factText({ id: 'extRiderShots', name: 'mine:ghost', values: [4.2, 50] }, names)).toBe('4.2% of all shots fly with Ghost shot, and 50% of those hit.');
+    expect(factText({ id: 'extRiderShots', name: 'pro:armour', values: [4.2, 50] }, names)).toBe('4.2% of all shots fly with pro:armour, and 50% of those hit.');
+    expect(factText({ id: 'extPowerUpRounds', name: 'mine:ghost', values: [12.5] }, names)).toBe('Ghost shot lies on the field in 13% of the rounds with power-ups.');
+    expect(factText({ id: 'extAnomalyRounds', name: 'mine:wind', values: [40, 25] }, names)).toBe('Crosswind has been played in 40 rounds, 25% of all rounds with an anomaly.');
+    expect(factText({ id: 'extAnomalyHits', name: 'mine:wind', values: [12, 30.4] }, names)).toBe('With Crosswind, 12% of shots hit. Without anomalies, 30%.');
+    // Without names from the page: by id.
+    expect(factText({ id: 'extAnomalyHits', name: 'mine:wind', values: [12, 30.4] })).toBe('With mine:wind, 12% of shots hit. Without anomalies, 30%.');
+  });
+
+  it('sets the name apart from the words and the numbers, like the name of a game power-up', () => {
+    const parts = factParts({ id: 'extRiderShots', name: 'mine:ghost', values: [4.2, 50] }, names)!;
+    expect(parts.filter((p) => p.name).map((p) => p.text)).toEqual(['Ghost shot']);
+    expect(parts.filter((p) => p.number && !p.name).map((p) => p.text)).toEqual(['4.2%', '50%']);
+  });
+
+  it('says nothing when the name is missing or is not one a relay lets in', () => {
+    expect(factText({ id: 'extRiderShots', values: [4.2, 50] }, names)).toBeNull();
+    expect(factText({ id: 'extRiderShots', name: 'plasma', values: [4.2, 50] }, names)).toBeNull();
+    expect(factText({ id: 'extRiderShots', name: '__proto__', values: [4.2, 50] }, names)).toBeNull();
+    expect(factText({ id: 'extRiderShots', name: 'a:b\u0001', values: [4.2, 50] }, names)).toBeNull();
+    expect(factText({ id: 'extRiderShots', name: 5 as unknown as string, values: [4.2, 50] }, names)).toBeNull();
+  });
+
+  it('puts them under the shots and the field, after the game\'s own, one line per name in the order the relay sent', () => {
+    const groups = factsByGroup(
+      [
+        { id: 'extRiderShots', name: 'pro:armour', values: [1, 40] },
+        { id: 'extAnomalyHits', name: 'mine:wind', values: [12, 30] },
+        { id: 'extRiderShots', name: 'mine:ghost', values: [4, 50] },
+        { id: 'plasmaShots', values: [4.2, 50] },
+        { id: 'topAnomaly', values: [1, 40] },
+      ],
+      names,
+    );
+    expect(groups.map((g) => g.group)).toEqual(['shots', 'field']);
+    const text = (lines: { text: string }[][]): string[] => lines.map((parts) => parts.map((p) => p.text).join(''));
+    expect(text(groups[0].lines)).toEqual(['4.2% of all shots are plasma, and 50% of those hit.', '1% of all shots fly with pro:armour, and 40% of those hit.', '4% of all shots fly with Ghost shot, and 50% of those hit.']);
+    expect(text(groups[1].lines)).toEqual(['The most-played anomaly is Pinball: 40 rounds so far.', 'With Crosswind, 12% of shots hit. Without anomalies, 30%.']);
+  });
+
+  it('has a sentence in German too', () => {
+    setLang('de');
+    expect(factText({ id: 'extAnomalyHits', name: 'mine:wind', values: [12, 30.4] }, names)).toBe('Mit Crosswind treffen 12 % der Schüsse, ohne Anomalien 30 %.');
+    setLang('en');
+  });
+});
+
 describe('facts by group', () => {
   beforeAll(() => setLang('en'));
 

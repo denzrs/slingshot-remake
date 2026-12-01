@@ -129,13 +129,18 @@ export function factValues(facts: readonly StatsFact[], id: string): number[] | 
   return facts.find((fact) => fact.id === id)?.values ?? null;
 }
 
-/** Which share of the rounds each game mode has: what the relay says of Event Horizon and the Solar System, Classic the rest. */
-export function modeShares(facts: readonly StatsFact[]): { classic: number; horizon: number; solar: number } | null {
+/**
+ * Which share of the rounds each game mode has: what the relay says of Event Horizon, the Solar System and the modes of extensions together
+ * (each kept under its own name there), Classic the rest.
+ */
+export function modeShares(facts: readonly StatsFact[]): { classic: number; horizon: number; solar: number; extensions: number } | null {
   const horizon = factValues(facts, 'horizonShare')?.[0];
   const solar = factValues(facts, 'solarShare')?.[0];
-  // Neither said means too few rounds to tell (a share of 0 % is left out too, but not both at once on a relay that has games).
-  if (horizon === undefined && solar === undefined) return null;
+  const extensions = factValues(facts, 'extensionShare')?.[0];
+  // None said means too few rounds to tell (a share of 0 % is left out too, but not all at once on a relay that has games).
+  if (horizon === undefined && solar === undefined && extensions === undefined) return null;
   const h = horizon ?? 0;
   const s = solar ?? 0;
-  return { classic: Math.max(0, 100 - h - s), horizon: h, solar: s };
+  const e = extensions ?? 0;
+  return { classic: Math.max(0, 100 - h - s - e), horizon: h, solar: s, extensions: e };
 }

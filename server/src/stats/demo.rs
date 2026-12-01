@@ -3,7 +3,11 @@
 
 use std::net::IpAddr;
 
-use crate::protocol::{rules_to_value, DEFAULT_RULES};
+use serde_json::json;
+
+use crate::protocol::{
+    allow_extra_anomalies, allow_extra_power_ups, rules_to_value, DEFAULT_RULES,
+};
 use crate::report::{
     BonusRound, PlacementReport, RecordRound, RoundReport, SeatRound, SeatTurn, ShotRound,
     TipRound, TurnReport, RECORD_KEYS,
@@ -36,6 +40,20 @@ const POWER_UPS: [Option<&str>; 5] = [
     Some("preview"),
     None,
 ];
+/// The power-up and the anomaly of an extension the demo's games use, so the page has names of extensions to show. They are the two the
+/// game's own examples register (`ghost-shot`, `crosswind`), so with `?ext=ghost-shot,crosswind` the page words them with their names
+/// and without, by their ids.
+const DEMO_POWER_UP: &str = "ghost-shot:ghost";
+const DEMO_ANOMALY: &str = "crosswind:wind";
+
+/// Names the extras the demo's games use as the ones this relay knows, unless the operator named its own (`EXTRA_POWER_UPS`,
+/// `EXTRA_ANOMALIES`, which are read first: the first list a relay is given is the one it keeps). Without them the statistics'
+/// facts by name would have no name to be made for.
+pub fn name_demo_extras() {
+    allow_extra_power_ups(vec![DEMO_POWER_UP.to_string()]);
+    allow_extra_anomalies(vec![DEMO_ANOMALY.to_string()]);
+}
+
 const TITLES: [&str; 6] = [
     "hit",
     "selfHit",
@@ -171,11 +189,20 @@ fn demo_facts(
     local: bool,
     rounds: i64,
 ) -> RoundFacts {
-    let rules = DEFAULT_RULES
+    let mut rules = DEFAULT_RULES
         .clone()
         .with("rounds", rounds.into())
         .with("betting", (!local).into())
         .with("powerUps", true.into());
+    // The extension's power-up is laid in every other game and its anomaly is played in every third.
+    if index.is_multiple_of(2) {
+        let mut kinds = rules.get("powerUpKinds").as_array().cloned().unwrap_or_default();
+        kinds.push(json!(DEMO_POWER_UP));
+        rules = rules.with("powerUpKinds", kinds.into());
+    }
+    if index.is_multiple_of(3) {
+        rules = rules.with("anomalies", json!([DEMO_ANOMALY]));
+    }
 
     let solo = index.is_multiple_of(4);
     let second = if solo {
@@ -224,7 +251,13 @@ fn demo_person(index: usize, team: Option<u8>) -> SeatFacts {
 fn demo_turn(index: usize, round: i64, turn: i64) -> TurnReport {
     let shots = (0..3)
         .map(|seat| {
-            let sample = (index + round as usize + turn as usize + seat) % 5;
+            // The extension's power-up is laid in half of the games and rides on every fifth of their shots; those that carry it
+            // hit twice as often as the others.
+            let ghost = index.is_multiple_of(2) && (index + seat + turn as usize).is_multiple_of(5);
+            let mut sample = (index + round as usize + turn as usize + seat) % 5;
+            if ghost && !(index + round as usize).is_multiple_of(3) {
+                sample = 0;
+            }
             let (resolution, hit_kind, hits, hit_seat, points) = match sample {
                 0 => ("ship", Some("enemy"), 1, Some((seat + 1) % 3), 240),
                 1 => ("planet", None, 0, None, 0),
@@ -232,7 +265,10 @@ fn demo_turn(index: usize, round: i64, turn: i64) -> TurnReport {
                 3 => ("lost", None, 0, None, 0),
                 _ => ("clash", None, 0, None, 0),
             };
-            let power_up = POWER_UPS[(index + seat + turn as usize) % POWER_UPS.len()];
+            let mut power_up = POWER_UPS[(index + seat + turn as usize) % POWER_UPS.len()];
+            if ghost {
+                power_up = Some(DEMO_POWER_UP);
+            }
             ShotRound {
                 n: (turn - 1) * 3 + seat as i64 + 1,
                 turn,
@@ -245,6 +281,7 @@ fn demo_turn(index: usize, round: i64, turn: i64) -> TurnReport {
                     Some("preview") => Some("preview"),
                     Some("piercing") => Some("piercing"),
                     Some("plasma") => Some("plasma"),
+                    Some(DEMO_POWER_UP) => Some(DEMO_POWER_UP),
                     _ => None,
                 },
                 fan: (power_up == Some("splitter")).then_some(seat as i64 + 1),
@@ -422,5 +459,36 @@ fn demo_round(index: usize, round: i64, team_mode: bool, local: bool) -> RoundRe
         tips,
         bonuses: Some(bonuses),
         records,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole seeding takes minutes in a debug build, so this reads the games it is made of.
+    #[test]
+    fn the_demo_plays_with_the_power_up_and_the_anomaly_of_an_extension() {
+        let games = 200;
+        let riders = (0..games)
+            .flat_map(|index| demo_turn(index, 1, 1).shots)
+            .filter(|shot| shot.rider == Some(DEMO_POWER_UP))
+            .inspect(|shot| assert_eq!(shot.power_up, Some(DEMO_POWER_UP)))
+            .count();
+        assert!(riders > 20 && riders < games, "{riders}");
+        let rules = |index| demo_facts(index as u64 + 1, index, "classic", false, false, 2).rules;
+        let lists = |key: &str, name: &str| {
+            (0..games)
+                .filter(|index| {
+                    rules(*index)[key]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|kind| kind == name))
+                })
+                .count()
+        };
+        for (key, name) in [("powerUpKinds", DEMO_POWER_UP), ("anomalies", DEMO_ANOMALY)] {
+            let with = lists(key, name);
+            assert!(with > 30 && with < games / 2 + 1, "{key}: {with}");
+        }
     }
 }

@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 
 use serde_json::Value;
 
-use crate::protocol::{is_record, is_safe_integer, parse_rules, RoomRules, POWER_UP_KINDS};
+use crate::protocol::{extra_power_ups, is_record, is_safe_integer, known_power_ups, parse_rules, RoomRules};
 use crate::wire::{CpuLevel, GameMode, RoomMode, Wire};
 
 /// A room never seats more than this many ships.
@@ -40,6 +40,13 @@ const RESOLUTIONS: [&str; 9] = [
 ];
 /// The power-ups that ride on one shot.
 const RIDERS: [&str; 3] = ["preview", "piercing", "plasma"];
+/// What a shot may carry: the game's riders and the power-ups of extensions the operator named (an extension's power-up is a rider
+/// too: the key arms it and the next shot carries it). The stored form is the same text.
+fn riders() -> Vec<&'static str> {
+    let mut list = RIDERS.to_vec();
+    list.extend(extra_power_ups());
+    list
+}
 /// The extras paid on top of the points, in the client's order (`BONUS_KINDS` in `src/sim/config.ts`): a fact names one
 /// by its index here, so a new kind goes at the end of both.
 pub const BONUS_KINDS: [&str; 10] = [
@@ -54,6 +61,12 @@ pub const BONUS_KINDS: [&str; 10] = [
     "opener",
     "comeback",
 ];
+/// Every extra a report may name: the game's own, then the extras of extensions the operator named (`EXTRA_BONUSES`).
+fn known_bonuses() -> Vec<&'static str> {
+    let mut kinds: Vec<&'static str> = BONUS_KINDS.to_vec();
+    kinds.extend(crate::protocol::extra_bonuses());
+    kinds
+}
 /// Extras in one round: a handful per kill, a few at its end.
 const MAX_BONUSES: usize = 200;
 /// The power-ups that are laid on the field, as a placement names them.
@@ -129,7 +142,7 @@ fn parse_bonus(value: &Value, seats: usize) -> Option<BonusRound> {
     }
     Some(BonusRound {
         seat: seat(value.get("player"), seats)??,
-        kind: choice(value.get("kind"), &BONUS_KINDS)??,
+        kind: choice(value.get("kind"), &known_bonuses())??,
         points: int(value.get("points"), 0..=MAX_SCORE)?,
     })
 }
@@ -277,9 +290,9 @@ fn parse_shot(value: &Value, seats: usize, turn: i64) -> Option<ShotRound> {
         seat: seat(value.get("player"), seats)??,
         angle,
         power: real(value.get("power"), 100.0)?,
-        power_up: choice(value.get("powerUp"), &POWER_UP_KINDS)?,
+        power_up: choice(value.get("powerUp"), &known_power_ups())?,
         fork: value.get("fork")?.as_bool()?,
-        rider: choice(value.get("rider"), &RIDERS)?,
+        rider: choice(value.get("rider"), &riders())?,
         fan: optional_int(value.get("fan"), 0..=MAX_COUNT)?,
         split_at: optional_int(value.get("splitAt"), 0..=MAX_STEP)?,
         resolution: choice(value.get("resolution"), &RESOLUTIONS)?,
@@ -576,7 +589,7 @@ pub fn parse_local_game(value: &Value) -> Option<LocalGame> {
             }
             let cpu = match seat.get("cpu") {
                 None | Some(Value::Null) => None,
-                some => Some(some.and_then(Value::as_str).and_then(CpuLevel::parse)?),
+                some => Some(some.and_then(Value::as_str).and_then(CpuLevel::parse_or_nearest)?),
             };
             let team = match seat.get("team") {
                 None | Some(Value::Null) => None,
@@ -744,6 +757,27 @@ mod tests {
     }
 
     #[test]
+    fn an_extra_of_an_extension_is_taken_when_the_operator_named_it() {
+        crate::protocol::allow_test_power_ups();
+        let kinds = known_bonuses();
+        assert_eq!(&kinds[..BONUS_KINDS.len()], &BONUS_KINDS);
+        assert!(kinds.contains(&"mine:far-hit"));
+        let bonus = json!({"player": 1, "kind": "mine:far-hit", "points": 150});
+        assert_eq!(
+            parse_bonus(&bonus, 2),
+            Some(BonusRound {
+                seat: 1,
+                kind: "mine:far-hit",
+                points: 150
+            })
+        );
+        assert_eq!(
+            parse_bonus(&json!({"player": 1, "kind": "mine:far-miss", "points": 150}), 2),
+            None
+        );
+    }
+
+    #[test]
     fn nonsense_is_refused() {
         let broken = |edit: &dyn Fn(&mut Value)| {
             let mut report = sample();
@@ -765,6 +799,8 @@ mod tests {
         broken(&|r| r["players"][0]["shatters"] = json!(-1));
         broken(&|r| r["players"][0]["loops"] = json!(1.5));
         broken(&|r| r["bonuses"] = json!([{"player": 0, "kind": "luck", "points": 100}]));
+        // An extra of an extension the operator did not name is as foreign as any other word.
+        broken(&|r| r["bonuses"] = json!([{"player": 0, "kind": "made:up", "points": 100}]));
         broken(&|r| r["bonuses"] = json!([{"player": 2, "kind": "bounty", "points": 100}]));
         broken(&|r| r["bonuses"] = json!([{"player": 0, "kind": "bounty", "points": -100}]));
         broken(&|r| r["players"] = json!([r["players"][0].clone()]));
@@ -809,6 +845,31 @@ mod tests {
         let mut quiet = turn_sample();
         quiet["shots"] = json!([]);
         assert!(parse_turn_report(&quiet).is_some());
+    }
+
+    #[test]
+    fn a_rider_is_one_of_the_games_or_a_power_up_the_operator_named() {
+        crate::protocol::allow_test_power_ups();
+        let with = |rider: Value| {
+            let mut report = turn_sample();
+            report["shots"][1]["powerUp"] = rider.clone();
+            report["shots"][1]["rider"] = rider;
+            parse_turn_report(&report)
+        };
+        // The game's own riders, and the extension's power-up the relay was told about, are kept as the text they came as.
+        assert_eq!(with(json!("plasma")).unwrap().shots[1].rider, Some("plasma"));
+        assert_eq!(
+            with(json!("mine:ghost")).unwrap().shots[1].rider,
+            Some("mine:ghost")
+        );
+        assert_eq!(with(Value::Null).unwrap().shots[1].rider, None);
+        // A name nobody gave the relay is no rider, and neither is a power-up of the game that rides on nothing.
+        assert!(with(json!("mine:unknown")).is_none());
+        let mut report = turn_sample();
+        report["shots"][1]["rider"] = json!("splitter");
+        assert!(parse_turn_report(&report).is_none());
+        report["shots"][1]["rider"] = json!("mine:ghost");
+        assert!(parse_turn_report(&report).is_some());
     }
 
     #[test]

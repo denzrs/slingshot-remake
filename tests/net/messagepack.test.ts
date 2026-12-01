@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { packMessage, packWireMessage, readStateEnvelope, unpackWireMessage } from '../../src/net/messagepack';
 
+describe('bonus events', () => {
+  const bonus = (kinds: string[]) => ({ type: 'state', seq: 1, patch: {}, events: [{ type: 'bonus', player: 0, x: 10, y: 20, bonuses: kinds.map((kind) => ({ kind, points: 50 })) }] });
+
+  it('carry the game\'s own extras and those of extensions, also ones this client has never heard of', () => {
+    for (const kinds of [['firstBlood', 'opener'], ['firstBlood', 'who:knows'], ['made-up:far-hit']]) {
+      const state = bonus(kinds);
+      expect(unpackWireMessage(packWireMessage(state))).toEqual(state);
+    }
+  });
+
+  it('refuse a kind that is neither the game\'s nor shaped like an extension\'s', () => {
+    for (const kind of ['luck', 'Up:Case', 'a:b:c', `x:${'y'.repeat(80)}`]) expect(() => unpackWireMessage(packWireMessage(bonus([kind]))), kind).toThrow();
+  });
+});
+
 describe('state wire envelope', () => {
   it('carries a shattered planet event and persistent terrain damage', () => {
     const state = { type: 'state', seq: 3, patch: { planets: [{ seed: 7, fractures: [0, 1.2] }] },
@@ -116,4 +131,16 @@ describe('state wire envelope', () => {
     expect(() => unpackWireMessage(frame)).toThrow('Invalid state envelope payload');
   });
 
+});
+
+describe('what a client announces of its bonuses', () => {
+  it('is nothing without any, and the ids it has in `w` with them', async () => {
+    const { withProtocol } = await import('../../src/net/net');
+    const { registerBonus, unregisterBonus } = await import('../../src/game/bonuses');
+    expect(new URL(withProtocol('ws://relay.example:8080')).searchParams.has('w')).toBe(false);
+    const text = { de: 'x', en: 'x' };
+    registerBonus({ id: 'mine:far-hit', name: text, hint: text, color: '#aabbcc', points: 10, detect: () => true });
+    expect(new URL(withProtocol('ws://relay.example:8080')).searchParams.get('w')).toBe('mine:far-hit');
+    unregisterBonus('mine:far-hit');
+  });
 });

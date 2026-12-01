@@ -18,12 +18,18 @@ const FRESH: Duration = Duration::from_secs(10 * 60);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fact {
     pub id: &'static str,
+    /// The power-up or anomaly of an extension the fact is about (`mine:ghost`), for the facts made once per name (`NAMED`); the
+    /// client words it with the name it has registered, or shows the id. None for every other fact.
+    pub name: Option<&'static str>,
     pub values: Vec<f64>,
 }
 
 impl Fact {
     pub fn json(&self) -> Value {
-        json!({ "id": self.id, "values": self.values })
+        match self.name {
+            Some(name) => json!({ "id": self.id, "name": name, "values": self.values }),
+            None => json!({ "id": self.id, "values": self.values }),
+        }
     }
 }
 
@@ -411,13 +417,14 @@ const QUERIES: &[Query] = &[
         "SELECT SUM(s.kills), 100.0 * (SELECT COUNT(*) FROM stat_bonuses WHERE kind = 'revenge') / NULLIF(SUM(s.kills), 0)
            FROM stat_seats s JOIN stat_rounds r ON r.match_id = s.match_id AND r.round = s.round WHERE r.bonuses IS NOT NULL",
     ),
-    // First blood is paid nearly every round, so it is not in the race.
+    // First blood is paid nearly every round, so it is not in the race. A fact names a kind by its place in the game's own list, so an
+    // extra of an extension (named by the operator, no fixed place) is left out of the race; `bonusPoints` and the table count it.
     (
         "topBonus",
         10,
         concat!(
-            "SELECT (SELECT COUNT(*) FROM stat_bonuses WHERE kind <> 'firstBlood'), ", bonus_kind!(), ", COUNT(*) FROM stat_bonuses
-              WHERE kind <> 'firstBlood' GROUP BY kind ORDER BY COUNT(*) DESC, kind LIMIT 1"
+            "SELECT (SELECT COUNT(*) FROM stat_bonuses WHERE kind <> 'firstBlood' AND ", bonus_kind!(), " IS NOT NULL), ", bonus_kind!(), ", COUNT(*) FROM stat_bonuses
+              WHERE kind <> 'firstBlood' AND ", bonus_kind!(), " IS NOT NULL GROUP BY kind ORDER BY COUNT(*) DESC, kind LIMIT 1"
         ),
     ),
     (
@@ -466,6 +473,82 @@ const QUERIES: &[Query] = &[
     ("betLoss", 25, "SELECT COUNT(*), MAX(stake) FROM stat_tips WHERE stake > 0 AND payout = 0"),
 ];
 
+/// Whether a round's rules list the name bound as `?1` under `key` (`anomalies`, `powerUpKinds`): the same search as `plays!`, for a
+/// name that is not known when the query is written. The name is only ever bound, never part of the text.
+macro_rules! lists_name {
+    ($key:literal) => {
+        concat!(
+            "(COALESCE(instr(json_extract(rules, '$.",
+            $key,
+            "'), '\"' || ?1 || '\"'), 0) > 0)"
+        )
+    };
+}
+
+/// Which names a fact of `NAMED` is made for: the power-ups or the anomalies of extensions the operator named for the relay
+/// (`EXTRA_POWER_UPS`, `EXTRA_ANOMALIES`). That is the one list a room's rules and a report are checked against, so the facts have
+/// no name that no client could have sent, and as many as the operator wrote: never one made up from what a player typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    PowerUp,
+    Anomaly,
+}
+
+/// A fact about one name: made once for every name of its `kind` with `?1` bound to it, so a new extension needs no new query. Like
+/// `QUERIES`, `n` first and then the numbers, and a fact with too few things behind it is left out; these come after the others and
+/// never change their order.
+struct Named {
+    id: &'static str,
+    kind: Kind,
+    at_least: i64,
+    sql: &'static str,
+}
+
+const NAMED: &[Named] = &[
+    // Shots that carried the power-up as their rider (`rider` holds the game's own three and the extensions' names): their share of
+    // all shots, and how many of them hit.
+    Named {
+        id: "extRiderShots",
+        kind: Kind::PowerUp,
+        at_least: 5,
+        sql: concat!("SELECT SUM(rider = ?1), ", pct!("rider = ?1", "1"), ", ", pct!(concat!(hit!(), " AND rider = ?1"), "rider = ?1"), " FROM stat_shots WHERE fork = 0"),
+    },
+    // The rounds that lay power-ups, and how many of them lay this one.
+    Named {
+        id: "extPowerUpRounds",
+        kind: Kind::PowerUp,
+        at_least: 10,
+        sql: concat!("SELECT COUNT(*), ", pct!(lists_name!("powerUpKinds"), "1"), " FROM stat_rounds WHERE json_extract(rules, '$.powerUps') = 1"),
+    },
+    // The rounds played by the anomaly, and their share of the rounds with any anomaly.
+    Named {
+        id: "extAnomalyRounds",
+        kind: Kind::Anomaly,
+        at_least: 5,
+        sql: concat!("SELECT SUM(", lists_name!("anomalies"), "), SUM(", lists_name!("anomalies"), "), ", pct!(lists_name!("anomalies"), anomalous!()), " FROM stat_rounds"),
+    },
+    // Shots that hit with the anomaly on, and without any anomaly.
+    Named {
+        id: "extAnomalyHits",
+        kind: Kind::Anomaly,
+        at_least: 20,
+        sql: concat!(
+            "SELECT SUM(", lists_name!("anomalies"), "), ",
+            pct!(concat!(hit!(), " AND ", lists_name!("anomalies")), lists_name!("anomalies")), ", ",
+            pct!(concat!(hit!(), " AND NOT ", anomalous!()), concat!("NOT ", anomalous!())),
+            " FROM stat_shots", with_rules!("stat_shots"), " WHERE fork = 0"
+        ),
+    },
+];
+
+/// The names `NAMED` is made for, by kind.
+fn names_of(kind: Kind) -> Vec<&'static str> {
+    match kind {
+        Kind::PowerUp => crate::protocol::extra_power_ups(),
+        Kind::Anomaly => crate::protocol::extra_anomalies(),
+    }
+}
+
 /// A fact the stats page shows too, beside each source's games (how the rounds are played, and the records): its count, then
 /// its numbers, as columns of one pass over a table. The menu takes it over every game, as it does the facts of `QUERIES`.
 struct Shared {
@@ -495,6 +578,12 @@ const SHARED: &[Pass] = &[
                 id: "solarShare",
                 at_least: 10,
                 columns: &["COUNT(*)", pct!("game_mode = 'solar'", "1")],
+            },
+            // Every mode of an extension (`extension:name`) together: the rounds are kept under each one's own name.
+            Shared {
+                id: "extensionShare",
+                at_least: 10,
+                columns: &["COUNT(*)", pct!("instr(game_mode, ':') > 0", "1")],
             },
             Shared {
                 id: "teamShare",
@@ -644,9 +733,34 @@ impl Store {
         let mut out = Vec::new();
         for (id, at_least, sql) in QUERIES {
             match self.fact(sql, *at_least).await {
-                Ok(Some(values)) => out.push(Fact { id, values }),
+                Ok(Some(values)) => out.push(Fact {
+                    id,
+                    name: None,
+                    values,
+                }),
                 Ok(None) => {}
                 Err(err) => warn!(%err, fact = id, "a fact could not be read"),
+            }
+        }
+        out.extend(self.named_facts().await);
+        out
+    }
+
+    /// The facts of `NAMED` for every name the relay knows, a template after a template, each in the order the operator named them.
+    /// One that fails is left out like the others.
+    async fn named_facts(&self) -> Vec<Fact> {
+        let mut out = Vec::new();
+        for template in NAMED {
+            for name in names_of(template.kind) {
+                match self.fact_of(template.sql, template.at_least, (name,)).await {
+                    Ok(Some(values)) => out.push(Fact {
+                        id: template.id,
+                        name: Some(name),
+                        values,
+                    }),
+                    Ok(None) => {}
+                    Err(err) => warn!(%err, fact = template.id, name, "a fact could not be read"),
+                }
             }
         }
         out
@@ -688,6 +802,7 @@ impl Store {
                 if let Some(values) = judge(&columns[0], &columns[1..], at_least(fact)) {
                     into.push(Fact {
                         id: fact.id,
+                        name: None,
                         values,
                     });
                 }
@@ -697,7 +812,16 @@ impl Store {
     }
 
     async fn fact(&self, sql: &str, at_least: i64) -> turso::Result<Option<Vec<f64>>> {
-        let mut rows = self.facts_reader.query(sql, ()).await?;
+        self.fact_of(sql, at_least, ()).await
+    }
+
+    async fn fact_of(
+        &self,
+        sql: &str,
+        at_least: i64,
+        params: impl turso::IntoParams,
+    ) -> turso::Result<Option<Vec<f64>>> {
+        let mut rows = self.facts_reader.query(sql, params).await?;
         let Some(row) = rows.next().await? else {
             return Ok(None);
         };
@@ -890,6 +1014,7 @@ mod tests {
             "no online round was Event Horizon"
         );
         assert_eq!(value(&local, "horizonShare"), Some(vec![100.0]));
+        assert_eq!(value(&local, "extensionShare"), None, "no round was a mode of an extension");
         // The menu's facts still count every game.
         assert_eq!(
             value(&stats.menu().await.facts, "longestShot"),
@@ -945,6 +1070,32 @@ mod tests {
         assert_eq!(stats.fact(query("revenges"), 0).await.unwrap(), None);
         // A duel's first blood always wins, so it is not asked about.
         assert_eq!(stats.fact(query("firstBlood"), 0).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn an_extra_of_an_extension_is_paid_in_the_totals_but_never_named_by_a_fact() {
+        let stats = played().await;
+        let query = |id: &str| QUERIES.iter().find(|(q, _, _)| *q == id).unwrap().2;
+        // Three of an extension's extras beat the one bounty, but a fact numbers a kind by its place in the game's list: it has none.
+        stats
+            .conn
+            .execute(
+                "INSERT INTO stat_bonuses VALUES ('m', 1, 4, 0, 0, 'mine:far-hit', 150), ('m', 1, 5, 0, 1, 'mine:far-hit', 150), ('m', 1, 6, 0, 1, 'mine:far-hit', 150)",
+                (),
+            )
+            .await
+            .unwrap();
+        stats
+            .conn
+            .execute("UPDATE stat_rounds SET bonuses = 6", ())
+            .await
+            .unwrap();
+        let top = stats.fact(query("topBonus"), 0).await.unwrap().unwrap();
+        assert_eq!(top[1], 1.0);
+        assert_eq!(
+            stats.fact(query("bonusPoints"), 0).await.unwrap(),
+            Some(vec![770.0, 770.0])
+        );
     }
 
     #[test]
@@ -1188,6 +1339,143 @@ mod tests {
     async fn a_fact_whose_numbers_are_all_zero_is_left_out() {
         let stats = played().await;
         assert_eq!(shared(&stats, "teamShare").await, None);
+    }
+
+    fn named(id: &str) -> &'static Named {
+        NAMED.iter().find(|n| n.id == id).unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_named_query_runs_on_an_empty_and_on_a_played_database() {
+        crate::protocol::allow_test_power_ups();
+        for stats in [Stats::in_memory().await, played().await] {
+            for template in NAMED {
+                for name in names_of(template.kind) {
+                    stats
+                        .fact_of(template.sql, 0, (name,))
+                        .await
+                        .unwrap_or_else(|e| panic!("{}: {e}", template.id));
+                }
+            }
+        }
+        assert_eq!(
+            names_of(Kind::PowerUp).first(),
+            Some(&"mine:ghost"),
+            "the test names are the operator's list"
+        );
+        let ids: Vec<&str> = NAMED.iter().map(|n| n.id).collect();
+        for id in &ids {
+            assert!(
+                QUERIES.iter().all(|(q, _, _)| q != id),
+                "{id} is also a plain fact"
+            );
+        }
+    }
+
+    /// One online game of `rounds` rounds played by `rules`, with a shot a round carrying `rider` that hits when `hit`, and a plain
+    /// shot that does not.
+    async fn extension_game(
+        stats: &Stats,
+        id: &str,
+        rules: &str,
+        rounds: i64,
+        rider: Option<&str>,
+        hit: bool,
+    ) {
+        stats
+            .conn
+            .execute(
+                &format!("INSERT INTO stat_matches VALUES ('{id}', 0, 1, 'classic', 'ffa', '{{}}', '[]', 1, 'online', NULL)"),
+                (),
+            )
+            .await
+            .unwrap();
+        for round in 1..=rounds {
+            let rider = rider.map_or("NULL".to_string(), |r| format!("'{r}'"));
+            let (kind, resolution) = if hit {
+                ("'enemy'", "ship")
+            } else {
+                ("NULL", "lost")
+            };
+            for sql in [
+                format!(
+                    "INSERT INTO stat_rounds (match_id, room_id, round, at, day, game_mode, mode, rules, humans, cpus, spectators, title, seconds, planets, turns)
+                     VALUES ('{id}', 'r', {round}, 0, date('now'), 'classic', 'ffa', '{rules}', 1, 1, 0, 'hit', 40.0, 3, 1)"
+                ),
+                format!(
+                    "INSERT INTO stat_shots (match_id, round, turn, n, at, seat, player, cpu, angle, power, power_up, fork, fan, split_at, rider, resolution, hits, hit_seat, hit_kind, points)
+                     VALUES ('{id}', {round}, 1, 1, 0, 0, 'p', NULL, 10, 50, {rider}, 0, NULL, NULL, {rider}, '{resolution}', 0, NULL, {kind}, 0),
+                            ('{id}', {round}, 1, 2, 0, 1, NULL, 'easy', 190, 50, NULL, 0, NULL, NULL, NULL, 'lost', 0, NULL, NULL, 0)"
+                ),
+            ] {
+                stats.conn.execute(&sql, ()).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn facts_by_name_read_the_riders_and_the_rules_of_the_rounds() {
+        crate::protocol::allow_test_power_ups();
+        let stats = Stats::in_memory().await;
+        let on = r#"{"powerUps":true,"powerUpKinds":["splitter","mine:ghost"],"anomalies":["mine:wind","pinball"]}"#;
+        let off = r#"{"powerUps":true,"powerUpKinds":["splitter"],"anomalies":[]}"#;
+        let none = r#"{"powerUps":false,"powerUpKinds":["mine:ghost"],"anomalies":[]}"#;
+        // 10 rounds by the extension's names (the ghost's shot hits, the wind's rounds are the only that hit), 10 plain rounds
+        // whose shots miss, and 10 rounds with power-ups off that name the ghost anyway.
+        extension_game(&stats, "a", on, 10, Some("mine:ghost"), true).await;
+        extension_game(&stats, "b", off, 10, None, false).await;
+        extension_game(&stats, "c", none, 10, None, false).await;
+        let fact = |id: &'static str, name: &'static str| {
+            let stats = &stats;
+            async move {
+                let template = named(id);
+                stats.fact_of(template.sql, template.at_least, (name,)).await.unwrap()
+            }
+        };
+        // 10 of the 60 shots carried the ghost, and all of them hit.
+        assert_eq!(
+            fact("extRiderShots", "mine:ghost").await,
+            Some(vec![100.0 * 10.0 / 60.0, 100.0])
+        );
+        // Another name was never a rider; 0 shots is no fact.
+        assert_eq!(fact("extRiderShots", "pro:armour").await, None);
+        // The ghost is laid in 10 of the 20 rounds with power-ups; the 10 whose rules name it with power-ups off do not count.
+        assert_eq!(
+            fact("extPowerUpRounds", "mine:ghost").await,
+            Some(vec![50.0])
+        );
+        // The wind is in 10 rounds, all the rounds with an anomaly.
+        assert_eq!(
+            fact("extAnomalyRounds", "mine:wind").await,
+            Some(vec![10.0, 100.0])
+        );
+        // The wind's shots hit half of the time (the ghost's), against none without anomalies.
+        assert_eq!(
+            fact("extAnomalyHits", "mine:wind").await,
+            Some(vec![50.0, 0.0])
+        );
+        assert_eq!(fact("extAnomalyRounds", "pro:mirror").await, None);
+        // The facts go to the menu with their names, after the plain ones.
+        let facts = stats.facts().await;
+        let ghost = facts
+            .iter()
+            .find(|f| f.id == "extRiderShots" && f.name == Some("mine:ghost"))
+            .expect("the ghost's fact is in the menu");
+        assert_eq!(
+            ghost.json()["name"],
+            serde_json::json!("mine:ghost")
+        );
+        assert!(facts.iter().filter(|f| f.name.is_none()).all(|f| f.json().get("name").is_none()));
+        let first_named = facts.iter().position(|f| f.name.is_some()).unwrap();
+        assert!(facts[first_named..].iter().all(|f| f.name.is_some()));
+    }
+
+    #[tokio::test]
+    async fn a_name_is_only_bound_and_never_read_as_sql() {
+        let stats = Stats::in_memory().await;
+        let template = named("extAnomalyRounds");
+        let name = "x' OR 1=1 --";
+        assert!(stats.fact_of(template.sql, 0, (name,)).await.is_ok());
     }
 
     #[tokio::test]

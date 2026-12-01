@@ -137,7 +137,7 @@ where
         accept_with_negotiation(stream, Some(config), &allowed_origins),
     )
     .await;
-    let (ws, browser, protocol, bot) = match handshake {
+    let (ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics, worlds) = match handshake {
         Ok(Ok(accepted)) => accepted,
         Ok(Err(error)) => {
             warn!(%error, "websocket handshake rejected");
@@ -183,6 +183,13 @@ where
         if let Some(level) = bot {
             manager.mark_bot(conn_id, level);
         }
+        manager.set_power_ups(conn_id, &power_ups);
+        manager.set_anomalies(conn_id, &anomalies);
+        manager.set_extra_rules(conn_id, &rules);
+        manager.set_game_modes(conn_id, &game_modes);
+        manager.set_cosmetics(conn_id, &cosmetics);
+        manager.set_bonuses(conn_id, &bonuses);
+        manager.set_worlds(conn_id, &worlds);
         manager.relay_slot(conn_id).unwrap_or_default()
     };
     teardown.connected = true;
@@ -301,6 +308,13 @@ async fn accept_with_negotiation<S>(
         Option<BrowserId>,
         Option<u32>,
         Option<CpuLevel>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        [Vec<String>; 4],
+        [Vec<String>; 2],
     ),
     WsError,
 >
@@ -311,12 +325,30 @@ where
     let mut browser = None;
     let mut protocol = None;
     let mut bot = None;
+    let mut power_ups = Vec::new();
+    let mut anomalies = Vec::new();
+    let mut rules = Vec::new();
+    let mut game_modes = Vec::new();
+    let mut cosmetics: [Vec<String>; 4] = Default::default();
+    let mut bonuses = Vec::new();
+    let mut worlds: [Vec<String>; 2] = Default::default();
     let ws = accept_hdr_async_with_config(
         stream,
         |request: &Request, response: Response| {
             browser = BrowserId::from_query(request.uri().query());
             protocol = client_protocol(request.uri().query());
             bot = client_bot(request.uri().query());
+            power_ups = client_list(request.uri().query(), "x=");
+            anomalies = client_list(request.uri().query(), "a=");
+            rules = client_list(request.uri().query(), "r=");
+            game_modes = client_list(request.uri().query(), "g=");
+            for kind in crate::cosmetics::Kind::ALL {
+                cosmetics[kind as usize] = client_list(request.uri().query(), &format!("{}=", kind.param()));
+            }
+            bonuses = client_list(request.uri().query(), "w=");
+            for kind in crate::worlds::Kind::ALL {
+                worlds[kind as usize] = client_list(request.uri().query(), &format!("{}=", kind.param()));
+            }
             if !origins.is_empty() {
                 let origin = request
                     .headers()
@@ -338,7 +370,7 @@ where
         config,
     )
     .await?;
-    Ok((ws, browser, protocol, bot))
+    Ok((ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics, worlds))
 }
 
 /// The CPU level a dev build's pretend player asks to be played at (`?bot=` on its address); see `RoomManager::with_bots`.
@@ -347,6 +379,22 @@ fn client_bot(query: Option<&str>) -> Option<CpuLevel> {
         .split('&')
         .find_map(|pair| pair.strip_prefix("bot="))
         .and_then(CpuLevel::parse)
+}
+
+/// The power-ups (`?x=`), anomalies (`?a=`), rules (`?r=`), game modes (`?g=`) or bonuses (`?w=`) of extensions a client has, names separated by commas, the colon of each possibly written
+/// `%3A`. Only a claim: the relay keeps what it knows by name (see `RoomManager::set_power_ups`) and the rest is dropped.
+fn client_list(query: Option<&str>, key: &str) -> Vec<String> {
+    let Some(list) = query.and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix(key))) else {
+        return Vec::new();
+    };
+    list.replace("%3A", ":")
+        .replace("%3a", ":")
+        .replace("%2C", ",")
+        .replace("%2c", ",")
+        .split(',')
+        .map(str::to_string)
+        .take(64)
+        .collect()
 }
 
 /// The close code of a client the relay turned away for being built for an older protocol (the 4000s are the application's own).

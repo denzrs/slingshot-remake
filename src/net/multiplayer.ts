@@ -4,8 +4,9 @@ import type { HorizonSnapshot } from '../game/horizon';
 import { NetworkClient, type ClientInput, type LobbyRoom, type NetworkCpuLevel, type RoomInfo, type RoomMode, type RoomRules, type ServerMessage, type TournamentStage, type TournamentView } from './net';
 import { applyTournamentPatch } from './tournament-patch';
 import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '../data/tournamentToken';
-import type { GameMode } from '../sim/modes';
-import type { RoomColor, RoomLook } from '../data/roomLook';
+import type { AnyGameMode } from '../sim/modes';
+import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
+import { withOwnCosmetics } from './cosmetics';
 import type { Avatar } from '../platform/avatars';
 import type { Emblem } from '../platform/emblems';
 import { Banter } from '../game/banter';
@@ -49,7 +50,7 @@ interface CreateRoomOptions {
   /** Blank: the server calls the room "<name>'s room". It refuses profane ones. */
   roomName?: string;
   mode: RoomMode;
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   rules: RoomRules;
   maxPlayers: number;
   password?: string;
@@ -108,7 +109,7 @@ export class MultiplayerSession {
   set room(room: RoomInfo | null) {
     this.current = room;
     setTeamNames(room?.teamNames ?? null);
-    setTeamColors(room?.teamColors ?? null);
+    setTeamColors(room?.teamColors?.map(roomColorCss) ?? null);
   }
   you: { playerId: number; host: boolean; spectator?: boolean; spectatorId?: number } = { playerId: 0, host: false };
   /** The last thing worth telling the player (server errors, "host left", …). */
@@ -349,7 +350,7 @@ export class MultiplayerSession {
   }
 
   /** Host only: change the rules of the waiting room, and with them the game if one is given. */
-  setRules(rules: RoomRules, gameMode?: GameMode): void {
+  setRules(rules: RoomRules, gameMode?: AnyGameMode): void {
     this.send({ type: 'set_rules', rules, ...(gameMode ? { gameMode } : {}) });
   }
 
@@ -873,7 +874,7 @@ export class MultiplayerSession {
 
   private send(message: Parameters<Transport['send']>[0]): void {
     try {
-      this.client.send(message);
+      this.client.send(withOwnCosmetics(message));
     } catch {
       // The transport reports a dead connection with a 'closed' message.
     }

@@ -184,6 +184,17 @@ impl RoomManager {
             .iter_mut()
             .enumerate()
             .for_each(|(id, player)| player.id = id);
+        let common = self.power_ups_in_common(self.rooms.get(room_id).unwrap());
+        let anomalies = self.anomalies_in_common(self.rooms.get(room_id).unwrap());
+        let rules = self.rules_in_common(self.rooms.get(room_id).unwrap());
+        let bonuses = self.bonuses_in_common(self.rooms.get(room_id).unwrap());
+        let worlds = self.worlds_in_common(self.rooms.get(room_id).unwrap());
+        let room = self.rooms.get_mut(room_id).unwrap();
+        room.extra_power_ups = common;
+        room.extra_anomalies = anomalies;
+        room.extra_rules = rules;
+        room.extra_bonuses = bonuses;
+        room.extra_worlds = worlds;
         let start = self.game_start_message(self.rooms.get(room_id).unwrap());
         let room = self.rooms.get(room_id).unwrap();
         let recipients: Vec<u64> = room.recipients().collect();
@@ -194,14 +205,141 @@ impl RoomManager {
         self.broadcast_lobby();
     }
 
+    /// The power-ups of extensions that every client at the table has: the smallest set, so a table of players with an extension
+    /// and players without it plays with what the others can. The game's own are everybody's and are not listed.
+    pub(super) fn power_ups_in_common(&self, room: &Room) -> Vec<&'static str> {
+        let conns: Vec<u64> = room.recipients().collect();
+        crate::protocol::known_power_ups()
+            .into_iter()
+            .skip(crate::protocol::POWER_UP_KINDS.len())
+            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.power_ups(*conn).contains(kind)))
+            .collect()
+    }
+
+    /// The same for the anomalies of extensions.
+    pub(super) fn anomalies_in_common(&self, room: &Room) -> Vec<&'static str> {
+        let conns: Vec<u64> = room.recipients().collect();
+        crate::protocol::extra_anomalies()
+            .into_iter()
+            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.anomalies(*conn).contains(kind)))
+            .collect()
+    }
+
+    /// What the table could not play of the host's choice if the game started now, for the lobby to say: per kind of extension, the
+    /// chosen ones that somebody present lacks, with their names. Live from who is in the room (players with a connection and
+    /// the stands; CPUs have none), so it follows every join, leave and change of seat. `None` when nothing falls away, which is
+    /// always for a room that chose only the game's own. It does not touch what `game_start` sends: that cuts the same way.
+    pub(super) fn table_cuts(&self, room: &Room) -> Option<Value> {
+        if room.status != RoomStatus::Waiting {
+            return None;
+        }
+        let present: Vec<(u64, &str)> = room
+            .players
+            .iter()
+            .filter_map(|p| p.conn.map(|conn| (conn, p.name.as_str())))
+            .chain(room.spectators.iter().map(|s| (s.conn, s.name.as_str())))
+            .collect();
+        let cuts = |chosen: &Value, has: &dyn Fn(u64, &str) -> bool, known: &[&str]| -> Vec<Value> {
+            chosen
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|kind| known.contains(kind))
+                .filter_map(|kind| {
+                    let lacking: Vec<&str> = present
+                        .iter()
+                        .filter(|(conn, _)| !has(*conn, kind))
+                        .map(|(_, name)| *name)
+                        .collect();
+                    (!lacking.is_empty()).then(|| json!({ "kind": kind, "lacking": lacking }))
+                })
+                .collect()
+        };
+        let power_ups = if room.rules.get("powerUps").as_bool() == Some(true) {
+            cuts(
+                room.rules.get("powerUpKinds"),
+                &|conn, kind| self.net.power_ups(conn).contains(&kind),
+                &crate::protocol::extra_power_ups(),
+            )
+        } else {
+            Vec::new()
+        };
+        let anomalies = cuts(
+            room.rules.get("anomalies"),
+            &|conn, kind| self.net.anomalies(conn).contains(&kind),
+            &crate::protocol::extra_anomalies(),
+        );
+        // The rules of extensions the host gave a value other than the default: a rule is chosen by being in `extra`.
+        let chosen_rules = Value::Array(
+            room.rules
+                .extra()
+                .into_iter()
+                .flat_map(|extra| extra.keys().map(|id| json!(id)))
+                .collect(),
+        );
+        let known_rules: Vec<&str> = crate::protocol::extra_rules().iter().map(|rule| rule.id).collect();
+        let rules = cuts(
+            &chosen_rules,
+            &|conn, id| self.net.extra_rules(conn).contains(&id),
+            &known_rules,
+        );
+        if power_ups.is_empty() && anomalies.is_empty() && rules.is_empty() {
+            return None;
+        }
+        let mut table = json!({});
+        if !power_ups.is_empty() {
+            table["powerUps"] = Value::Array(power_ups);
+        }
+        if !anomalies.is_empty() {
+            table["anomalies"] = Value::Array(anomalies);
+        }
+        if !rules.is_empty() {
+            table["rules"] = Value::Array(rules);
+        }
+        Some(table)
+    }
+
+    /// The same for the extras of extensions (bonuses on a kill): the host pays them, so every client at the table (the stands too) has
+    /// to be able to read what they were called, and the relay has to know them by name.
+    pub(super) fn bonuses_in_common(&self, room: &Room) -> Vec<&'static str> {
+        let conns: Vec<u64> = room.recipients().collect();
+        crate::protocol::extra_bonuses()
+            .into_iter()
+            .filter(|kind| !conns.is_empty() && conns.iter().all(|conn| self.net.bonuses(*conn).contains(kind)))
+            .collect()
+    }
+
+    /// The same for the planet styles and sun kinds of extensions: every client builds the worlds itself from the seed, so all of them have
+    /// to know a style by name for the table to lay it.
+    pub(super) fn worlds_in_common(&self, room: &Room) -> crate::worlds::Lists {
+        let conns: Vec<u64> = room.recipients().collect();
+        crate::worlds::Kind::ALL.map(|kind| {
+            crate::worlds::known(kind)
+                .into_iter()
+                .filter(|name| !conns.is_empty() && conns.iter().all(|conn| self.net.worlds(*conn, kind).contains(name)))
+                .collect()
+        })
+    }
+
+    /// The same for the rules of extensions.
+    pub(super) fn rules_in_common(&self, room: &Room) -> Vec<&'static str> {
+        let conns: Vec<u64> = room.recipients().collect();
+        crate::protocol::extra_rules()
+            .iter()
+            .map(|rule| rule.id)
+            .filter(|id| !conns.is_empty() && conns.iter().all(|conn| self.net.extra_rules(*conn).contains(id)))
+            .collect()
+    }
+
     /// What a client needs to build the match of a running room.
     pub(super) fn game_start_message(&self, room: &Room) -> Value {
-        json!({
+        let mut start = json!({
             "type": "game_start",
             "roomId": room.id,
             "mode": room.mode.as_str(),
             "gameMode": room.game_mode.as_str(),
-            "rules": rules_to_value(&room.rules),
+            "rules": crate::protocol::rules_for_table_with_rules(&room.rules, &room.extra_power_ups, &room.extra_anomalies, &room.extra_rules),
             "hostId": 0,
             "seed": room.seed,
             "players": room
@@ -209,7 +347,19 @@ impl RoomManager {
                 .iter()
                 .map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar.as_str(), "team": p.team, "cpu": self.played_level(p).map(CpuLevel::as_str) }))
                 .collect::<Vec<_>>(),
-        })
+        });
+        // The extras of extensions the table pays; none (the usual) is not said.
+        if !room.extra_bonuses.is_empty() {
+            start["bonuses"] = json!(room.extra_bonuses);
+        }
+        // The same for the kinds of world the table lays.
+        for kind in crate::worlds::Kind::ALL {
+            let names = &room.extra_worlds[kind as usize];
+            if !names.is_empty() {
+                start[kind.field()] = json!(names);
+            }
+        }
+        start
     }
 
     pub(super) fn relay_input(&mut self, conn: u64, input: Parsed<&Value>) {

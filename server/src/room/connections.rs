@@ -186,6 +186,20 @@ pub struct Connections {
     ips: HashMap<u64, IpAddr>,
     /// The browser id each connection sent, if it sent one (see `admission::BrowserId`).
     browsers: HashMap<u64, BrowserId>,
+    /// The power-ups of extensions each connection's client says it has (and the relay knows): what a room can lay together.
+    power_ups: HashMap<u64, Vec<&'static str>>,
+    /// The same for anomalies.
+    anomalies: HashMap<u64, Vec<&'static str>>,
+    /// The same for the rules of extensions.
+    extra_rules: HashMap<u64, Vec<&'static str>>,
+    /// The game modes of extensions each connection's client says it has (and the relay knows): a room of such a mode is for these clients only.
+    game_modes: HashMap<u64, Vec<&'static str>>,
+    /// The avatars, emblems, room symbols and room colours of extensions each client says it has (of those the relay knows).
+    cosmetics: HashMap<u64, crate::cosmetics::Claims>,
+    /// The extras of extensions each client says it has (of those the relay knows).
+    bonuses: HashMap<u64, Vec<&'static str>>,
+    /// The planet styles and sun kinds of extensions each connection's client says it has (and the relay knows).
+    worlds: HashMap<u64, crate::worlds::Lists>,
     /// Wrong passwords per browser.
     password_failures: PerBrowser,
     /// Password checks per room.
@@ -212,6 +226,13 @@ impl Default for Connections {
             relay_slots: HashMap::new(),
             ips: HashMap::new(),
             browsers: HashMap::new(),
+            power_ups: HashMap::new(),
+            anomalies: HashMap::new(),
+            extra_rules: HashMap::new(),
+            game_modes: HashMap::new(),
+            cosmetics: HashMap::new(),
+            bonuses: HashMap::new(),
+            worlds: HashMap::new(),
             password_failures: PerBrowser::new(PASSWORD_WINDOW),
             room_password_checks: Windows::new(ROOM_PASSWORD_WINDOW),
             scrypt_windows: PerBrowser::new(Duration::from_secs(1)),
@@ -272,11 +293,148 @@ impl Connections {
         self.spectate_windows.remove(&conn);
         self.ips.remove(&conn);
         self.browsers.remove(&conn);
+        self.power_ups.remove(&conn);
+        self.anomalies.remove(&conn);
+        self.extra_rules.remove(&conn);
+        self.game_modes.remove(&conn);
+        self.cosmetics.remove(&conn);
+        self.bonuses.remove(&conn);
+        self.worlds.remove(&conn);
     }
 
     pub fn set_browser(&mut self, conn: u64, browser: BrowserId) {
         if self.connected.contains(&conn) {
             self.browsers.insert(conn, browser);
+        }
+    }
+
+    /// What a client says it has of the power-ups the relay was told about; anything else it names is dropped, and the game's own are everybody's.
+    pub fn set_power_ups(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let extras = crate::protocol::known_power_ups()
+            .into_iter()
+            .skip(crate::protocol::POWER_UP_KINDS.len());
+        let kept: Vec<&'static str> = extras
+            .filter(|kind| names.iter().any(|name| name == kind))
+            .collect();
+        self.power_ups.insert(conn, kept);
+    }
+
+    /// The power-ups of extensions a connection's client has: none for one that said nothing (the game's own are everybody's).
+    pub fn power_ups(&self, conn: u64) -> &[&'static str] {
+        self.power_ups.get(&conn).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a client says it has of the anomalies the relay was told about.
+    pub fn set_anomalies(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept: Vec<&'static str> = crate::protocol::extra_anomalies()
+            .into_iter()
+            .filter(|kind| names.iter().any(|name| name == kind))
+            .collect();
+        self.anomalies.insert(conn, kept);
+    }
+
+    /// The anomalies of extensions a connection's client has.
+    pub fn anomalies(&self, conn: u64) -> &[&'static str] {
+        self.anomalies.get(&conn).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a client says it has of the rules of extensions the relay was told about.
+    pub fn set_extra_rules(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept: Vec<&'static str> = crate::protocol::extra_rules()
+            .iter()
+            .map(|rule| rule.id)
+            .filter(|id| names.iter().any(|name| name == id))
+            .collect();
+        self.extra_rules.insert(conn, kept);
+    }
+
+    /// The rules of extensions a connection's client has.
+    pub fn extra_rules(&self, conn: u64) -> &[&'static str] {
+        self.extra_rules.get(&conn).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a client says it has of the extras of extensions the relay was told about (`EXTRA_BONUSES`).
+    pub fn set_bonuses(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept: Vec<&'static str> = crate::protocol::extra_bonuses()
+            .into_iter()
+            .filter(|kind| names.iter().any(|name| name == kind))
+            .collect();
+        self.bonuses.insert(conn, kept);
+    }
+
+    /// The extras of extensions a connection's client has: none for one that said nothing (the game's own are everybody's).
+    pub fn bonuses(&self, conn: u64) -> &[&'static str] {
+        self.bonuses.get(&conn).map_or(&[], Vec::as_slice)
+    }
+
+    /// What a client says it has of the planet styles and sun kinds the relay was told about (`EXTRA_PLANET_STYLES`, `EXTRA_SUN_KINDS`).
+    pub fn set_worlds(&mut self, conn: u64, lists: &[Vec<String>; 2]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept = crate::worlds::Kind::ALL.map(|kind| crate::worlds::claimed(kind, &lists[kind as usize]));
+        self.worlds.insert(conn, kept);
+    }
+
+    /// The names of one kind a connection's client has: none for one that said nothing.
+    pub fn worlds(&self, conn: u64, kind: crate::worlds::Kind) -> &[&'static str] {
+        self.worlds.get(&conn).map_or(&[], |lists| lists[kind as usize].as_slice())
+    }
+
+    /// What a client says it has of the cosmetics of extensions the relay was told about, one list for each kind (`cosmetics::Kind::ALL`).
+    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; 4]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let claims = crate::cosmetics::Claims::from_lists([&lists[0], &lists[1], &lists[2], &lists[3]]);
+        self.cosmetics.insert(conn, claims);
+    }
+
+    /// The first cosmetic of an extension in `used` that the connection's client did not say it has.
+    pub fn unclaimed_cosmetic(
+        &self,
+        conn: u64,
+        used: &[(crate::cosmetics::Kind, &'static str)],
+    ) -> Option<crate::cosmetics::Kind> {
+        let none = crate::cosmetics::Claims::default();
+        let claims = self.cosmetics.get(&conn).unwrap_or(&none);
+        used.iter()
+            .find(|(kind, name)| !claims.has(*kind, name))
+            .map(|(kind, _)| *kind)
+    }
+
+    /// What a client says it has of the game modes the relay was told about.
+    pub fn set_game_modes(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept: Vec<&'static str> = crate::protocol::extra_game_modes()
+            .into_iter()
+            .filter(|mode| names.iter().any(|name| name == mode))
+            .collect();
+        self.game_modes.insert(conn, kept);
+    }
+
+    /// Whether a connection's client can play a game mode: the game's own are everybody's, a mode of an extension only the clients that said they have it.
+    pub fn has_game_mode(&self, conn: u64, mode: crate::wire::GameMode) -> bool {
+        match mode {
+            crate::wire::GameMode::Extension(name) => self
+                .game_modes
+                .get(&conn)
+                .is_some_and(|modes| modes.contains(&name)),
+            _ => true,
         }
     }
 
