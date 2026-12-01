@@ -90,7 +90,9 @@ describe('named sounds', () => {
   it('are refused when badly named, taken, or too big', () => {
     expect(registerSound('nocolon', { tones: [{ from: 440, dur: 0.2 }] })).not.toEqual([]);
     expect(registerSound('t:a', { tones: [{ from: 440, dur: 0.2 }] })).toEqual([]);
-    expect(registerSound('t:a', { tones: [{ from: 440, dur: 0.2 }] })).not.toEqual([]);
+    // The very same sound again is no problem (a host that starts twice); another one under the name is.
+    expect(registerSound('t:a', { tones: [{ from: 440, dur: 0.2 }] })).toEqual([]);
+    expect(registerSound('t:a', { tones: [{ from: 330, dur: 0.2 }] })).not.toEqual([]);
     expect(soundProblems({})).not.toEqual([]);
     expect(soundProblems({ tones: Array.from({ length: SOUND_LIMITS.tones + 1 }, () => ({ from: 440, dur: 0.1 })) })).not.toEqual([]);
     expect(soundProblems({ tones: [{ from: 440, dur: 30 }] })).not.toEqual([]);

@@ -99,10 +99,14 @@ export function soundProblems(spec: SoundSpec): string[] {
   return problems;
 }
 
-/** Adds a sound under `<extension id>:<name>`. The problems with it, as sentences; empty when it was added. */
+/**
+ * Adds a sound under `<extension id>:<name>`. The problems with it, as sentences; empty when it was added. Adding the very same
+ * sound again is not a problem (a host that starts twice in one page, as tests do, adds each sound twice); another sound under a
+ * taken name is.
+ */
 export function registerSound(id: string, spec: SoundSpec): string[] {
   if (!NAME.test(id)) return [`the name "${id}" is not lower case letters, digits and hyphens on both sides of a colon`];
-  if (sounds.has(id)) return [`the name "${id}" is taken`];
+  if (sounds.has(id)) return JSON.stringify(sounds.get(id)) === JSON.stringify(spec) ? [] : [`the name "${id}" is taken`];
   const problems = soundProblems(spec);
   if (problems.length) return problems;
   sounds.set(id, structuredClone(spec));
