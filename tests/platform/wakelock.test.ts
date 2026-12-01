@@ -87,7 +87,7 @@ describe('ScreenWake', () => {
     f.sentinels[0].fire();
     expect(wake.held).toBe(false);
     f.state.hidden = false;
-    // The page's own visibility change is not listened to: the shell says when.
+    // The page's own visibility change is not listened to: the host says when.
     f.show();
     await tick();
     expect(wake.held).toBe(false);

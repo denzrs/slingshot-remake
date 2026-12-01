@@ -2,11 +2,11 @@
  * What the game needs from the machine it runs on, as a few small ports. The web build uses the browser's own
  * (`WEB_PLATFORM`); a host application replaces the ports it does differently with `setPlatform` before the game
  * starts, and the game reads them through `platform()` instead of reaching for `localStorage` and the like itself.
- * See `docs/platform-seam.md` for the ports there are, the ones still to come and what a shell has to answer.
+ * See `docs/platform-seam.md` for the ports there are, the ones still to come and what a host has to answer.
  */
 
 /**
- * Text kept under a key, the shape of the browser's `Storage`: reads are synchronous (a shell reads its file or keychain
+ * Text kept under a key, the shape of the browser's `Storage`: reads are synchronous (a host reads its file or keychain
  * into memory when it starts), a write may be saved later. Any call may throw (blocked, full, no such storage): callers
  * treat that as "nothing kept" and carry on. Keys are the game's own and values are text, JSON mostly.
  */
@@ -20,7 +20,7 @@ export interface KeyValueStorage {
 
 /**
  * Says which features of the game this device may use. A feature is a short name the game or an extension chooses
- * (`Extension.requires`); who unlocks it is the platform's business: the web build reads its build configuration, a shell asks
+ * (`Extension.requires`); who unlocks it is the platform's business: the web build reads its build configuration, a host asks
  * its own source. The game never learns how or why.
  */
 export interface Entitlements {
@@ -31,7 +31,7 @@ export interface Entitlements {
 
 /**
  * Where the game's sound is made. `platform/audio.ts` asks for its one context here, when the first sound is played after a
- * gesture; a shell that wants native output hands back an object that does what an `AudioContext` does for the game (gain
+ * gesture; a host that makes its own output hands back an object that does what an `AudioContext` does for the game (gain
  * nodes, buffers, oscillators). The sound registry (`sound-registry.ts`) plays through `Sound`, which owns that context, so an
  * extension's sounds come out of the same output.
  */
@@ -39,7 +39,7 @@ export interface AudioOutput {
   createContext(): AudioContext;
 }
 
-/** When the app is sent away and brought back: a tab hidden and shown, a native app suspended and resumed. Each returns the unsubscribe. */
+/** When the app is sent away and brought back: a tab hidden and shown, an app suspended and resumed. Each returns the unsubscribe. */
 export interface Lifecycle {
   onSuspend(listener: () => void): () => void;
   onResume(listener: () => void): () => void;
@@ -50,12 +50,12 @@ export interface Sharing {
   copy(text: string): Promise<void>;
 }
 
-/** Showing a page of the web: a tab of its own in a browser, the system browser in a shell. */
+/** Showing a page of the web: a tab of its own in a browser, the system browser in a host. */
 export interface Links {
   open(url: string): void;
 }
 
-/** The whole screen for the game, where the host has the notion; a shell that is fullscreen already answers `true` and does nothing on `toggle`. */
+/** The whole screen for the game, where the host has the notion; a host that is fullscreen already answers `true` and does nothing on `toggle`. */
 export interface Fullscreen {
   toggle(): void;
   isActive(): boolean;
@@ -64,7 +64,7 @@ export interface Fullscreen {
 export interface Platform {
   /** What lasts between visits. */
   storage: KeyValueStorage;
-  /** What lasts only as long as this tab or window (the browser's `sessionStorage`). A shell with one window may answer with `storage`'s twin held in memory. */
+  /** What lasts only as long as this tab or window (the browser's `sessionStorage`). A host with one window may answer with `storage`'s twin held in memory. */
   tabStorage: KeyValueStorage;
   entitlements: Entitlements;
   audio: AudioOutput;
@@ -74,7 +74,7 @@ export interface Platform {
   fullscreen: Fullscreen;
 }
 
-/** A storage that keeps everything in memory: a shell's stand-in until its own is ready, and what tests use. */
+/** A storage that keeps everything in memory: a host's stand-in until its own is ready, and what tests use. */
 export function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage {
   const values = new Map(Object.entries(initial));
   return {
@@ -151,13 +151,13 @@ export const WEB_PLATFORM: Platform = {
 
 let current: Platform = WEB_PLATFORM;
 
-/** The ports in force. Read it where it is used, not once at load, so a shell's override (made before the game starts) is seen. */
+/** The ports in force. Read it where it is used, not once at load, so a host's override (made before the game starts) is seen. */
 export function platform(): Platform {
   return current;
 }
 
 /**
- * For a shell (and tests): replaces the ports it names, keeps the web build's for the rest. Call it once, before the game
+ * For a host (and tests): replaces the ports it names, keeps the web build's for the rest. Call it once, before the game
  * starts. Each call starts again from the web build's ports, so two calls do not add up.
  */
 export function setPlatform(override: Partial<Platform>): void {

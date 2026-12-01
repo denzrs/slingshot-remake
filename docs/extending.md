@@ -123,11 +123,11 @@ A match started through a `mode` card stays on the device. For rooms use `gameMo
 
 ## From outside the game's folders
 
-An extension can live outside `src/extensions/local/`. A second repository or a shell around the game installs its extensions by name before the game starts. The order of the imports is the order of the calls:
+An extension can live outside `src/extensions/local/`. A second repository or a host around the game installs its extensions by name before the game starts. The order of the imports is the order of the calls:
 
 ```ts
 // entry.ts
-import './shell';          // setPlatform({ storage, entitlements, ... }), the ports of the host
+import './platform';          // setPlatform({ storage, entitlements, ... }), the ports of the host
 import './extensions';     // installExtension(extension) for each of yours
 import '../src/main';      // the game reads both when it starts
 ```

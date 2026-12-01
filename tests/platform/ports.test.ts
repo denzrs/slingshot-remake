@@ -17,7 +17,7 @@ afterEach(() => {
 const both = (text: string) => ({ de: text, en: text });
 const observer = (id: string, extra: Partial<Extension> = {}): Extension => ({ id, title: both(id), description: both(id), observe: () => {}, ...extra });
 
-/** What a shell answers with: its own storage, and a source of features it asks. */
+/** What a host answers with: its own storage, and a source of features it asks. */
 function fakeEntitlements(unlocked: string[]): Entitlements & { unlock(feature: string): void } {
   const listeners = new Set<() => void>();
   return {
@@ -31,7 +31,7 @@ function fakeEntitlements(unlocked: string[]): Entitlements & { unlock(feature: 
 }
 
 describe('the web build', () => {
-  it('is the platform until a shell replaces a port', () => {
+  it('is the platform until a host replaces a port', () => {
     expect(platform()).toBe(WEB_PLATFORM);
   });
 
@@ -70,23 +70,23 @@ describe('the web build', () => {
   });
 });
 
-describe('a shell that overrides storage', () => {
+describe('a host that overrides storage', () => {
   it('has settings, the introduction and the online choice kept in its storage', () => {
-    const shell = memoryStorage();
-    setPlatform({ storage: shell });
+    const host = memoryStorage();
+    setPlatform({ storage: host });
     expect(hasSavedSettings()).toBe(false);
     saveSettings({ ...loadSettings(), colorblind: true });
     expect(hasSavedSettings()).toBe(true);
-    expect(shell.getItem(SETTINGS_KEY)).not.toBeNull();
+    expect(host.getItem(SETTINGS_KEY)).not.toBeNull();
     expect(loadSettings().colorblind).toBe(true);
 
     expect(needsOnboarding()).toBe(true);
     finishOnboarding();
-    expect(shell.getItem(ONBOARDING_KEY)).toBe('done');
+    expect(host.getItem(ONBOARDING_KEY)).toBe('done');
     expect(needsOnboarding()).toBe(false);
 
     setOnline(true);
-    expect(shell.getItem(ONLINE_KEY)).toBe('on');
+    expect(host.getItem(ONLINE_KEY)).toBe('on');
     expect(onlineAllowed()).toBe(true);
   });
 
@@ -103,58 +103,58 @@ describe('a shell that overrides storage', () => {
   });
 
   it('keeps the browser id there, the same one on the next read', () => {
-    const shell = memoryStorage();
-    setPlatform({ storage: shell });
+    const host = memoryStorage();
+    setPlatform({ storage: host });
     const id = browserId();
-    expect(shell.getItem('slingshot.browser.v1')).toBe(id);
+    expect(host.getItem('slingshot.browser.v1')).toBe(id);
     expect(browserId()).toBe(id);
   });
 
   it('keeps an extension\'s store there, and "delete my data" clears it', () => {
-    const shell = memoryStorage();
-    setPlatform({ storage: shell });
+    const host = memoryStorage();
+    setPlatform({ storage: host });
     const store = extensionStore('probe', { version: 1, fallback: () => ({ n: 0 }), check: (v): v is { n: number } => typeof (v as { n?: unknown })?.n === 'number' });
     expect(store.write({ n: 7 })).toBe(true);
-    expect(shell.getItem(extensionStoreKey('probe'))).toContain('"n":7');
+    expect(host.getItem(extensionStoreKey('probe'))).toContain('"n":7');
     expect(store.read()).toEqual({ n: 7 });
     platform().storage.clear();
     expect(store.read()).toEqual({ n: 0 });
   });
 
   it('keeps the tournament token in tab storage when the tab is somebody else', () => {
-    const shell = memoryStorage();
+    const host = memoryStorage();
     const tab = memoryStorage();
-    setPlatform({ storage: shell, tabStorage: tab });
+    setPlatform({ storage: host, tabStorage: tab });
     const token = { token: 'secret', server: 'wss://relay.example', at: Date.now() };
     saveTournamentToken(token);
-    expect(shell.getItem('slingshot.tournament.v1')).not.toBeNull();
-    shell.clear();
+    expect(host.getItem('slingshot.tournament.v1')).not.toBeNull();
+    host.clear();
     keepTournamentTokenInTab();
     saveTournamentToken(token);
     expect(tab.getItem('slingshot.tournament.v1')).not.toBeNull();
-    expect(shell.getItem('slingshot.tournament.v1')).toBeNull();
+    expect(host.getItem('slingshot.tournament.v1')).toBeNull();
     expect(loadTournamentToken()?.token).toBe('secret');
     // Back to the browser's for the other tests in this file.
     setPlatform({});
   });
 
   it('is left alone by a second setPlatform: each call starts from the web build', () => {
-    const shell = memoryStorage();
-    setPlatform({ storage: shell });
+    const host = memoryStorage();
+    setPlatform({ storage: host });
     setPlatform({ entitlements: fakeEntitlements([]) });
     expect(platform().storage).toBe(WEB_PLATFORM.storage);
   });
 });
 
 describe('what an extension requires', () => {
-  it('stays off while the feature is locked and comes on when the shell unlocks it', () => {
-    const shell = fakeEntitlements([]);
-    setPlatform({ entitlements: shell });
+  it('stays off while the feature is locked and comes on when the host unlocks it', () => {
+    const host = fakeEntitlements([]);
+    setPlatform({ entitlements: host });
     const list = [observer('plain'), observer('extras', { requires: 'extras' })];
     expect(enabledExtensions(list).map((e) => e.id)).toEqual(['plain']);
     const changed = vi.fn();
     platform().entitlements.onChange(changed);
-    shell.unlock('extras');
+    host.unlock('extras');
     expect(changed).toHaveBeenCalledOnce();
     expect(enabledExtensions(list).map((e) => e.id)).toEqual(['plain', 'extras']);
   });
@@ -170,7 +170,7 @@ describe('what an extension requires', () => {
   });
 });
 
-describe('the ports a shell answers besides storage', () => {
+describe('the ports a host answers besides storage', () => {
   it('has the web build answer each from the browser, looked up at the call', async () => {
     const copied: string[] = [];
     const opened: unknown[][] = [];
@@ -208,7 +208,7 @@ describe('the ports a shell answers besides storage', () => {
     expect(page.removeEventListener).toHaveBeenCalled();
   });
 
-  it('lets a shell hand the game its own: sound output, sharing, links, fullscreen and lifecycle', async () => {
+  it('lets a host hand the game its own: sound output, sharing, links, fullscreen and lifecycle', async () => {
     const shared: string[] = [];
     const opened: string[] = [];
     const context = { marker: 'native' } as unknown as AudioContext;
@@ -230,7 +230,7 @@ describe('the ports a shell answers besides storage', () => {
     expect(platform().lifecycle).toBe(WEB_PLATFORM.lifecycle);
   });
 
-  it('creates the game\'s audio context through the port, and plays nothing when the shell has none', async () => {
+  it('creates the game\'s audio context through the port, and plays nothing when the host has none', async () => {
     const { Sound } = await import('../../src/platform/audio');
     const created = vi.fn(() => { throw new Error('no audio'); });
     setPlatform({ audio: { createContext: created } });

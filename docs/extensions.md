@@ -407,7 +407,7 @@ languages: [{
 - **Both languages.** Titles, descriptions and hints are given as `{ de, en }` (more codes may follow, see Languages of your own). A file that lacks one of the two is left out, with a message on the console.
 - **One bad extension does not stop the game.** One that throws, or whose id is taken, is named on the console and left alone.
 - **Styles.** An extension imports its own CSS file (`import './mine.css'`) and does not edit `src/style.css`.
-- **From outside the folder.** A shell or a second repository adds extensions with `installExtension(extension)` (`src/extensions/installed.ts`) from an entry file that runs before the game: `import './my-extensions'` above `import './main'`, as with `setPlatform`. The glob over `bundled/` and `local/` stays for files in this repository.
+- **From outside the folder.** A host or a second repository adds extensions with `installExtension(extension)` (`src/extensions/installed.ts`) from an entry file that runs before the game: `import './my-extensions'` above `import './main'`, as with `setPlatform`. The glob over `bundled/` and `local/` stays for files in this repository.
 - **Layers.** `src/extensions/` sits above `ui/` and may import everything below it; nothing imports it except `main.ts` ([architecture](architecture.md)). `tests/layering.test.ts` checks it.
 
 ## What the statistics make of it

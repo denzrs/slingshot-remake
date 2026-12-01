@@ -16,7 +16,7 @@ export class ScreenWake {
   constructor(
     private readonly nav: WakeApi | undefined = globalThis.navigator,
     private readonly page: PageVisibility | undefined = globalThis.document,
-    /** Where "the app came back" is heard: the platform's lifecycle, in a shell. Without one the page's own `visibilitychange` is. */
+    /** Where "the app came back" is heard: the platform's lifecycle, in a host application. Without one the page's own `visibilitychange` is. */
     lifecycle?: Pick<Lifecycle, 'onResume'>,
   ) {
     if (lifecycle) lifecycle.onResume(() => void this.acquire());

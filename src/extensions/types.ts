@@ -262,7 +262,7 @@ export interface Extension {
   optIn?: boolean;
   /**
    * A feature name that must be unlocked on this device for the extension to be on (`platform().entitlements`): a build or a
-   * shell says which are. Without it the extension is on for everybody.
+   * host application says which are. Without it the extension is on for everybody.
    */
   requires?: string;
   observe?(context: ObserverContext): void | (() => void);
