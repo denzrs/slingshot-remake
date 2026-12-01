@@ -1,3 +1,6 @@
+import { CosmeticRegistry, isExtensionName, pathProblems, placeholderFor, type Cosmetic, type ExtensionName } from './cosmetics';
+import { pick } from './i18n';
+
 /**
  * The emblems a tournament team shows, drawn in the team's colour. A set of their own, apart from the players' symbols
  * (`avatars.ts`) and the rooms', so a team never looks like one of its players. The relay refuses anything else (see
@@ -8,9 +11,11 @@ export const EMBLEMS = [
   'shield', 'crown', 'flame', 'chevron', 'trident', 'tower', 'flag', 'mountain',
   'wave', 'anchor', 'sword', 'wing', 'hexagon', 'claw', 'spade', 'arrow',
 ] as const;
-export type Emblem = (typeof EMBLEMS)[number];
+export type BuiltinEmblem = (typeof EMBLEMS)[number];
+/** One of the game's own, or an extension's (`extension:name`). */
+export type Emblem = BuiltinEmblem | ExtensionName;
 
-export const DEFAULT_EMBLEM: Emblem = 'shield';
+export const DEFAULT_EMBLEM: BuiltinEmblem = 'shield';
 
 /** Three wavy bands, each 2.8 thick, at the heights given. */
 const band = (y: number) => `M2 ${y}Q7 ${y - 3} 12 ${y}T22 ${y}V${y + 2.8}Q17 ${y + 5.8} 12 ${y + 2.8}T2 ${y + 2.8}Z`;
@@ -19,7 +24,7 @@ const band = (y: number) => `M2 ${y}Q7 ${y - 3} 12 ${y}T22 ${y}V${y + 2.8}Q17 ${
  * Each emblem's outline on a 24 × 24 grid, as SVG path data (one string per shape). Cut-outs are holes: draw with the
  * even-odd fill rule.
  */
-export const EMBLEM_PATHS: Record<Emblem, string[]> = {
+export const EMBLEM_PATHS: Record<BuiltinEmblem, string[]> = {
   shield: [
     'M12 2.2 20 5v6.4c0 5-3.4 8.8-8 10.4-4.6-1.6-8-5.4-8-10.4V5Z',
     'M12 6.4 16.4 8v3.4c0 2.8-1.8 5-4.4 6.2Z',
@@ -71,7 +76,47 @@ export const EMBLEM_PATHS: Record<Emblem, string[]> = {
   arrow: ['M12 2l7.4 8.2h-4.6V22H9.2V10.2H4.6Z'],
 };
 
-/** An emblem from the relay: anything that is not a known choice is the default. */
+/** An emblem an extension adds: shapes like the game's own, drawn in the team's colour. */
+export interface EmblemDefinition extends Cosmetic {
+  /** The outline on a 24 × 24 grid, as SVG path data (one string per shape). Cut-outs are holes: they are drawn with the even-odd fill rule. */
+  paths: string[];
+}
+
+const registry = new CosmeticRegistry<EmblemDefinition>((definition) => pathProblems(definition.paths));
+
+/** Adds an emblem of an extension; what is wrong with it when it was left out, nothing when it was added. */
+export const registerEmblem = (definition: EmblemDefinition): string[] => registry.register(definition);
+export const registeredEmblems = (): EmblemDefinition[] => registry.all();
+/** The emblems of extensions this client has: what it announces to the relay, and what its picker offers beside the game's own. */
+export const ownedExtensionEmblems = (): ExtensionName[] => registry.ids();
+export const resetEmblems = (): void => registry.clear();
+
+/** Built-in emblems a name this client does not have is shown as. */
+const NEUTRAL: readonly BuiltinEmblem[] = ['shield', 'hexagon', 'chevron', 'flag', 'tower', 'mountain', 'arrow', 'wave'];
+
+/** The emblem to draw for `emblem`: itself when it is the game's own or this client has it, otherwise a neutral one from the name's hash. */
+export function drawnEmblem(emblem: Emblem): Emblem {
+  return (EMBLEMS as readonly unknown[]).includes(emblem) || registry.has(emblem) ? emblem : placeholderFor(NEUTRAL, emblem);
+}
+
+/** The outline to draw for an emblem from anywhere: never fails on a name this client does not have. */
+export function emblemPaths(emblem: Emblem): string[] {
+  const drawn = drawnEmblem(emblem);
+  return registry.get(drawn)?.paths ?? EMBLEM_PATHS[drawn as BuiltinEmblem];
+}
+
+/** An extension emblem's name in the player's language; null for the game's own (their names are in the translations). */
+export function extensionEmblemName(emblem: Emblem): string | null {
+  const definition = registry.get(emblem);
+  return definition ? pick(definition.name) : null;
+}
+
+/** An emblem from the relay: the game's own, or one well formed as an extension's (kept as it is); anything else is the default. */
 export function emblemFrom(value: unknown): Emblem {
-  return (EMBLEMS as readonly unknown[]).includes(value) ? (value as Emblem) : DEFAULT_EMBLEM;
+  return (EMBLEMS as readonly unknown[]).includes(value) || isExtensionName(value) ? (value as Emblem) : DEFAULT_EMBLEM;
+}
+
+/** An emblem this client can offer to others: the game's own and the extension's it has; the default for any other. */
+export function ownEmblem(value: unknown): Emblem {
+  return (EMBLEMS as readonly unknown[]).includes(value) || registry.has(value) ? (value as Emblem) : DEFAULT_EMBLEM;
 }

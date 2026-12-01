@@ -1,5 +1,7 @@
+import type { SoundOutput, SynthSound } from './sound-registry';
+
 /** Tiny synthesized sound set — no audio files needed. */
-export class Sound {
+export class Sound implements SoundOutput {
   menuEnabled = true;
   gameEnabled = true;
   private ctx: AudioContext | null = null;
@@ -243,6 +245,58 @@ export class Sound {
     if (!a) return;
     if (on) this.tone(520, 900, 0.08, 0.06, 'square', a.t);
     else this.tone(820, 420, 0.08, 0.06, 'square', a.t);
+  }
+
+  /** A sound from outside the game (`SoundOutput` in `sound-registry.ts`), made of tones and noise: a game sound like the rest. */
+  synth(spec: SynthSound, volume = 1): void {
+    const a = this.begin();
+    if (!a) return;
+    for (const tone of spec.tones ?? []) this.tone(tone.from, tone.to ?? tone.from, tone.dur, (tone.vol ?? 0.1) * volume, tone.type ?? 'sine', a.t + (tone.at ?? 0));
+    for (const noise of spec.hiss ?? []) this.hiss(a.t + (noise.at ?? 0), noise.dur, (noise.vol ?? 0.1) * volume, noise.from, noise.to ?? noise.from);
+  }
+
+  private readonly samples = new Map<string, AudioBuffer | Promise<AudioBuffer | null> | null>();
+
+  /** Starts fetching and decoding a recording, so it can play at once when it is wanted. Needs the audio unlocked; a failure is remembered. */
+  prepare(url: string): void {
+    if (!this.ctx || this.samples.has(url)) return;
+    const ctx = this.ctx;
+    const loading = fetch(url)
+      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
+      .then((bytes) => ctx.decodeAudioData(bytes))
+      .then((buffer) => {
+        this.samples.set(url, buffer);
+        return buffer;
+      })
+      .catch(() => {
+        this.samples.set(url, null);
+        return null;
+      });
+    this.samples.set(url, loading);
+  }
+
+  /** A recording from outside the game, as a game sound. Not yet loaded, it plays when it is, if that is within a second. */
+  sample(url: string, volume = 1): void {
+    const a = this.begin();
+    if (!a) return;
+    this.prepare(url);
+    const have = this.samples.get(url);
+    if (!have) return;
+    const play = (buffer: AudioBuffer | null) => {
+      if (!buffer || !this.master || !this.begin()) return;
+      const src = a.ctx.createBufferSource();
+      const g = a.ctx.createGain();
+      src.buffer = buffer;
+      g.gain.value = volume;
+      src.connect(g).connect(this.master);
+      src.start();
+    };
+    if (have instanceof Promise) {
+      const asked = Date.now();
+      void have.then((buffer) => {
+        if (Date.now() - asked < 1000) play(buffer);
+      });
+    } else play(have);
   }
 
   private begin(channel: 'menu' | 'game' = 'game'): { ctx: AudioContext; t: number } | null {
