@@ -3,7 +3,8 @@ import { registerRule, unregisterRule } from '../../src/data/extraRules';
 import { getLang, setLang } from '../../src/platform/i18n';
 import { registerAnomalyLook, unregisterAnomalyLook } from '../../src/render/anomaly-art';
 import { registerPowerUpLook, unregisterPowerUpLook } from '../../src/render/powerup-art';
-import { tableNotes } from '../../src/ui/lobby/table-note';
+import { tableNote, tableNotes } from '../../src/ui/lobby/table-note';
+import { installFakeDom, removeFakeDom, type FakeElement } from '../fake-dom';
 
 const look = { color: '#fff', symbol: () => {} };
 const startLang = getLang();
@@ -64,5 +65,36 @@ describe('what the lobby says when the table cannot play the host\'s choice', ()
     expect(tableNotes({ powerUps: [{ kind: 'pro:armour', lacking: ['A', 'B', 'C', 'D', 'E'] }] })).toEqual([
       'pro:armour is left out: not available for A, B, C and 2 more.',
     ]);
+  });
+});
+
+describe('the note in the briefing', () => {
+  afterEach(removeFakeDom);
+
+  it('is hidden and empty while nothing is cut, shows a line for each group that lacks something, and hides again', () => {
+    installFakeDom();
+    registerPowerUpLook('mine:ghost', { ...look, name: { de: 'Geisterschuss', en: 'Ghost shot' } });
+    setLang('en');
+    const note = tableNote();
+    const el = note.el as unknown as FakeElement;
+    expect(el.hidden).toBe(true);
+    note.show({ powerUps: [{ kind: 'mine:ghost', lacking: ['Ann'] }] });
+    expect(el.hidden).toBe(false);
+    expect(el.all('briefing__table-line').map((line) => line.textContent)).toEqual(['Ghost shot is left out: not available for Ann.']);
+    note.show(undefined);
+    expect(el.hidden).toBe(true);
+    expect(el.all('briefing__table-line')).toEqual([]);
+  });
+
+  it('leaves its lines alone when the table is the same again', () => {
+    installFakeDom();
+    registerPowerUpLook('mine:ghost', { ...look, name: { de: 'Geisterschuss', en: 'Ghost shot' } });
+    const note = tableNote();
+    const el = note.el as unknown as FakeElement;
+    const table = { powerUps: [{ kind: 'mine:ghost', lacking: ['Ann'] }] };
+    note.show(table);
+    const line = el.all('briefing__table-line')[0];
+    note.show({ powerUps: [...table.powerUps] });
+    expect(el.all('briefing__table-line')[0]).toBe(line);
   });
 });
