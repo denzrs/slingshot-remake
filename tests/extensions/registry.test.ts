@@ -78,6 +78,15 @@ describe('the extensions in this build', () => {
   });
 });
 
+describe('an extension that is only help pages', () => {
+  it('is an extension: a chapter of the help is something to add', () => {
+    const text = { de: 'x', en: 'x' };
+    const help: Extension = { id: 'only-help', title: text, description: text, helpPages: [{ id: 'p', title: text, body: [{ kind: 'paragraph', text }] }] };
+    expect(problemsWith(help)).toEqual([]);
+    expect(problemsWith({ id: 'empty', title: text, description: text })).not.toEqual([]);
+  });
+});
+
 describe('an extension added from outside the files the build reads', () => {
   it('is installed once by id, and is then among the ones that are on', async () => {
     const { installExtension, installedExtensions } = await import('../../src/extensions/installed');
