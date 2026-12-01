@@ -50,7 +50,7 @@ export interface VolleySnapshot {
   aims: VolleyAim[];
   steps: number;
   script?: VolleyScript[];
-  shots: { owner: number; trail: number[]; x: number; y: number; vx: number; vy: number; time: number; end: ShotEnd | null; style: StyleEvent[] | null; fired?: boolean[]; missiles?: Missile[]; seed?: number; stormContacts?: StormContactSnapshot[]; armed?: boolean; stormUntil?: number; whiteExit?: WhiteExit }[];
+  shots: { owner: number; trail: number[]; x: number; y: number; vx: number; vy: number; time: number; end: ShotEnd | null; style: StyleEvent[] | null; fired?: boolean[]; missiles?: Missile[]; seed?: number; stormContacts?: StormContactSnapshot[]; armed?: boolean; stormUntil?: number; whiteExit?: WhiteExit; memory?: Record<string, unknown> }[];
 }
 
 /** Something done to a flight after it started, so a replay can do it at the same step: a split, or a shield put on or taken off. */
@@ -154,6 +154,8 @@ export class Volley {
         armed: shot.armed,
         stormUntil: shot.stormUntil,
         whiteExit: shot.whiteExit ? { ...shot.whiteExit } : undefined,
+        // What the mechanics of extensions keep in the shot, so a guest that joins or catches up goes on from the same memory.
+        memory: shot.snapshotMemory(),
       })),
     };
   }
@@ -175,6 +177,7 @@ export class Volley {
       current.shot.stormUntil = saved.stormUntil ?? 0;
       current.shot.whiteExit = saved.whiteExit ? { ...saved.whiteExit } : undefined;
       current.shot.restoreStormContacts(saved.stormContacts);
+      current.shot.restoreMemory(saved.memory);
     });
   }
 

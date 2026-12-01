@@ -552,6 +552,17 @@ export class Shot {
     return [...this.stormContacts].map(([seed, contact]) => ({ seed, ...contact }));
   }
 
+  /** What the mechanics keep in this shot (`memory`), copied for a volley's snapshot; nothing for a shot none of them keeps anything in, which is every shot of the game's own. */
+  snapshotMemory(): Record<string, unknown> | undefined {
+    return this.kept.size ? Object.fromEntries([...this.kept].map(([id, value]) => [id, structuredClone(value)])) : undefined;
+  }
+
+  /** Puts back what `snapshotMemory` took: a guest that restores the host's volley goes on from the same memory. */
+  restoreMemory(memory: Readonly<Record<string, unknown>> | undefined): void {
+    this.kept.clear();
+    for (const [id, value] of Object.entries(memory ?? {})) this.kept.set(id, structuredClone(value));
+  }
+
   restoreStormContacts(contacts: readonly StormContactSnapshot[] = []): void {
     this.stormContacts.clear();
     for (const contact of contacts) this.stormContacts.set(contact.seed, { inside: contact.inside, entries: contact.entries });

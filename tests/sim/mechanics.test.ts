@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { registerMechanic, unregisterMechanic, type Mechanic } from '../../src/sim/mechanics';
 import { Shot, type ShotEnd, type ShotRules, type World } from '../../src/sim/physics';
 import { generateWorld } from '../../src/sim/world';
+import { Volley } from '../../src/sim/volley';
 
 const world = (): World => generateWorld(5, { maxPlanets: 4, players: 3, blackHole: false, teams: null });
 const plain: ShotRules = { edges: 'void', timeLimit: 10 };
@@ -246,5 +247,32 @@ describe('an end', () => {
     for (let i = 0; i < 5000 && !end; i++) end = shot.step();
     expect(seen).toEqual([end!.kind]);
     expect(shot.memory('tally-test', () => ({ ended: '' })).ended).toBe(end!.kind);
+  });
+});
+
+describe('what a mechanic keeps in a shot, in a volley\'s snapshot', () => {
+  it('goes into the snapshot and comes back from it, so a guest goes on from the same memory', () => {
+    const w = world();
+    const flying = new Volley(w, [{ player: 0, angle: 20, power: 60 }], local, false);
+    for (let i = 0; i < 30; i++) flying.step();
+    flying.shots[0].shot.memory('keep-test', () => ({ passes: 0 })).passes = 3;
+    const saved = JSON.parse(JSON.stringify(flying.snapshot()));
+    expect(saved.shots[0].memory).toEqual({ 'keep-test': { passes: 3 } });
+
+    const guest = new Volley(w, [{ player: 0, angle: 20, power: 60 }], local, false);
+    guest.restore(saved);
+    expect(guest.shots[0].shot.memory('keep-test', () => ({ passes: -1 })).passes).toBe(3);
+    // It is a copy: the guest's memory is not the snapshot's.
+    guest.shots[0].shot.memory('keep-test', () => ({ passes: -1 })).passes = 4;
+    expect(saved.shots[0].memory['keep-test'].passes).toBe(3);
+    // A snapshot from before memory was in it (or from a shot that kept none) empties it.
+    guest.restore({ ...saved, shots: saved.shots.map((shot: object) => ({ ...shot, memory: undefined })) });
+    expect(guest.shots[0].shot.memory('keep-test', () => ({ passes: -1 })).passes).toBe(-1);
+  });
+
+  it('is left out of the snapshot of a shot that kept nothing, which is every shot of the game\'s own', () => {
+    const volley = new Volley(world(), [{ player: 0, angle: 20, power: 60 }], plain, false);
+    for (let i = 0; i < 10; i++) volley.step();
+    expect(volley.snapshot().shots[0].memory).toBeUndefined();
   });
 });
