@@ -1,4 +1,4 @@
-import { pick, t, type Key } from '../platform/i18n';
+import { pick, t, type Key, type LocalizedText } from '../platform/i18n';
 import { BONUS_KINDS, type AnyBonus, type BonusKind, type ExtraBonus } from '../sim/config';
 import type { StyleKind } from '../sim/physics';
 import type { Mode } from './match-types';
@@ -10,11 +10,8 @@ import type { Mode } from './match-types';
  * statistics' facts). It cannot replace the game's own scoring (`SCORING`), only add to a hit.
  */
 
-/** A line of text in both languages the game speaks. */
-export interface BonusText {
-  de: string;
-  en: string;
-}
+/** A line of text in German and English, and in any other language by its code. */
+export type BonusText = LocalizedText;
 
 /** A player as a bonus sees them at the moment of a kill. */
 export interface BonusSeat {

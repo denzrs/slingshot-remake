@@ -1,4 +1,4 @@
-import { pick, t } from '../platform/i18n';
+import { pick, t, type LocalizedText } from '../platform/i18n';
 import type { Aim } from './ai';
 import type { ShotEnd, World } from './physics';
 
@@ -21,11 +21,8 @@ export const BUILTIN_CPU_LEVELS: readonly BuiltinCpuLevel[] = ['easy', 'medium',
 /** What a CPU with no level it knows plays as: the middle of the game's own. */
 export const FALLBACK_CPU_LEVEL: CpuBase = 'medium';
 
-/** A line of text in both languages. */
-export interface CpuText {
-  de: string;
-  en: string;
-}
+/** A line of text in German and English, and in any other language by its code. */
+export type CpuText = LocalizedText;
 
 /** What a CPU can remark on (`game/banter.ts` says when). */
 export type CpuBanterKind = 'nearMiss' | 'kill' | 'died' | 'ownGoal';
