@@ -169,3 +169,96 @@ describe('what an extension requires', () => {
     expect(enabledExtensions([observer('extras', { requires: 'extras' })])).toEqual([]);
   });
 });
+
+describe('the ports a shell answers besides storage', () => {
+  it('has the web build answer each from the browser, looked up at the call', async () => {
+    const copied: string[] = [];
+    const opened: unknown[][] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } });
+    vi.stubGlobal('window', { open: (...args: unknown[]) => void opened.push(args) });
+    await platform().sharing.copy('abc');
+    platform().links.open('https://example.org/privacy');
+    expect(copied).toEqual(['abc']);
+    expect(opened).toEqual([['https://example.org/privacy', '_blank', 'noopener']]);
+    const fullscreen = { fullscreenElement: null as unknown, exitFullscreen: vi.fn(), documentElement: { requestFullscreen: vi.fn(async () => {}) } };
+    vi.stubGlobal('document', fullscreen);
+    expect(platform().fullscreen.isActive()).toBe(false);
+    platform().fullscreen.toggle();
+    expect(fullscreen.documentElement.requestFullscreen).toHaveBeenCalled();
+    fullscreen.fullscreenElement = {};
+    expect(platform().fullscreen.isActive()).toBe(true);
+    platform().fullscreen.toggle();
+    expect(fullscreen.exitFullscreen).toHaveBeenCalled();
+  });
+
+  it('tells suspend and resume from the page being hidden and shown', () => {
+    const heard: (() => void)[] = [];
+    const page = { visibilityState: 'visible', addEventListener: (_: string, l: () => void) => void heard.push(l), removeEventListener: vi.fn() };
+    vi.stubGlobal('document', page);
+    const events: string[] = [];
+    const stopSuspend = platform().lifecycle.onSuspend(() => events.push('suspend'));
+    platform().lifecycle.onResume(() => events.push('resume'));
+    page.visibilityState = 'hidden';
+    heard.forEach((l) => l());
+    expect(events).toEqual(['suspend']);
+    page.visibilityState = 'visible';
+    heard.forEach((l) => l());
+    expect(events).toEqual(['suspend', 'resume']);
+    stopSuspend();
+    expect(page.removeEventListener).toHaveBeenCalled();
+  });
+
+  it('lets a shell hand the game its own: sound output, sharing, links, fullscreen and lifecycle', async () => {
+    const shared: string[] = [];
+    const opened: string[] = [];
+    const context = { marker: 'native' } as unknown as AudioContext;
+    let active = false;
+    setPlatform({
+      audio: { createContext: () => context },
+      sharing: { copy: async (text) => void shared.push(text) },
+      links: { open: (url) => void opened.push(url) },
+      fullscreen: { toggle: () => void (active = !active), isActive: () => active },
+    });
+    expect(platform().audio.createContext()).toBe(context);
+    await platform().sharing.copy('x');
+    platform().links.open('https://example.org');
+    platform().fullscreen.toggle();
+    expect(shared).toEqual(['x']);
+    expect(opened).toEqual(['https://example.org']);
+    expect(platform().fullscreen.isActive()).toBe(true);
+    // What it leaves out stays the web build's.
+    expect(platform().lifecycle).toBe(WEB_PLATFORM.lifecycle);
+  });
+
+  it('creates the game\'s audio context through the port, and plays nothing when the shell has none', async () => {
+    const { Sound } = await import('../../src/platform/audio');
+    const created = vi.fn(() => { throw new Error('no audio'); });
+    setPlatform({ audio: { createContext: created } });
+    const sound = new Sound();
+    sound.unlock();
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(() => sound.fire(50)).not.toThrow();
+  });
+});
+
+describe('a feature unlocked while the game runs', () => {
+  it('turns its extensions on through the host, once, and leaves the others alone', async () => {
+    const { ExtensionHost } = await import('../../src/extensions/host');
+    const entitlements = fakeEntitlements([]);
+    setPlatform({ entitlements });
+    const free = observer('free');
+    const paid = observer('paid', { requires: 'extras' });
+    const all = [free, paid];
+    const host = new ExtensionHost({ app: {} as never, extensions: enabledExtensions(all) });
+    host.start();
+    entitlements.onChange(() => host.add(enabledExtensions(all)));
+    expect(host.has('free')).toBe(true);
+    expect(host.has('paid')).toBe(false);
+    entitlements.unlock('extras');
+    expect(host.has('paid')).toBe(true);
+    // Unlocking again adds nothing twice.
+    const started = vi.fn();
+    host.add([{ ...paid, start: started }]);
+    expect(started).not.toHaveBeenCalled();
+  });
+});

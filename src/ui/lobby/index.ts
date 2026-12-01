@@ -1,3 +1,4 @@
+import { platform } from '../../platform/ports';
 import { relayText, t, type Key } from '../../platform/i18n';
 import { inviteJoinAttempt, readInvite, shouldAutoConnectInvite, withoutInvite, withoutInvitePassword } from '../../net/invite';
 import { loadLobbyPrefs, saveLobbyPrefs } from '../../data/lobbyPrefs';
@@ -70,7 +71,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const copyText = async (text: string, what: string, target: HTMLElement): Promise<void> => {
     if (!text) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await platform().sharing.copy(text);
       flashCopied(target, what);
     } catch {
       connection.message = t('multiplayer.copyFailed');

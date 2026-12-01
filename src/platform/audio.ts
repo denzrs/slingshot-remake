@@ -1,3 +1,4 @@
+import { platform } from './ports';
 import type { SoundOutput, SynthSound } from './sound-registry';
 
 /** Tiny synthesized sound set — no audio files needed. */
@@ -15,7 +16,7 @@ export class Sound implements SoundOutput {
       return;
     }
     try {
-      this.ctx = new AudioContext();
+      this.ctx = platform().audio.createContext();
     } catch {
       return;
     }

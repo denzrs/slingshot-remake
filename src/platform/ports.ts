@@ -29,12 +29,49 @@ export interface Entitlements {
   onChange(listener: () => void): () => void;
 }
 
+/**
+ * Where the game's sound is made. `platform/audio.ts` asks for its one context here, when the first sound is played after a
+ * gesture; a shell that wants native output hands back an object that does what an `AudioContext` does for the game (gain
+ * nodes, buffers, oscillators). The sound registry (`sound-registry.ts`) plays through `Sound`, which owns that context, so an
+ * extension's sounds come out of the same output.
+ */
+export interface AudioOutput {
+  createContext(): AudioContext;
+}
+
+/** When the app is sent away and brought back: a tab hidden and shown, a native app suspended and resumed. Each returns the unsubscribe. */
+export interface Lifecycle {
+  onSuspend(listener: () => void): () => void;
+  onResume(listener: () => void): () => void;
+}
+
+/** Putting a text where the player can paste it. Rejects when it could not (blocked, no permission): the caller says so. */
+export interface Sharing {
+  copy(text: string): Promise<void>;
+}
+
+/** Showing a page of the web: a tab of its own in a browser, the system browser in a shell. */
+export interface Links {
+  open(url: string): void;
+}
+
+/** The whole screen for the game, where the host has the notion; a shell that is fullscreen already answers `true` and does nothing on `toggle`. */
+export interface Fullscreen {
+  toggle(): void;
+  isActive(): boolean;
+}
+
 export interface Platform {
   /** What lasts between visits. */
   storage: KeyValueStorage;
   /** What lasts only as long as this tab or window (the browser's `sessionStorage`). A shell with one window may answer with `storage`'s twin held in memory. */
   tabStorage: KeyValueStorage;
   entitlements: Entitlements;
+  audio: AudioOutput;
+  lifecycle: Lifecycle;
+  sharing: Sharing;
+  links: Links;
+  fullscreen: Fullscreen;
 }
 
 /** A storage that keeps everything in memory: a shell's stand-in until its own is ready, and what tests use. */
@@ -76,11 +113,40 @@ const webEntitlements = (): Entitlements => {
   return { isUnlocked: unlocked, onChange: () => () => {} };
 };
 
-/** The web build's ports: the browser's storage, and the features its build configuration unlocks. */
+/** Each of these looks the browser up at the call, never at load: a test that stubs `document` or `navigator` is read as it is. */
+const webLifecycle: Lifecycle = {
+  onSuspend: (listener) => {
+    const hear = (): void => {
+      if (document.visibilityState === 'hidden') listener();
+    };
+    document.addEventListener('visibilitychange', hear);
+    return () => document.removeEventListener('visibilitychange', hear);
+  },
+  onResume: (listener) => {
+    const hear = (): void => {
+      if (document.visibilityState === 'visible') listener();
+    };
+    document.addEventListener('visibilitychange', hear);
+    return () => document.removeEventListener('visibilitychange', hear);
+  },
+};
+
+/** The web build's ports: the browser's storage, audio, page visibility, clipboard, windows and fullscreen, and the features its build configuration unlocks. */
 export const WEB_PLATFORM: Platform = {
   storage: browserStorage('localStorage'),
   tabStorage: browserStorage('sessionStorage'),
   entitlements: webEntitlements(),
+  audio: { createContext: () => new AudioContext() },
+  lifecycle: webLifecycle,
+  sharing: { copy: (text) => navigator.clipboard.writeText(text) },
+  links: { open: (url) => void window.open(url, '_blank', 'noopener') },
+  fullscreen: {
+    toggle: () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen?.().catch(() => {});
+    },
+    isActive: () => !!document.fullscreenElement,
+  },
 };
 
 let current: Platform = WEB_PLATFORM;

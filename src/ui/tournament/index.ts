@@ -1,3 +1,4 @@
+import { platform } from '../../platform/ports';
 import { relayText, t } from '../../platform/i18n';
 import { loadLobbyPrefs, saveLobbyPrefs } from '../../data/lobbyPrefs';
 import { loadTournamentToken } from '../../data/tournamentToken';
@@ -84,7 +85,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
 
   const copy = async (text: string, target: HTMLElement) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await platform().sharing.copy(text);
       target.classList.add('is-copied');
       setTimeout(() => target.classList.remove('is-copied'), 1400);
     } catch {

@@ -1,3 +1,4 @@
+import { platform } from './platform/ports';
 import '@fontsource/big-shoulders-stencil-display/800';
 import '@fontsource/b612/400';
 import '@fontsource/b612/700';
@@ -116,7 +117,7 @@ const effects = new Effects(settings.particles, reducedMotion, settings.debris);
 const renderer = new Renderer(canvas);
 const menu = new Menu(overlay, sound);
 const recorder = new ClipRecorder();
-const screenWake = new ScreenWake();
+const screenWake = new ScreenWake(undefined, undefined, platform().lifecycle);
 const pwa = new Pwa();
 /** `?preview=pwa-update`, `pwa-android` or `pwa-ios` (dev only): the strip of that hint on the menu, for /dev/pwa.html. */
 const pwaPreview = import.meta.env.DEV ? (['update', 'outdated', 'android', 'ios'] as const).find((hint) => new URLSearchParams(location.search).get('preview') === `pwa-${hint}`) ?? null : null;
@@ -708,10 +709,9 @@ const app: App = {
     menu.open(() => titleScreen(app));
   },
   toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen?.().catch(() => {});
+    platform().fullscreen.toggle();
   },
-  isFullscreen: () => !!document.fullscreenElement,
+  isFullscreen: () => platform().fullscreen.isActive(),
   get gamepadConnected() {
     return gamepads.connected;
   },
@@ -734,6 +734,8 @@ const app: App = {
 /** The extensions this build carries, those that are on: they watch every match and put cards on the launcher. */
 const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects });
 extensions.start();
+// A feature unlocked while the game runs (granted by the host the game runs in) turns its extensions on from then on; the rest are left as they are.
+platform().entitlements.onChange(() => extensions.add(enabledExtensions(installedExtensions, location.search)));
 // A language an extension added may be the one the player saved: the page speaks it from here on.
 applyStaticTexts();
 

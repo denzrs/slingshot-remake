@@ -3,6 +3,8 @@
  * wake lock whenever the page is hidden, so it is asked for again when the page comes back.
  */
 
+import type { Lifecycle } from './ports';
+
 type WakeApi = { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinel> } };
 type PageVisibility = Pick<Document, 'visibilityState' | 'addEventListener'>;
 
@@ -14,8 +16,11 @@ export class ScreenWake {
   constructor(
     private readonly nav: WakeApi | undefined = globalThis.navigator,
     private readonly page: PageVisibility | undefined = globalThis.document,
+    /** Where "the app came back" is heard: the platform's lifecycle, in a shell. Without one the page's own `visibilitychange` is. */
+    lifecycle?: Pick<Lifecycle, 'onResume'>,
   ) {
-    page?.addEventListener('visibilitychange', () => void this.acquire());
+    if (lifecycle) lifecycle.onResume(() => void this.acquire());
+    else page?.addEventListener('visibilitychange', () => void this.acquire());
   }
 
   get supported(): boolean {

@@ -1,3 +1,4 @@
+import { platform } from '../../platform/ports';
 import { dailyChallenge, dateKey, modifiersOf, type SectorSpec, type ThemeId } from '../../sim/challenge';
 import type { Anomaly } from '../../sim/config';
 import { loadDay, loadStreak, type RunOutcome } from '../../data/dailyStore';
@@ -184,7 +185,7 @@ export function dailyResultScreen(app: App, match: ChallengeMatch, outcome: RunO
   const copy = async () => {
     let message: Key = 'daily.result.copied';
     try {
-      await navigator.clipboard.writeText(shareText(match));
+      await platform().sharing.copy(shareText(match));
     } catch {
       message = 'daily.result.copyFailed';
     }

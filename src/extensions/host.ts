@@ -75,8 +75,30 @@ export class ExtensionHost {
   /** The effect handlers of the extensions (`effectEvent`, `effectFrame`, `effectAlert`); none when the host has no `effects` to draw into. */
   private readonly fx: ExtensionFx | null;
 
+  /** The extensions that are on now: the ones the host was given, and those `add` brought when a feature was unlocked after the start. */
+  private readonly on: Extension[];
+
   constructor(private readonly options: HostOptions) {
     this.fx = options.effects ? new ExtensionFx(options.effects) : null;
+    this.on = [...options.extensions];
+  }
+
+  /** Whether an extension with this id is on. */
+  has(id: string): boolean {
+    return this.on.some((extension) => extension.id === id);
+  }
+
+  /**
+   * Turns on extensions that were locked when the game started and are not any more (a feature granted while playing, see
+   * `Entitlements.onChange`): each is started like the others and from then on watches every match. Those already on are left alone, and
+   * none is ever turned off: a feature that is locked again takes effect at the next start. The title screen shows the new cards
+   * the next time it is built.
+   */
+  add(extensions: readonly Extension[]): void {
+    const fresh = extensions.filter((extension) => !this.has(extension.id));
+    if (!fresh.length) return;
+    this.on.push(...fresh);
+    this.start(fresh);
   }
 
   private get lang(): string {
@@ -84,8 +106,8 @@ export class ExtensionHost {
   }
 
   /** Adds the colour sets and ship designs of the extensions, then lets each one start. Once, when the game starts. */
-  start(): void {
-    const { app, extensions } = this.options;
+  start(extensions: readonly Extension[] = this.on): void {
+    const { app } = this.options;
     // Languages first: whatever else an extension starts may already speak the player's saved one.
     for (const extension of extensions) {
       for (const pack of extension.languages ?? []) {
@@ -199,7 +221,8 @@ export class ExtensionHost {
 
   /** The entries for the title screen, in the order of the extensions: a page into the rail, a mode among the mode cards. */
   entries(): LauncherEntry[] {
-    const { app, extensions } = this.options;
+    const { app } = this.options;
+    const extensions = this.on;
     const lang = this.lang;
     const entries: LauncherEntry[] = [];
     for (const extension of extensions) {
@@ -275,7 +298,7 @@ export class ExtensionHost {
   attach(match: Match): void {
     // A match starts after a gesture, so the audio is unlocked: the recordings the extensions bring can load now.
     prepareSounds();
-    const observers = this.options.extensions.filter((extension) => extension.observe);
+    const observers = this.on.filter((extension) => extension.observe);
     if (!observers.length) return;
     const makeLayer = this.options.layer ?? pageLayer;
     const teardown: (() => void)[] = [];
