@@ -13,6 +13,7 @@ mod cosmetics;
 mod connection;
 mod db;
 mod leaderboard;
+mod manifest;
 mod protocol;
 mod pseudonym;
 mod report;
@@ -58,38 +59,47 @@ async fn main() {
         )
         .init();
 
-    // Power-ups of extensions that rooms may lay (`extension:name`, comma separated). The game's own need no entry; nothing else is let in.
-    if let Ok(list) = std::env::var("EXTRA_POWER_UPS") {
+    // What extensions may add: one manifest (`EXTENSIONS_FILE` or `EXTENSIONS`) or, kind by kind, the variables it replaces. A mistake stops
+    // the relay. The game's own need no entry for any kind; nothing else is let in.
+    let manifest = match manifest::Manifest::from_env() {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    // Power-ups of extensions that rooms may lay (`extension:name`, comma separated).
+    if let Some(list) = manifest.list("EXTRA_POWER_UPS") {
         protocol::allow_extra_power_ups(protocol::parse_extra_power_ups(&list));
     }
     // CPU levels of extensions that a room's CPU seats may take (`extension:name`, comma separated): the game's own need no entry.
-    if let Ok(list) = std::env::var("EXTRA_CPU_LEVELS") {
+    if let Some(list) = manifest.list("EXTRA_CPU_LEVELS") {
         protocol::allow_extra_cpu_levels(protocol::parse_extra_cpu_levels(&list));
     }
-    if let Ok(list) = std::env::var("EXTRA_ANOMALIES") {
+    if let Some(list) = manifest.list("EXTRA_ANOMALIES") {
         protocol::allow_extra_anomalies(protocol::parse_extra_anomalies(&list));
     }
     // Extras of extensions that games may pay on a kill and reports may name (`extension:name`, comma separated). A table pays the ones every
     // client at it has.
-    if let Ok(list) = std::env::var("EXTRA_BONUSES") {
+    if let Some(list) = manifest.list("EXTRA_BONUSES") {
         protocol::allow_extra_bonuses(protocol::parse_extra_bonuses(&list));
     }
     // Planet styles and sun kinds of extensions that a table may lay into its worlds (`extension:name`, comma separated). A table uses the
     // ones every client at it has.
-    if let Ok(list) = std::env::var("EXTRA_PLANET_STYLES") {
+    if let Some(list) = manifest.list("EXTRA_PLANET_STYLES") {
         worlds::allow(worlds::Kind::PlanetStyle, worlds::parse(&list));
     }
-    if let Ok(list) = std::env::var("EXTRA_SUN_KINDS") {
+    if let Some(list) = manifest.list("EXTRA_SUN_KINDS") {
         worlds::allow(worlds::Kind::SunKind, worlds::parse(&list));
     }
     // Game modes of extensions that rooms may play (`extension:name`, comma separated). A mode is a room's identity, so a client plays
     // one only when it has it too.
-    if let Ok(list) = std::env::var("EXTRA_GAME_MODES") {
+    if let Some(list) = manifest.list("EXTRA_GAME_MODES") {
         protocol::allow_extra_game_modes(protocol::parse_extra_game_modes(&list));
     }
     // Rules of extensions that rooms may have (`extension:name=flag`, `=choice:a|b`, `=set:a|b`, comma separated). A mistake stops the
     // relay: one that misreads what its rooms may have must not start.
-    if let Ok(list) = std::env::var("EXTRA_RULES") {
+    if let Some(list) = manifest.list("EXTRA_RULES") {
         match protocol::parse_extra_rules(&list) {
             Ok(rules) => protocol::allow_extra_rules(rules),
             Err(error) => {
@@ -101,7 +111,7 @@ async fn main() {
     // Cosmetics of extensions that players and rooms may use (`extension:name`, comma separated): avatars, tournament emblems, a room's
     // symbols and colours. The game's own need no entry; nothing else is let in.
     for kind in cosmetics::Kind::ALL {
-        if let Ok(list) = std::env::var(kind.env()) {
+        if let Some(list) = manifest.list(kind.env()) {
             cosmetics::allow(kind, cosmetics::parse_list(&list));
         }
     }

@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { PROTOCOL_VERSION, withProtocol } from '../../src/net/net';
+import { ADDRESS_BUDGET, PROTOCOL_VERSION, withProtocol } from '../../src/net/net';
+import { registerRule, unregisterRule } from '../../src/data/extraRules';
 import { unpackWireMessage } from '../../src/net/messagepack';
 
 /**
@@ -27,6 +28,26 @@ describe('the protocol version', () => {
     expect(new URL(withProtocol('wss://relay.example/play?b=abc')).searchParams.get('b')).toBe('abc');
     expect(new URL(withProtocol('wss://relay.example/play?v=0')).searchParams.get('v')).toBe(String(PROTOCOL_VERSION));
     expect(withProtocol('not an address')).toBe('not an address');
+  });
+
+  it('keeps the address under what a proxy takes, by claiming fewer names rather than a longer line', () => {
+    const rule = (i: number) => ({
+      id: `big-pack-${'x'.repeat(30)}:rule-${i}`, kind: 'flag' as const, default: false, options: [], label: { de: 'a', en: 'a' }, hint: { de: 'a', en: 'a' }, group: 'twists' as const,
+    });
+    const ids = Array.from({ length: 400 }, (_, i) => rule(i).id);
+    try {
+      for (let i = 0; i < 400; i++) registerRule(rule(i));
+      const address = withProtocol('wss://relay.example:8080/play?b=abc');
+      expect(address.length).toBeLessThanOrEqual(ADDRESS_BUDGET);
+      const claimed = (new URL(address).searchParams.get('r') ?? '').split(',').filter(Boolean);
+      expect(claimed.length).toBeGreaterThan(0);
+      expect(claimed.length).toBeLessThan(400);
+      // The first ones, in the order they were added, so a table's smallest set is the same on every build.
+      expect(claimed).toEqual(ids.slice(0, claimed.length));
+    } finally {
+      for (const id of ids) unregisterRule(id);
+    }
+    expect(new URL(withProtocol('wss://relay.example')).searchParams.has('r')).toBe(false);
   });
 });
 

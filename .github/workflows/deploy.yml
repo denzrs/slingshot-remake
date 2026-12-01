@@ -175,6 +175,14 @@ jobs:
             [ -n "${!name}" ] || missing+=("$name")
           done
           ((${#missing[@]} == 0)) || { printf 'Missing settings: %s\n' "${missing[*]}" >&2; exit 1; }
+          # The manifest goes to the server as a file; the relay refuses to start on a mistake in it, so only its shape is checked here.
+          if [[ -n "${RELAY_EXTENSIONS:-}" ]]; then
+            if ! jq -e 'type == "object"' <<<"$RELAY_EXTENSIONS" >/dev/null; then
+              echo 'RELAY_EXTENSIONS must be a JSON object of lists, as in deploy/extensions.example.json' >&2
+              exit 1
+            fi
+            printf '%s\n' "$RELAY_EXTENSIONS" > "$RUNNER_TEMP/extensions.json"
+          fi
           install -m 0700 -d "$RUNNER_TEMP/ionos-ssh"
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ionos-ssh/id_ed25519"
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/ionos-ssh/known_hosts"
@@ -216,6 +224,8 @@ jobs:
           RELAY_CONNECTIONS_PER_IP_PER_SECOND: ${{ vars.RELAY_CONNECTIONS_PER_IP_PER_SECOND }}
           RELAY_MAX_MESSAGES_PER_SECOND: ${{ vars.RELAY_MAX_MESSAGES_PER_SECOND }}
           RELAY_STATS: ${{ vars.RELAY_STATS }}
+          # One manifest (JSON, see deploy/extensions.example.json) in place of the twelve RELAY_EXTRA_* lists below; a kind it names wins over its list.
+          RELAY_EXTENSIONS: ${{ vars.RELAY_EXTENSIONS }}
           RELAY_EXTRA_POWER_UPS: ${{ vars.RELAY_EXTRA_POWER_UPS }}
           RELAY_EXTRA_ANOMALIES: ${{ vars.RELAY_EXTRA_ANOMALIES }}
           RELAY_EXTRA_CPU_LEVELS: ${{ vars.RELAY_EXTRA_CPU_LEVELS }}
@@ -322,6 +332,7 @@ jobs:
             printf 'MAX_MESSAGES_PER_SECOND=%s\n' "$RELAY_MAX_MESSAGES_PER_SECOND"
             # Match statistics (the relay's --stats) are on in the deployed relay; RELAY_STATS=0 switches them off.
             [[ "$RELAY_STATS" != 1 ]] || printf 'STATS=1\n'
+            [[ -z "${RELAY_EXTENSIONS:-}" ]] || printf 'EXTENSIONS_FILE=/srv/slingshot/extensions.json\n'
             [[ -z "${RELAY_EXTRA_POWER_UPS:-}" ]] || printf 'EXTRA_POWER_UPS=%s\n' "$RELAY_EXTRA_POWER_UPS"
             [[ -z "${RELAY_EXTRA_ANOMALIES:-}" ]] || printf 'EXTRA_ANOMALIES=%s\n' "$RELAY_EXTRA_ANOMALIES"
             [[ -z "${RELAY_EXTRA_CPU_LEVELS:-}" ]] || printf 'EXTRA_CPU_LEVELS=%s\n' "$RELAY_EXTRA_CPU_LEVELS"
@@ -345,6 +356,10 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/slingshot-server.new"
           scp "${ssh_options[@]}" \
             "$RUNNER_TEMP/relay.env" "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/relay.env.new"
+          if [[ -n "${RELAY_EXTENSIONS:-}" ]]; then
+            scp "${ssh_options[@]}" \
+              "$RUNNER_TEMP/extensions.json" "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/extensions.json"
+          fi
           remote_deploy='
             set -e
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"

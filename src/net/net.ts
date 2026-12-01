@@ -474,26 +474,35 @@ export function withProtocol(url: string): string {
   try {
     const address = new URL(url);
     address.searchParams.set('v', String(PROTOCOL_VERSION));
-    const power = registeredPowerUps();
-    if (power.length) address.searchParams.set('x', power.join(','));
-    const anomalies = registeredAnomalies();
-    if (anomalies.length) address.searchParams.set('a', anomalies.join(','));
-    const rules = registeredRuleIds();
-    if (rules.length) address.searchParams.set('r', rules.join(','));
-    const modes = registeredGameModes();
-    if (modes.length) address.searchParams.set('g', modes.join(','));
-    const bonuses = registeredBonuses();
-    if (bonuses.length) address.searchParams.set('w', bonuses.join(','));
-    const planetStyles = registeredPlanetStyles();
-    if (planetStyles.length) address.searchParams.set('p', planetStyles.join(','));
-    const sunKinds = registeredSunKindIds();
-    if (sunKinds.length) address.searchParams.set('k', sunKinds.join(','));
-    for (const [key, names] of Object.entries(cosmeticClaims())) if (names.length) address.searchParams.set(key, names.join(','));
+    const claims: [string, string[]][] = [
+      ['x', registeredPowerUps()],
+      ['a', registeredAnomalies()],
+      ['r', registeredRuleIds()],
+      ['g', registeredGameModes()],
+      ['w', registeredBonuses()],
+      ['p', registeredPlanetStyles()],
+      ['k', registeredSunKindIds()],
+      ...Object.entries(cosmeticClaims()),
+    ];
+    // A proxy in front of the relay turns away a request line of 8 KB or more, and nothing else bounds what extensions register. A claim
+    // is a claim of what this client has, so a client that says less is never wrong: it plays by a smaller set. The longest list gives first.
+    let names = claims.map(([, list]) => list.length);
+    const fits = (): boolean => claims.reduce((sum, [key, list], i) => sum + (names[i] ? key.length + 2 + encodeURIComponent(list.slice(0, names[i]).join(',')).length : 0), address.toString().length) <= ADDRESS_BUDGET;
+    while (!fits()) {
+      const longest = names.indexOf(Math.max(...names));
+      names = names.map((n, i) => (i === longest ? n - 1 : n));
+    }
+    claims.forEach(([key, list], i) => {
+      if (names[i]) address.searchParams.set(key, list.slice(0, names[i]).join(','));
+    });
     return address.toString();
   } catch {
     return url;
   }
 }
+
+/** The most characters a connection address may have: well under the 8 KB a reverse proxy takes for a request line, with room for the host and the browser id. */
+export const ADDRESS_BUDGET = 6000;
 
 /** Called when a relay turns this client away for being out of date, whichever connection it was. */
 const outdatedListeners = new Set<() => void>();
