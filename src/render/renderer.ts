@@ -26,12 +26,16 @@ import type { SkipAnswer } from './skip-vote';
 import { getLook, type Look } from '../data/look';
 import { seatColor } from '../data/palette';
 import { LIGHT, type PlanetSprite } from './planet-common';
+import { planetSprite } from './planet-style-art';
 import { stormFlare } from './storm';
 import { defensePlanet, defenseView } from './defense';
 import { classic } from './looks/classic';
 import { painterFor, type LookPainter } from './looks';
 import { LOCATE_PING, WHITE_JUMP, type FrameInfo } from './looks/painter';
-import { portalColor, POWER_UP_COLORS } from './powerup-art';
+import { portalColor, POWER_UP_COLORS, powerUpColor, powerUpName } from './powerup-art';
+import { drawFieldLayers, fieldLayers } from './field-layers';
+import { drawWorldObjects } from './world-objects';
+import { shipDesignFor } from './ship-designs';
 
 export interface DrawOptions {
   hud: boolean;
@@ -331,6 +335,8 @@ export class Renderer {
     ctx.setTransform(a, b, c, d, e + shakeX * P, f + shakeY * P);
     this.drawWorld(match, scene, base, effects);
     this.drawTrails(match, scene, base);
+    if (scene.world.objects?.length) drawWorldObjects(ctx, scene.world, scene.volley, this.time, this.painter.id);
+    if (match.extraMechanics && fieldLayers().length) drawFieldLayers(ctx, { world: scene.world, time: this.time });
     this.drawSpotlight(match, scene);
     this.drawShips(match, scene, opts.seatNumbers);
     this.drawPowerUps(match, scene);
@@ -534,7 +540,7 @@ export class Renderer {
       if (p.sun) continue;
       let sprite = this.sprites.get(p.seed);
       if (!sprite) {
-        sprite = this.painter.planet(p, ps);
+        sprite = planetSprite(this.painter, p, ps);
         this.sprites.set(p.seed, sprite);
       }
       const fall = falling.get(`planet${p.seed}`);
@@ -577,7 +583,7 @@ export class Renderer {
       const { ship: id, color } = f;
       this.painter.falling(ctx, f, PHYSICS.SHIP_RADIUS * 2.6, ps, (c) => {
         c.rotate((-match.players[id].angle * Math.PI) / 180);
-        this.painter.ship(c, color, this.time, 0, id * 1.7);
+        (shipDesignFor(match.players[id].seat) ?? this.painter).ship(c, color, this.time, 0, id * 1.7);
       });
     }
 
@@ -804,7 +810,7 @@ export class Renderer {
       const pop = age < 0.4 ? easeOutBack(age / 0.4) : 1;
       const expiring = (scene.pass ?? 0) - pick.born >= POWER_UP.LIFETIME_PASSES - 1;
       const alpha = Math.min(1, age / 0.15) * (expiring ? (Math.sin(this.time * 9) > 0 ? 1 : 0.35) : 1);
-      const color = POWER_UP_COLORS[pick.kind];
+      const color = powerUpColor(pick.kind);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(pick.x, pick.y);
@@ -816,7 +822,7 @@ export class Renderer {
       ctx.globalAlpha = alpha * Math.min(1, pop);
       ctx.font = `700 11px ${FONTS.mono}`;
       ctx.fillStyle = color;
-      fillTextUpright(ctx, t(`powerup.${pick.kind}`).toUpperCase(), pick.x, pick.y, 0, 20);
+      fillTextUpright(ctx, powerUpName(pick.kind).toUpperCase(), pick.x, pick.y, 0, 20);
       ctx.restore();
     }
     for (const id of this.pickupSeen.keys()) if (!present.has(id)) this.pickupSeen.delete(id);
@@ -1020,7 +1026,7 @@ export class Renderer {
     for (const p of match.players) {
       if (!p.powerUp || !p.alive) continue;
       const ship = match.world.ships[p.id];
-      this.painter.heldSymbol(ctx, p.powerUp, POWER_UP_COLORS[p.powerUp], ship.x, ship.y);
+      this.painter.heldSymbol(ctx, p.powerUp, powerUpColor(p.powerUp), ship.x, ship.y);
       // A shield is a bubble round the ship.
       if (p.powerUp === 'shield') this.painter.shield(ctx, ship.x, ship.y, pulse, this.time);
     }
@@ -1172,7 +1178,7 @@ export class Renderer {
       const hideHeading = planning && !aimShown;
       const heading = hideHeading ? (Math.atan2(ship.y - scene.world.height / 2, scene.world.width / 2 - ship.x) * 180) / Math.PI : player.angle;
       ctx.rotate((-heading * Math.PI) / 180);
-      this.painter.ship(ctx, color, this.time, current && aimShown ? 1 : 0, i * 1.7);
+      (shipDesignFor(player.seat) ?? this.painter).ship(ctx, color, this.time, current && aimShown ? 1 : 0, i * 1.7);
       ctx.restore();
       if (seatNumbers) this.seatNumber(player.seat + 1, ship.x, ship.y, color);
     });

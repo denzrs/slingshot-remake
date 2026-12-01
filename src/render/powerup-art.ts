@@ -1,5 +1,6 @@
 import { WORMHOLE } from '../sim/config';
-import type { PowerUpKind } from '../sim/powerups';
+import { pick, t, type Key, type LocalizedText } from '../platform/i18n';
+import type { AnyPowerUp, ExtraPowerUp, PowerUpKind } from '../sim/powerups';
 
 /**
  * Each power-up has a colour and a symbol of its own, so it reads at a glance on the field and in the HUD.
@@ -20,11 +21,40 @@ export const POWER_UP_COLORS: Record<PowerUpKind, string> = {
   plasma: '#22e4ff',
 };
 
+/** How a power-up of an extension looks and what it is called. */
+export interface PowerUpLook {
+  color: string;
+  /** Draws the symbol centred on (x, y), about `r` in size, in the current stroke and fill style; the path is the symbol's to begin. */
+  symbol(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void;
+  name: LocalizedText;
+}
+
+const extraLooks = new Map<string, PowerUpLook>();
+
+export function registerPowerUpLook(id: ExtraPowerUp, look: PowerUpLook): void {
+  extraLooks.set(id, look);
+}
+
+export function unregisterPowerUpLook(id: string): void {
+  extraLooks.delete(id);
+}
+
+/** The colour of a power-up, the game's own or an extension's (white for one that has no look). */
+export const powerUpColor = (kind: AnyPowerUp): string => (kind in POWER_UP_COLORS ? POWER_UP_COLORS[kind as PowerUpKind] : extraLooks.get(kind)?.color ?? '#ffffff');
+
+/** What a power-up is called in the language the game is in. */
+export const powerUpName = (kind: AnyPowerUp): string => (kind in POWER_UP_COLORS ? t(`powerup.${kind}` as Key) : (extraLooks.get(kind) ? pick(extraLooks.get(kind)!.name) : kind));
+
 /** The colour of the portals of the wormhole with this id (the palette starts over after the last colour). */
 export const portalColor = (id: number): string => WORMHOLE.COLORS[id % WORMHOLE.COLORS.length];
 
 /** Draws a power-up's symbol centred on (x, y), about `r` in size, in the current stroke and fill style. */
-export function drawPowerUpSymbol(ctx: CanvasRenderingContext2D, kind: PowerUpKind, x: number, y: number, r: number): void {
+export function drawPowerUpSymbol(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, x: number, y: number, r: number): void {
+  const extra = extraLooks.get(kind);
+  if (extra) {
+    extra.symbol(ctx, x, y, r);
+    return;
+  }
   ctx.beginPath();
   if (kind === 'preview') {
     // An eye: the path of a shot, watched.

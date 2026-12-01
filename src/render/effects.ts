@@ -577,6 +577,16 @@ export class Effects {
     }
   }
 
+  /** A bright line between two points that fades in `life` seconds (an extension's streak). */
+  beam(x1: number, y1: number, x2: number, y2: number, color: string, life = 0.4): void {
+    this.beams.push({ x1, y1, x2, y2, life, max: life, color });
+  }
+
+  /** Shakes the field by `amount` (the game's own run from 2.5 to 11), unless the player asked for less motion. */
+  jolt(amount: number): void {
+    if (!this.reducedMotion) this.shake = Math.max(this.shake, amount);
+  }
+
   /** Floating text, e.g. "SWING-BY ×1,5" or "+820". `up` lifts it towards the top of the screen (negative: below), whichever way the field is turned. */
   callout(text: string, x: number, y: number, color: string, big = false, up = 0): void {
     this.callouts.push({ text, x, y, up, color, life: big ? 1.8 : 1.4, max: big ? 1.8 : 1.4, big });
@@ -762,13 +772,13 @@ export class Effects {
     }
   }
 
-  /** A fireball, with particles on: like the sparks it is only cosmetic. */
-  private blast(x: number, y: number, size: number, life: number, color: string): void {
+  /** A fireball, with particles on: like the sparks it is only cosmetic. (This, `burst` and `ring` are also what `extension-fx.ts` hands to an extension, within its budget.) */
+  blast(x: number, y: number, size: number, life: number, color: string): void {
     if (!this.particles) return;
     this.blasts.push({ x, y, size, life, max: life, color, seed: Math.random() });
   }
 
-  private burst(x: number, y: number, count: number, minSpeed: number, maxSpeed: number, color: string, tier: SparkTier = 'medium', inheritedVx = 0, inheritedVy = 0, life?: number): void {
+  burst(x: number, y: number, count: number, minSpeed: number, maxSpeed: number, color: string, tier: SparkTier = 'medium', inheritedVx = 0, inheritedVy = 0, life?: number): void {
     if (!this.particles) return;
     for (let i = 0; i < count && this.sparks.length < MAX_SPARKS; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -917,8 +927,8 @@ export class Effects {
     fragments.length = 0;
   }
 
-  private ring(x: number, y: number, radius: number, life: number, color: string): void {
-    this.rings.push({ x, y, radius, life, max: life, color, inward: false });
+  ring(x: number, y: number, radius: number, life: number, color: string, inward = false): void {
+    this.rings.push({ x, y, radius, life, max: life, color, inward });
   }
 }
 

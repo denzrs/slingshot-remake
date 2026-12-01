@@ -1,5 +1,5 @@
 import { modifiersOf } from '../sim/challenge';
-import { AIM, COLORS, FONTS, MAYHEM, SUDDEN_DEATH, type Anomaly } from '../sim/config';
+import { AIM, ANOMALIES, COLORS, FONTS, MAYHEM, SUDDEN_DEATH, type Anomaly } from '../sim/config';
 import { dangerColor, teamColor } from '../data/palette';
 import { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, teamName, teamTitle, type KillRecord, type Mark, type Match, type PlayerState } from '../game';
 import { fmt, fmtInt, t } from '../platform/i18n';
@@ -7,6 +7,7 @@ import { TWIST_IDS, twistName } from '../game/mayhem';
 import { awardLabel, awardValue, awardWho, spotlight } from '../game/scorecard';
 import { aimDirection, hasTrickShotSources } from '../sim/physics';
 import { styleLabel } from '../sim/scoring';
+import { cpuLevelName } from '../sim/cpu-levels';
 import { awards } from '../data/stats';
 import type { View } from './backdrop';
 import { drawAvatar } from './avatar';
@@ -15,8 +16,8 @@ import { plateUnits, rayHitsRect } from './layout';
 import { BetHud, type BetTap, type CardFrame } from './bets';
 import { SkipVoteHud, type SkipAnswer } from './skip-vote';
 import { drawMarkSymbol, MARK_COLORS } from './mark-art';
-import { drawPowerUpSymbol, POWER_UP_COLORS } from './powerup-art';
-import { ANOMALY_COLORS, drawAnomalySymbol } from './anomaly-art';
+import { drawPowerUpSymbol, powerUpColor, powerUpName } from './powerup-art';
+import { ANOMALY_COLORS, anomalyColor, anomalyHint, anomalyName, drawAnomalySymbol } from './anomaly-art';
 import { anomaliesOf } from '../sim/anomalies';
 import type { DrawOptions } from './renderer';
 import { fitText, setSpacing, wrapParts } from './text';
@@ -228,8 +229,14 @@ export class Hud {
     }
     for (const anomaly of ['whiteHole', 'unstable', 'darkMatter'] as const) {
       if (!rules[anomaly]) continue;
-      labels.push(t(`anomaly.${anomaly}`));
-      colors.push(ANOMALY_COLORS[anomaly]);
+      labels.push(anomalyName(anomaly));
+      colors.push(anomalyColor(anomaly));
+    }
+    for (const anomaly of anomaliesOf(rules)) {
+      if (!ANOMALIES.includes(anomaly as Anomaly)) {
+        labels.push(anomalyName(anomaly));
+        colors.push(anomalyColor(anomaly));
+      }
     }
     // The anomalies' chips are the first of them: they tear now and then, like the alarm's headline.
     const anomalyChips = labels.length;
@@ -319,7 +326,7 @@ export class Hud {
     // Room the band may take: below the round label and chips at the field's top, above the controls at its bottom.
     const room = field.h - 110 * k;
     const lay = (explain: boolean) => {
-      const hints = anomalies.map((anomaly) => (explain ? wrap(t(`anomaly.${anomaly}.hint`), 11.5 * k) : []));
+      const hints = anomalies.map((anomaly) => (explain ? wrap(anomalyHint(anomaly), 11.5 * k) : []));
       const rows = hints.map((lines) => (explain ? 34 * k + lines.length * lineH + 8 * k : 40 * k));
       return { hints, rows, h: head + rows.reduce((sum, row) => sum + row, 0) + foot };
     };
@@ -404,9 +411,9 @@ export class Hud {
       rowTop += rows[i];
       const at = 0.5 + i * 0.22;
       if (age < at) return;
-      const name = t(`anomaly.${anomaly}`).toUpperCase();
+      const name = anomalyName(anomaly).toUpperCase();
       const typed = Math.min(name.length, Math.floor((age - at) * 34));
-      const color = ANOMALY_COLORS[anomaly];
+      const color = anomalyColor(anomaly);
       ctx.globalAlpha = alpha;
       this.fitDisplay(name, 26 * k, 3 * k, field.w - 160 * k);
       const nameW = ctx.measureText(name).width;
@@ -631,7 +638,7 @@ export class Hud {
       const aNameSize = (aCount === 1 ? 22 : aCount <= 3 ? 17 : 14) * k;
       const aHintSize = (aCount === 1 ? 12 : aCount <= 3 ? 11 : 10) * k;
       const aLineH = (aCount <= 3 ? 14 : 12.5) * k;
-      const aHints = anomalies.map((a) => wrap(t(`anomaly.${a}.hint`), aHintSize, colW - 32 * k, aCount > 3 ? 2 : 3));
+      const aHints = anomalies.map((a) => wrap(anomalyHint(a), aHintSize, colW - 32 * k, aCount > 3 ? 2 : 3));
       const leftListH = headH + aCount * aRowH + 8 * k;
 
       // Twists sizing
@@ -722,9 +729,9 @@ export class Hud {
         const at = 0.3 + i * aStagger;
         if (age < at) return;
         const itemY = aListTop + i * aRowH + 10 * k;
-        const name = t(`anomaly.${anomaly}`).toUpperCase();
+        const name = anomalyName(anomaly).toUpperCase();
         const typed = Math.min(name.length, Math.floor((age - at) * 38));
-        const color = ANOMALY_COLORS[anomaly];
+        const color = anomalyColor(anomaly);
 
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
@@ -850,7 +857,7 @@ export class Hud {
       const footH = 34 * k;
 
       // Anomalies sizing
-      const aHints = anomalies.map((a) => wrap(t(`anomaly.${a}.hint`), 10.5 * k, maxTextW, aCount <= 2 ? 2 : 1));
+      const aHints = anomalies.map((a) => wrap(anomalyHint(a), 10.5 * k, maxTextW, aCount <= 2 ? 2 : 1));
       const aHintLineH = 13.5 * k;
       const aRowH = aCount === 1 ? 58 * k : aCount === 2 ? 50 * k : 38 * k;
       const aNameSize = (aCount === 1 ? 20 : aCount === 2 ? 16 : 13.5) * k;
@@ -924,9 +931,9 @@ export class Hud {
       anomalies.forEach((anomaly, i) => {
         const at = 0.3 + i * aStagger;
         if (age < at) return;
-        const name = t(`anomaly.${anomaly}`).toUpperCase();
+        const name = anomalyName(anomaly).toUpperCase();
         const typed = Math.min(name.length, Math.floor((age - at) * 38));
-        const color = ANOMALY_COLORS[anomaly];
+        const color = anomalyColor(anomaly);
         const itemY = curY + 10 * k;
 
         ctx.font = `800 ${aNameSize}px ${FONTS.display}`;
@@ -1111,7 +1118,7 @@ export class Hud {
     const h = 22 * k;
     const left = align === 'left' ? x : x - w;
     const held = p.powerUp;
-    const color = held ? POWER_UP_COLORS[held] : COLORS.line;
+    const color = held ? powerUpColor(held) : COLORS.line;
     // A splitter is used with fire, a shield needs no key; the rest with P.
     const key = held === 'splitter' ? 'SPACE' : held === 'shield' ? null : held ? 'P' : null;
     const cy = y + h / 2;
@@ -1141,7 +1148,7 @@ export class Hud {
     }
     ctx.fillStyle = held ? color : COLORS.boneDim;
     ctx.font = `700 ${10 * k}px ${FONTS.body}`;
-    const name = held ? t(`powerup.${held}`).toUpperCase() : t('hud.powerUp.title').toUpperCase();
+    const name = held ? powerUpName(held).toUpperCase() : t('hud.powerUp.title').toUpperCase();
     ctx.fillText(fitText(ctx, name, w - 24 * k - 42 * k), left + 24 * k, cy + 0.5 * k);
 
     // The key that uses it, at the right edge.
@@ -1502,8 +1509,9 @@ export class Hud {
     const left = Math.max(field.x + 24 * k, 60);
     const right = field.x + field.w - 24 * k;
     const top = field.y + 18 * k;
-    const label = t('daily.hud.label', { n: match.challenge.number });
-    const sector = `${t('daily.hud.sector')} ${match.round} / ${match.totalRounds}`;
+    const heading = match.heading();
+    const label = heading.title;
+    const sector = `${t('daily.hud.sector')} ${match.round}${match.totalRounds > 0 ? ` / ${match.totalRounds}` : ''}`;
     ctx.textBaseline = 'top';
 
     // Left: which challenge, which theme.
@@ -1516,7 +1524,7 @@ export class Hud {
     ctx.fillStyle = COLORS.boneDim;
     ctx.font = `700 ${10.5 * k}px ${FONTS.body}`;
     setSpacing(ctx, 1.8 * k);
-    ctx.fillText(t(`daily.theme.${match.challenge.theme}`).toUpperCase(), left, top + 28 * k);
+    ctx.fillText(heading.subtitle.toUpperCase(), left, top + 28 * k);
 
     // Centre: the sector, and the rules it plays by.
     ctx.textAlign = 'center';
@@ -1564,6 +1572,7 @@ export class Hud {
     setSpacing(ctx, 0);
     this.drawPipRow(t('daily.hud.targets'), right, top + 54 * k, match.targetsTotal, match.targetsLeft, 'diamond', COLORS.danger);
     this.drawPipRow(t('daily.hud.shots'), right, top + 72 * k, match.spec.shots, match.shotsLeft, 'dot', COLORS.bone);
+    if (match.powerUps) this.drawPowerUpSlot(match.pilot, right, top + 94 * k, 'right', match.placing);
 
     if (match.phase === 'aiming' && match.current >= 0) this.drawReadout(match, match.pilot, this.shipPos(match.current), opts.aimCardDodge);
     if (match.phase === 'roundOver' && match.summary) this.drawChallengeBanner(match);
@@ -2127,7 +2136,7 @@ function modifierChips(match: ChallengeMatch): { labels: string[]; colors: strin
 }
 
 function nameLabel(p: PlayerState): string {
-  return p.cpu ? `${p.name} · ${t(`cpu.${p.cpu}`)}` : p.name;
+  return p.cpu ? `${p.name} · ${cpuLevelName(p.cpu)}` : p.name;
 }
 
 /** Left-aligned label padded to the width of the longer readout label, so the numbers line up. */
