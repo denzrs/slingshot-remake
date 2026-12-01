@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enabledExtensions, extensionsAsked, problemsWith, resetEnabledRule, setEnabledRule } from '../../src/extensions/registry';
+import { defineExtension, enabledExtensions, extensionsAsked, problemsWith, resetEnabledRule, setEnabledRule } from '../../src/extensions/registry';
 import { installedExtensions } from '../../src/extensions/installed';
 import type { Extension } from '../../src/extensions/types';
 
@@ -75,5 +75,16 @@ describe('the extensions in this build', () => {
     const ids = installedExtensions.map((e) => e.id);
     expect(ids).toEqual(expect.arrayContaining(['kill-ticker', 'heavy-planets', 'planet-lexicon']));
     expect(enabledExtensions(installedExtensions, '')).toEqual([]);
+  });
+});
+
+describe('an extension added from outside the files the build reads', () => {
+  it('is installed once by id, and is then among the ones that are on', async () => {
+    const { installExtension, installedExtensions } = await import('../../src/extensions/installed');
+    const outside: Extension = defineExtension({ id: 'from-elsewhere', title: { de: 'x', en: 'x' }, description: { de: 'x', en: 'x' }, observe: () => {} });
+    expect(installExtension(outside)).toBe(true);
+    expect(installExtension(outside)).toBe(false);
+    expect(installedExtensions.filter((e) => e.id === 'from-elsewhere')).toHaveLength(1);
+    expect(enabledExtensions(installedExtensions).map((e) => e.id)).toContain('from-elsewhere');
   });
 });
