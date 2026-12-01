@@ -32,6 +32,7 @@ Hosting, TLS, the relay's environment variables and how online play works are co
 - [docs/multiplayer.md](docs/multiplayer.md) – playing online (rooms, bets and fans) and running the relay
 - [docs/bets.md](docs/bets.md) – the round bet, escape pods, fans and calls in detail, with their constants
 - [docs/architecture.md](docs/architecture.md) – how `src/` is laid out and which folder may import which
+- [docs/extensions.md](docs/extensions.md) – adding a ticker, a menu page or a match of your own without changing the game's files
 - [benchmarks/README.md](benchmarks/README.md) – the benchmarks
 
 ## Development

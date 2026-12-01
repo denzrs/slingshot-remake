@@ -1,0 +1,452 @@
+# Extensions
+
+An extension adds something to the game without changing the game's own files: a ticker over the field, a page in the menu, a match of your own. It is a plain object in one file. The shape of it is **experimental**: it can change between versions, and an extension is rebuilt with the game.
+
+## What an extension can do
+
+An extension has an id, a title and a description in both languages, and any of these things it does:
+
+| Part | What it does | Example |
+| --- | --- | --- |
+| `observe` | Looks at every match that starts and shows something about it. It gets a read-only view of the match and a layer over the field. It reads, it never changes the game. | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts) |
+| `page` | Adds an entry to the menu's left rail that opens a page of the menu. | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) |
+| `mode` | Adds a card to the launcher that plays a match of its own, a subclass of one of the game's matches. | [`heavy-planets`](../src/extensions/bundled/heavy-planets.ts) |
+| `gameModes` | A game mode of your own, like Classic or the Solar System: offered in the setup and the create-room pagers, played offline and in rooms (see below). | [`double-stakes`](../src/extensions/bundled/double-stakes.ts) |
+| `powerUps` | Power-ups of your own: a pickup, armed with the key, carried by the next shot (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) |
+| `helpPages`, `help`, `preview` | Pages for the help screen, a text for each power-up and anomaly, and a scene that shows it (see "Help and tutorial pages"). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts), [`crosswind`](../src/extensions/bundled/crosswind.ts) |
+| `worldObjects` | Things in the world of your own: a mirror, a wall, a bumper, a portal pair, as real data of the world (see below). | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) |
+| `anomalies` | Anomalies of your own: a rule of the match that flies every shot with a mechanic (see below). | [`crosswind`](../src/extensions/bundled/crosswind.ts) |
+| `bonuses` | Extras of your own for a kill in a versus match, beside first blood, bounty and revenge: a pure function of a plain record of the kill (see below). | [`long-range`](../src/extensions/bundled/long-range.ts) |
+| `effects`, `sounds` | Effects (rings, sparks, flashes, callouts) and sounds for your power-ups and anomalies, on the display side only (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts), [`crosswind`](../src/extensions/bundled/crosswind.ts) |
+| `cpuLevels` | CPU levels of your own: a personality for a CPU seat, as numbers that tune the planner plus two pure hooks and lines to say (see below). | [`pilots`](../src/extensions/bundled/pilots.ts) |
+| `rules` | Rules of your own for the rules of a game: a switch, a choice or a set, on the rules page and in a room's rules (see below). | [`thick-air`](../src/extensions/bundled/thick-air.ts) |
+| `palettes`, `ships` | Colour sets for the players and ship designs, added when the game starts (see below). | |
+| `avatars`, `emblems`, `roomSymbols`, `roomColors` | The symbol a player shows, a tournament team's emblem, a room's symbol and colour, which other players see online (see below). | [`badge-pack`](../src/extensions/bundled/badge-pack.ts) |
+| `planetStyles`, `sunKinds` | Kinds of world and of sun of your own: how a planet or a sun looks in every look, where it turns up, what it plays like (see below). | [`prism-worlds`](../src/extensions/bundled/prism-worlds.ts) |
+| `looks` | A look of your own: how the playing field is drawn, chosen in Settings → Graphics (see below). | [`radar-look`](../src/extensions/bundled/radar-look.ts) |
+| `languages` | A language beyond German and English, offered in the language picker (see below). | [`language-nl`](../src/extensions/bundled/language-nl.ts) |
+| `start` | Runs once when the game starts: the place to put what the player chose last time back in force. | |
+
+The title screen is built from one list, `LAUNCHER_ENTRIES` in [`launcher-entries.ts`](../src/ui/screens/launcher-entries.ts): the rail on the left (`navigation`), the mode cards, the quick game and the daily challenge, the online cards and the tournament each have a place (a `slot`), and the game's own modes, rows and pages are entries in it like any other. The mode cards arrange themselves: up to three stand as they always did, and beyond that the rows are as even as they can be (four are two and two, five are three and two) and fill the width, so no row ends in one lonely card; the frame grows with them instead of squeezing the footer. A `page` or `mode` of an extension becomes an entry of the same kind, put into the rail or among the mode cards; read that file to see what the menu is made of.
+
+The three examples sit in `src/extensions/bundled/`. They are off until the page address asks for them: `/?ext=kill-ticker`, or several at once, `/?ext=kill-ticker,heavy-planets,planet-lexicon`. An extension that is not marked `optIn` is on without being asked.
+
+## Write one
+
+Add a file to `src/extensions/local/` that exports an extension as its default. The build picks up every file in `bundled/` and `local/` when it starts; there is no list to keep.
+
+```ts
+import { defineExtension } from '../registry';
+
+export default defineExtension({
+  id: 'shot-counter', // lower case, digits and hyphens: the name in ?ext=
+  title: { de: 'Schusszähler', en: 'Shot counter' },
+  description: { de: 'Zählt die Schüsse eines Spiels.', en: 'Counts the shots of a match.' },
+  optIn: true,
+  observe({ match, overlay }) {
+    let shots = 0;
+    const label = document.createElement('div');
+    overlay.append(label);
+    match.on((event) => {
+      if (event.type === 'fire') label.textContent = String(++shots);
+    });
+  },
+});
+```
+
+The `match` of an observer lists the players (`players()`: name, colour, team) and sends the match's events (`on`, the `GameEvent` type in [`match-types.ts`](../src/game/match-types.ts)). `overlay` is a layer over the field that lets every click through; it goes away with the match. Return a function from `observe` to clean up what you started, such as timers: it runs once when the match ends.
+
+A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
+
+## A single-player run of your own
+
+A mode can return a `ChallengeMatch` (the daily challenge's kind of match: one pilot, stationary targets, a limited number of shots, sector after sector) and change what makes a run what it is, by subclassing it:
+
+| What | How |
+| --- | --- |
+| Where the worlds come from | override `makeSector(index)`. By default a world is built from the sector's description in the `Challenge` (`buildSector`); a run can hand back endless waves, fixed levels or a world laid out by hand. A run that is not the daily asks for its worlds anew on a retry |
+| How many sectors | override `sectorCount()`; 0 is a run that goes on until its objective ends it |
+| What a sector asks and pays | set `objective` ([`objective.ts`](../src/game/objective.ts)): `verdict` (when a sector is over: `cleared`, `outOfShots`, `selfHit`), `points` (what a hit pays), `bonus` (what a sector pays when it ends), `endsRun` (whether that ends the whole run). The default, `CLEAR_TARGETS`, is the daily challenge's own |
+| What the run is called | override `heading()`: the title and the line under it, in the field's heading and on the pause page |
+| Whether it is the day's | set `reportsAsDaily = false`. A run that does is recorded as the daily result and ends on the daily's card; one that does not never touches the daily's records or board |
+| How it ends | give the mode an `end(app, match)` that returns a `Screen`. Without one a run ends on a plain result card (`runResultScreen`: title, score, sectors cleared, fly again) |
+
+The score of a run is `total`, the pilot's points: what the objective pays for hits and sectors.
+
+## Remembering things
+
+`extensionStore(id, { version, fallback, check, migrate? })` ([`extension-store.ts`](../src/data/extension-store.ts)) gives an extension one blob of JSON under a key of its own, with a version: `read()`, `write(value)` (false when it was not kept: storage blocked or full, or over 200 KB), `clear()`. A stored value of an older version goes through `migrate`; one that is broken, of a newer version or turned down by `check` is replaced by `fallback()`. Without working storage the value is kept for the visit.
+
+## A world laid out by hand
+
+`layoutSector({ planets, holes?, pilot, targets, shots, rules? })` (in [`sim/challenge.ts`](../src/sim/challenge.ts)) makes a sector with everything where it was put, in place of one grown from a seed: return it from `makeSector`. A planet takes a place, a size, and optionally a density, a style (exactly as given) and a seed for its looks. `layoutProblems` says in words what is wrong with a layout (a target in a planet, outside the field, no target, no shot); `layoutSector` throws on one. The targets are not proven reachable by default, so `solutions` is empty: that is up to whoever lays the sector out, or to the proof below.
+
+### Proving a world
+
+`proveSector(sector, options)` ([`sim/challenge.ts`](../src/sim/challenge.ts)) flies real shots to find a way to each target and returns a `SectorProof`: per target `reachable` and a witness `shot` (`angle`, `power`) with the `window` in degrees that still hits, the `unreachable` targets, and `problems` in words (`Target 2 cannot be reached with these rules.`). It is pure and deterministic, and bounded: at most `budget` flights (6000 by default, about half a second when nothing is found; the witnesses' windows add up to 18 each). It sweeps a grid of angles and powers (`angleStep`, `powers`), then closes in on the places where a shot passed closest to a target; shots a sector already knows (`sector.solutions`) are tried first, one flight each. A witness is a real shot, so *reachable* is certain; *unreachable* is only "no shot found", and `complete` is false when the budget ran out before the search was through (the message then says so).
+
+The proof flies the sector's own rules with `options.rules` laid over them, which is where mechanics from outside come in: `{ extra: true }` lets the mechanics of extensions act (as in a run that is not the daily), `extraAnomalies: ['mine:wind']` names the anomalies the match plays by. A world that a mirror makes solvable is proven with the mirror, one that a wall of its own makes impossible is reported.
+
+- **Riders.** `riders: ['mine:ghost']` tries each power-up of an extension, in this order, for a target no plain shot reaches. The first that unlocks it is named in the witness (`shot.rider`, `Solution.rider`) and in `notes` (`Target 2 can only be reached with the power-up mine:ghost.`). It is not a problem but a fact the author may want to act on (hand the rider out by `loadout`, or move the target). A target a plain shot reaches never names a rider; the game's own power-ups are not tried.
+- **Targets in a row.** A target that is only reachable once another is down has `shot.after` (the targets to clear first) and a note.
+- `layoutSector(layout, true)` (or `layoutSector(layout, options)`) keeps the witnesses in `solutions`. `checkLayout(layout, options)` is the editor's call: `layoutProblems` and the proof in one, never throws, and returns `{ problems, sector, proof }` (`sector` is null while the layout makes no sense).
+- A world grown from a seed is proven the same way: `proveSector(buildSector(spec), { rules })`. `buildSector(spec, { rules })` grows it under those rules, so every target is placed and proven with the mechanics acting; without `rules` it is the sector the daily has, unchanged.
+
+## Power-ups in a run
+
+A run that sets `usesPowerUps` to true holds power-ups as any match does: the key arms a plasma, piercing or preview, a splitter forks the shot on the fire press, a planet killer or a black hole is aimed and laid with fire (it costs no shot). They are not found on the field but handed to the pilot by `loadout(spec)`: the kinds in order, the next as soon as the hands are empty. The field's own pickups are off.
+
+## Mechanics on a flying shot
+
+`mechanics: [mechanic]` adds rules of a flight that hang on the step of the simulation ([`mechanics.ts`](../src/sim/mechanics.ts)). A mechanic has a name, `applies(shot)` (does it act in this shot? asked once, when the shot is made, never per step) and any of these stages, in the order the step runs them:
+
+| Stage | When | What it may do |
+| --- | --- | --- |
+| `force(shot, pull)` | after the pull of the planets and black holes | add to or scale the pull (`pull.ax += …`), a wind or a field |
+| `drag(shot)` | after the pull has changed the speed, before the shot moves | change `shot.vx`, `shot.vy` |
+| `touch(shot, fromX, fromY)` | after the shot has moved and met the edge, before it meets a ship or planet | move it or bend it (`shot.x`, `shot.vx`, …): a mirror; return `true` to swallow it (it ends as lost) |
+| `hit(shot, contact)` | the shot is in a ship, a planet or a black hole, or an object stopped it, and would end there | return `true` to let it through (armour, a gate, a ghost shot); a bounce is no end and is not asked |
+| `end(shot, end)` | the flight is over | learn how it ended, e.g. keep a count in `shot.memory`; it cannot change the end |
+
+`hit` and `end` run only when something happens, so a flight without contact pays nothing for them.
+
+A mechanic is a function of the shot, the world and what it keeps in `shot.memory(id, create)` (plain data, copied when the shot is forked, so a split shot has its own copy) and nothing else: no memory of its own, no dice, no clock. That is what lets a replay, a restored snapshot and the CPU's planning, which flies the same physics thousands of times, all agree. A flight in which no mechanic acts pays one check for them; the registry measures about 3 to 5 ns per mechanic that acts (`npm run bench:sim`), where the step itself takes 60 to 150 ns.
+
+A mechanic from an extension acts only in the flights of a match that stays on this device: a mode of an extension is one, an online game, a replay and the daily challenge never are, so what only one player has can never put a game out of step. The mechanic of a power-up is the exception, because the relay's list says what a room may lay (next section). The game's own (sudden death's ship pull is the first) act in every flight; the rest of the step (plasma, clouds, edges, hits) stays written into it: an extension adds rules beside the game's physics, it never changes how the game's own plasma, clouds, wormholes, defenses or storms behave. That is deliberate. `tests/golden/` holds what flights did when they were recorded; a change to the simulation that should leave them as they were must leave them green.
+
+`fieldLayers: [layer]` draws what the mechanic is: a layer has `draw(ctx, { world, time })`, in field units, over the planets and trails and under the ships, in the same matches the mechanics act in. A layer that throws is named once on the console and left out.
+
+## Things in the world
+
+A mechanic with a field layer fakes a thing: it keeps its own numbers and draws a picture, and the world does not know it is there. `worldObjects: [kind]` makes it real. An **object** is plain JSON in `World.objects` (`{ kind: 'mine:mirror', x, y, data: { length: 120, angle: 35 } }`, [`objects.ts`](../src/sim/objects.ts)), so it is made from the seed, copied with the world (`cloneWorld`), sent in a snapshot, flown again by the killcam and the replay, laid out by hand, proven by `proveSector`, planned around by the CPU, which flies the same physics, and saved in a map file. A world without objects has no `objects` key at all: its hashes are the ones the golden records hold, and the step does not cost a nanosecond more (a shot looks at `world.objects` once, when it is made).
+
+A kind is a name (`<extension id>:<id>`, in the extension `id` alone) and what an object of it does:
+
+| Part | What it does |
+| --- | --- |
+| `name` | In both languages, for an editor's list. |
+| `defaults` | What `createObject(kind, x, y, data)` fills in. |
+| `problems(object)` | What is wrong with an object, as a sentence each (`A mirror wall is between 24 and 520 long.`). `objectProblems` adds a place outside the field, data that is not plain JSON and a kind this build does not have. |
+| `covers(object, x, y, margin)` | Whether it occupies a point, so no ship or target is put on it (`layoutProblems`, generators). |
+| `force`, `drag`, `touch`, `end` | The stages of a mechanic, each given the object and its place in `world.objects` (`touch(shot, object, fromX, fromY, index)`). Same rules as a mechanic: a pure function of the shot, the object and `shot.memory`. A kind with none costs the step nothing. |
+| `draw(ctx, object, { world, time, flight })`, `drawIn` | In field units, over the planets and trails, under the field layers and ships, in every look. `drawIn: { forged: draw }` is a drawing for one look (by its id, an extension's look too); the rest use `draw`. `time` is the renderer's clock, `flight` the seconds the volley in the air has flown. A drawing that throws is named once and left out. |
+
+**It always acts, because it is in the world.** Unlike a mechanic from outside (which acts only where `rules.extra` is set), an object acts in every flight of the world it stands in: online, in a replay, in the daily if a sector has one. What keeps a game in step is not a switch but that the world arrives with its objects: the host makes it, the snapshot carries it. A kind this build does not have does nothing and is drawn as nothing; `unknownObjectKinds(world.objects)` names it, and the relay-side rule below keeps such a world from a client that lacks the kind.
+
+**Stopping and passing.** `touch` may bend or move the shot (a mirror: mirror `shot.x` and `shot.vx`, as the edge does). It may also return `true`: the shot stops there and ends as lost. A mechanic's `hit` is asked first, with `{ kind: 'object', index }` (`Contact`), and may let the shot through, as it may through a planet: [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts)-style riders pass walls. A bounce is no end and asks nobody.
+
+**Moving objects.** There is no `step(world, dt)`: nothing in the world changes during a flight, which is what lets the planner (thousands of flights), the volley, a guest and the killcam agree. An object that moves is a function of the flight's time: `touch` reads `shot.time` and works out where the bar is (`test:flicker` in `tests/sim/objects.test.ts` is one); `draw` reads `scene.flight`. What a kind wants to remember between steps goes in `shot.memory`, but note that a volley's snapshot does not carry memory yet, so a guest that restores one mid-flight starts it empty: keep a kind memoryless where you can.
+
+### Where objects come from
+
+- **A rule** (`rules: [{ …, objects(value) { return generator } }]`): when the rule's value acts (the same `acts` as its mechanic), every world of the match gets the generator's objects. This is the way into an online game, see below. `Match.worldObjects()` asks the rules; a mode that is a subclass of a match overrides it to add its own.
+- **A generator** is `(world, rng) => WorldObject[]`: it gets the world as it stands (to keep clear of planets, holes and ships: `clearOfBodies`) and dice of its own, drawn from the world's seed and the generator's place in the list, so it is the same on every client, a second generator does not move the first one's objects, and the dice the world itself was made from are never touched. What it makes badly (a kind this build lacks, outside the field, on a ship, a problem of the kind's own) is left out. With no generator, nothing is rolled and the world is the one it was. `generateWorld(seed, { objects: [...] })` takes them directly.
+- **A sector**: `buildSector(spec, { objects })` grows the world with the objects in, before the targets are placed, so every target has a witness shot flown with the objects acting; `layoutSector({ …, objects })` takes objects laid by hand, and `layoutProblems` says when a ship stands in one. [`MirrorRun`](../src/extensions/bundled/mirror-walls.ts) is a run that does the first.
+
+### A map file
+
+`serializeSector(layout, title?)` and `parseSector(text)` ([`sector-file.ts`](../src/sim/sector-file.ts)) are what a map editor saves and loads: a `slingshot-sector` JSON with a `version` (1; a newer file is turned down in words), the layout with its planets, holes, pilot, targets, shots, rules and objects (`kind`, `x`, `y`, `data`). `serializeSector` never throws and writes the same text for the same map. `parseSector` never throws either: it returns `{ layout, title, problems, unknownKinds, version }`. `layout` is null when the text is no map file (not JSON, another format, a newer version, too big: 96 KB at most; 40 planets, 24 targets, 200 objects) or lacks what a layout needs; otherwise it is the map, and `problems` says in sentences what is still wrong with it (`layoutProblems`: a target in a planet; an object that is no kind of this build, which is also in `unknownKinds`, so the editor can say "turn on the extension"). A map saved with an extension that is off is kept as it is and saved again unchanged.
+
+### Online
+
+Objects belong to the world the host makes from the seed, and every client flies that world, so **a kind may only be in a room's worlds when every client at the table has it**. That is the rule of the power-ups, anomalies and rules: the operator names what a room may have, clients say what they have, the table plays by the smallest set. Objects ride on the rules: an extension adds a rule with `objects` (`mirror-walls:mirrors`), the relay's operator names it (`EXTRA_RULES=mirror-walls:mirrors=choice:0|1|2|3`, [multiplayer](multiplayer.md)), and the rule falls back to its default for everybody when somebody at the table lacks it, so then no object is laid. Whoever has the rule has the extension and so the kind. The relay never sees an object: the host's snapshot carries `world.objects` as data, and a guest or somebody in the stands who comes without the rule is kept out of a game that plays by it, as with any rule. Nothing in the relay changed for this; a kind of object has no name of its own on the relay, because it is always bound to a rule.
+
+## Game modes of your own
+
+`gameModes: [mode]` adds games like Classic, Event Horizon and the Solar System, named `<extension id>:<id>` (`double-stakes:stakes`). A mode has a `title` and a `hint` in both languages, a `family` (the game's own mode it is built on: `classic`, `solar` or `horizon`), an optional `art` (whose picture stands for it, the family's by default) and `create(settings, options)`, which returns a **subclass of the family's match** (`ClassicMatch`, `SolarMatch`, `HorizonMatch`); `createMatch` calls `newMatch` itself. The family is what the rules page, the presets and the pictures are: a mode plays Classic's rules or the Solar System's, and an extension changes what is scored and how a round goes, never how a shot flies (the same decision as for mechanics). `createMatch` refuses a match that is not of its family.
+
+```ts
+gameModes: [{
+  id: 'stakes',
+  title: { de: 'Doppelte Beute', en: 'Double stakes' },
+  hint: { de: 'Jeder Treffer zählt doppelt', en: 'Every hit pays double' },
+  family: 'classic',
+  create: (settings, options) => new DoubleStakesMatch(settings, options),
+}],
+```
+
+[`double-stakes`](../src/extensions/bundled/double-stakes.ts) overrides `killPoints` and nothing else. **What a mode needs to play online:** the host runs the match and the guests rebuild it from the host's state patches (`snapshot()` / `restoreSnapshot()`, [`netsync.ts`](../src/net/netsync.ts)), so everything a guest has to see must be in the snapshot. The base match sends everything the modes share (players, world, trails, scores, power-ups, events); a mode that keeps state of its own overrides both and adds it, as `SolarMatch` does with the turn of its system. A mode with no state of its own (a scoring change, a world made differently in `startRound`: the world is in the snapshot) needs nothing. Keep the match a function of its seed, the room's rules and the turns, with no clock and no dice of its own, so a replay flies it again. `tests/game/snapshot-roundtrip.test.ts` and `tests/extensions/game-modes.test.ts` show how to test it.
+
+**Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
+
+**Online** a mode is the identity of a room, so the smallest-set rule of power-ups does not apply. The relay creates a room of it only when its operator named it (`EXTRA_GAME_MODES=double-stakes:stakes`, see [multiplayer](multiplayer.md)), and only a client that announced it (`?g=` on its address) can create, join or watch such a room. The room list shows the room to the others with a mark ("Braucht eine Erweiterung") and without a join or watch button, and a relay turns an attempt away with an error; a host cannot change a waiting room to the mode while somebody in it lacks it. A client that lacks a mode cannot fly a replay of its games either (the statistics list says so). The statistics keep each round under the mode's own name, and the page counts the modes of extensions together.
+
+## Power-ups of your own
+
+`powerUps: [powerUp]` adds power-ups, named `<extension id>:<id>`. A power-up lies on the field like the game's own (`weight`: how often, the game's run from 0.2 to 0.8), a ship holds one at a time, the key arms it and the next shot carries it and uses it up. What it does is a `mechanic` (the stages above, without a name and without `applies`: it acts in the shots that carry it); how it looks is a `color`, a `symbol(ctx, x, y, r)` and a `name` in both languages ([`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) lets a shot through planets with one `hit`). `cpuIgnores: true` makes a CPU leave it lying. A power-up of an extension is **never on by itself**: the standard rules lay only the game's own, and the power-up menu lists it once the extension is on.
+
+What may be in an online game is decided by the relay, not by the extension. The relay lays the game's own power-ups and the names its operator gave it (`EXTRA_POWER_UPS=mine:ghost`, see [multiplayer](multiplayer.md)); it refuses any other in a room's rules and in a report, so a client cannot invent one. Clients say which of them they have, and **a table plays by the smallest set**: when a game starts, the power-ups every client at the table has are laid and the rest of the host's choice is left out, so a table of players with and without your extension plays with what all can read (if nothing of the choice is left, without power-ups). Offline there is no list: whatever is registered can be chosen. A rider reaches the statistics too: the host's shot log names it in the shot's `rider` and `powerUp` (the relay accepts the names the operator gave it, like everywhere else), and the relay's facts say how often it flew and how often it hit (next section).
+
+### What a CPU does with it
+
+Without more, a CPU takes the power-up and arms it at once, and the next shot carries it whether that helps or not. `cpu: { wantsToArm(context) }` lets the power-up say when it is worth it (`PowerUpCpu` in [`powerups.ts`](../src/sim/powerups.ts)). A CPU with such a power-up keeps it back, plans its shot plain as ever, and then asks `wantsToArm` once. Without a `wantsToArm` (`cpu: {}`) it arms when the plain plan found no hit. On a yes the CPU arms the power-up and **plans again with the rider flown in every candidate shot**: the planner runs the same physics as the shot will, so the mechanic of the power-up acts in the plan as it will in the flight, and the new plan is the one it fires. If that plan finds no hit either, the CPU takes its plain plan back and keeps the power-up for a later shot; the power-up is spent only by a shot it rode. On a no it simply keeps it.
+
+The `context` is plain data and a pure function of it, so a decision is the same in a replay and a test: the `world`, the `shooter`, the CPU's `level` (`easy`, `medium`, `hard`, `hawking`), the `enemies` and `friends` as seats, the `rules`, the `plain` plan (`aim`, and `blind`: the finished plan hits nobody) and `fly(aim, withRider)`, which flies one shot in the real physics, plain or carrying the power-up. A decision may ask different things of different levels, so they still differ: [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) is armed by every CPU when its plan is blind, and by all but the easiest when a planet stands on the line to the nearest enemy. The question is asked once per plan and only while the power-up is held, so a match without such a power-up plans exactly as before, and one with it pays at most a second plan per shot that decides to use it (`tests/game/cpu-extension-powerups.test.ts` pins both).
+
+What a power-up that is aimed and laid (a placement) would tell the CPU is not part of this yet: the power-ups of an extension are riders only.
+
+## Anomalies of your own
+
+`anomalies: [anomaly]` adds anomalies, named `<extension id>:<id>`. An anomaly is a rule of the whole match, chosen in the anomalies menu among the game's own and on from the first shot to the last: every shot of a match that chose it flies with its `mechanic` (the stages above, without a name and without `applies`). It has a `color`, a `symbol(ctx, x, y, r)` and a `name` and a `hint` in both languages, which the alarm at the start of a match, the round's chips and the rules pages show like those of the game's own ([`crosswind`](../src/extensions/bundled/crosswind.ts) pushes every shot to the right with one `force`). It is never on by itself: a new game starts with none, and a saved choice that the build no longer knows is dropped. A CPU needs nothing more to cope with one: it plans every shot in the physics of its match, so the mechanic of a chosen anomaly acts in the plan as in the shot, and the shot it picks is the one that hits in the crosswind (`tests/game/cpu-extension-powerups.test.ts`).
+
+Online it follows the power-ups' rule: the relay lays only the anomalies its operator named (`EXTRA_ANOMALIES=mine:wind`, see [multiplayer](multiplayer.md)), refuses any other in a room's rules, and **a table plays by the smallest set**: the anomalies every client at the table has, beside the game's own. The mechanic acts wherever a match chose the anomaly, so a client without the extension must not be at the table of a game that uses it (the relay keeps it out of the stands of such a game).
+
+## Extras for the Wertung
+
+`bonuses: [bonus]` adds extras to the scoring of a versus match, named `<extension id>:<id>`: what a kill of an enemy pays on top of its points, as first blood, the bounty or revenge do. A bonus is a pure function of what happened:
+
+```ts
+bonuses: [{
+  id: 'far-hit',
+  name: { de: 'Fernschuss', en: 'Long range' },
+  hint: { de: 'Ein Treffer aus über der halben Feldbreite.', en: 'A hit from more than half the width of the field.' },
+  color: '#7fd1ff',
+  points: 150,
+  detect: ({ shot }) => !shot.stray && shot.distance >= 700,
+}],
+```
+
+`detect(context)` is asked once for every kill of an enemy (not for a self-hit or a teammate; the daily challenge pays no extras at all), after the game's own extras and before the kill is noted. It says `false` (or 0) for nothing, `true` for the bonus's `points`, or a number of points. Whole points, 1 to 2000 for one kill, times what the round's points count for (a jackpot round pays double) and the share of a melted shot, rounded, as for the game's own extras. It can only add: there is no way to take points away, and `SCORING` itself stays closed, so a hit's own points are never replaced. A bonus that throws is named once on the console and counts as no.
+
+The `context` ([`BonusContext`](../src/game/bonuses.ts)) is frozen, plain data, the same on every machine:
+
+| Field | What it tells |
+| --- | --- |
+| `mode`, `round`, `rounds`, `turn`, `seconds` | The match's mode, the round from 1 (and how many there are, 0 if endless), the volley of the round the kill is in, and the seconds since the round began |
+| `killer`, `victim` | A seat: `id`, `team`, `score` as the volley went up, `shots` fired this round, `kills` (enemies taken this round before this one), `cpu` |
+| `shot` | `power`, `angle`, `rider` (`plasma`, `piercing`, `preview` or an extension's power-up, else null), `plasma`, `piercing`, `stray` (a defense's missile that lost its shot), `fused`, `style` (the trick shots it made: `swingby`, `bank`, `graze`, `photon`, `airtime`), `swingbys`, `time` (seconds in the air), `length` of its path and `distance` from the shooter's ship to the victim's |
+| `firstKill`, `kills` | Whether it is the round's first enemy kill, and the enemy kills so far this round as `{ killer, victim }` |
+| `scores`, `payFactor` | Everybody's score as the volley went up; what the round's points count for |
+| `paid` | The game's own extras this kill pays (`firstBlood`, `bounty`, …), to make a bonus that only fits where none does |
+| `field` | The size of the field |
+
+So a bonus can ask whether a kill was a bank shot (`shot.style.includes('bank')`), came with a rider, took the leader (`scores[victim]` against the others) or was the third kill of a round (`killer.kills === 2`). It is a function of this record and nothing else: no clock, no dice, no memory of its own, so a test calls it with a record and gets the same answer. What an end-of-round extra (the comeback) or a card's mark (what a kill would pay) says is not part of it yet: a bonus is paid per kill and has no mark.
+
+It is shown where the game's own extras are: the callout over the kill, in the bonus's own name and colour; the round's report to the relay (`bonuses`, with the name); and a block "Extras aus Erweiterungen" on the match's statistics page with what each paid to whom. With no bonus registered the match asks nothing and pays nothing for it: golden records are the same.
+
+**Online.** The points are the host's, like all points: it detects and pays, and the guests are told by the `bonus` events. The relay accepts a bonus name in a report when it is one of the game's own or one its operator named (`EXTRA_BONUSES=long-range:far-hit`, see [multiplayer](multiplayer.md)), clients say which they have (`?w=`), and **a table plays by the smallest set**: `game_start` names the bonuses every client at the table has (`bonuses`), and the host's match pays those only. An online game never pays a bonus that this device alone has. A guest that meets a bonus name it does not have shows it by the name, uppercase, in the sodium colour; it never fails on it. A replay of an online game pays none.
+
+The statistics keep an extra by its name; the fact that names the most-paid extra ranks the game's own only (a fact numbers its kinds by their place in the game's list), and the points of an extension's extras are in the totals.
+
+## CPU levels of your own
+
+`cpuLevels: [level]` adds levels for a CPU seat, named `<extension id>:<id>`, next to Kepler, Newton, Einstein and Hawking. A level does not search for itself: the game's planner does ([`ai.ts`](../src/sim/ai.ts)), and the level changes what it aims at, how hard it tries and what it counts as a good shot ([`cpu-levels.ts`](../src/sim/cpu-levels.ts)). [`pilots`](../src/extensions/bundled/pilots.ts) has a daredevil and a careful one.
+
+| Field | |
+| --- | --- |
+| `name`, `hint` | In both languages. The name is on the seat's picker, the hint its tooltip. |
+| `base` | `easy`, `medium` (the default) or `hard`: the level it is built on. It takes that level's numbers, search and way of handling power-ups, and is what the level plays as where its extension is missing. Hawking is not a base: its search flies whole trick shots and costs more. |
+| `plan` | Numbers that replace the base's: `angle` and `power` (aim error on the first shot), `decay` (how fast it learns), `selfMargin` (how close to home a shot may pass), `powerFrugality`, `optimizeHitPower`, `distanceBias`, `grudge`, `pickupAppetite`, plus `effort` (the share of the base's search it does), `lookahead` (seconds of flight) and `focus` (see `chooseTarget`). Each has bounds (`CPU_PLAN_BOUNDS`); an extension with a number outside them is left out with a message, and a number that gets in anyway is moved to the nearest end. |
+| `chooseTarget(context)` | The enemy it wants this shot (a seat) or `null`. The sweep then aims at that enemy `focus` times more often than at the others. It still takes a hit on any enemy it finds. The `context` has the `world`, the `shooter`, the living `enemies` (seat, position and distance, nearest first), the `friends`, the shots fired this round (`attempt`) and who hit this CPU last (`grudgeTarget`). |
+| `scoreShot(context, candidate)` | A number added to the planner's cost of one candidate shot (lower is better): re-ranks what it found. The `candidate` is the aim, whether it `hit`, how it ended, how close it came to the enemies and to home, and how many pickups and enemy cannons it met. It can never turn a miss into a hit or a hit into a miss, never excuse a shot that would kill the CPU or a teammate, and is cut to ±1000. |
+| `banter` | Lines for `nearMiss`, `kill`, `died` and `ownGoal`, in both languages (`{name}` is the enemy's name). A kind left out is said in the base level's voice. |
+
+Both hooks are pure functions of what they are given, like `wantsToArm`: no dice, no clock, never a change to the `world`. That is what keeps a seeded match the same in a replay and in a test. A hook that throws or answers something that is not a number (or a seat) is named once on the console and counts as not there.
+
+**What it costs.** A level can only think less than its base: `effort` runs from 0.2 to 1, and `lookahead` is at most what the match allows. The hooks run per candidate (`scoreShot` for every shot the planner flies, a few hundred a plan), so keep them cheap. The game's own levels pay nothing for any of this: they have no hooks, the search is unchanged and `tests/golden/` stays as it was. `npm run bench:sim` shows what planning costs.
+
+**Where it can be chosen.** On the players page and in a room's CPU seats, after the game's four, once the extension is on. The choice is saved with the seats. A saved seat whose extension is not on is kept (it plays as Newton and shows as "Extension CPU", or "Erweiterungs-CPU") until the extension is back or the player picks another; a seat that is not even spelled like a level is replaced by the default.
+
+**Online.** The host's page plays the CPUs, so a level only has to be in the host's build. What travels is its name, and the relay checks it like every name an extension brings: it seats a level only when its operator named it (`EXTRA_CPU_LEVELS=pilots:daredevil,pilots:careful`, `RELAY_EXTRA_CPU_LEVELS` in the deploy, see [multiplayer](multiplayer.md)). The relay names the seat after the level ("Daredevil"). A client without the extension shows that name and a neutral label for the level and never refuses a room for it; a host without the extension plays the seat as Newton. There is nothing to announce and no smallest set.
+
+## Effects and sounds
+
+A power-up or an anomaly can show and sound what it does. `effects` on it is an object of handlers; each gets an `fx` (a few pieces to draw with, below) and what happened. `sounds: { name: spec }` on the extension names the sounds `fx.sound(name)` plays. Handlers run on the display side only and never change the match, so they cannot put an online game out of step.
+
+| Handler | When | Gets |
+| --- | --- | --- |
+| power-up `spawn`, `fade` | the pickup appears on the field, or runs out | its place |
+| power-up `pickup` | a ship takes it | where it lay, the seat, its colour and the ship's place |
+| power-up `fire`, `end` | a shot that carries it leaves the ship, and its flight is over | the shot (seat, colour, place, velocity); `end` also how it ended (`ship`, `planet`, `hole`, `lost`, `timeout` …) |
+| `note` (power-up and anomaly) | the mechanic called `shot.note(kind, value?)` | a plain record at the shot's place (`ShotNote`) |
+| anomaly `alert` | the alarm that opens the match (every round in Mayhem) | the size of the field |
+| anomaly `fire`, `end` | every shot of a match that chose it | as above |
+
+`spawn`, `fade` and `pickup` may return `'replace'` to leave out the game's own burst and sound for that event (`ghost-shot` does, for a pickup of its own look); otherwise theirs happens as well.
+
+`fx` ([`extension-fx.ts`](../src/render/extension-fx.ts)) is not the renderer: `burst` (sparks), `ring`, `flash` (a fireball), `beam` (a streak), `callout` (text, or a `{ de, en }` pair), `shake` and `sound`, all in field units and `#rrggbb`. Every size is held to a limit and every kind spends from a budget of a frame (`FX_BUDGET`), so a handler that fires for forty shots cannot flood the field. Sparks and fireballs follow the player's particle setting, `shake` the reduced-motion one.
+
+**A mechanic stays a pure function.** It does not draw or play anything. If it wants an effect it calls `shot.note('through')` (at most 16 wait to be taken, and nothing is kept unless a handler listens: the flight the CPU plans pays nothing), and the display turns the note into a `note` handler call. The simulation never reads a note, so the flight is the same with or without it.
+
+**Sounds.** A sound is either tones and noise, as the game's own are (`{ tones: [{ from, to, dur, vol, type, at }], hiss: [{ from, to, dur, vol, at }] }`, at most 8 and 4, 3 s long, 20 to 12000 Hz), or a recording that ships with the extension (`{ url }`, from `import url from './boom.ogg'`; it loads when the match starts, and if it is late on its first play it is skipped after a second). They are game sounds: they follow "Spielsounds", play nothing where there is no audio, and the same sound is not played twice within 40 ms. The registry ([`sound-registry.ts`](../src/platform/sound-registry.ts)) only keeps the names; where a sound is finally played is a `SoundOutput` (`setSoundOutput`), which the game's `Sound` is.
+
+**What an online guest sees.** Nothing new goes over the wire. A pickup's events already carry the power-up's name; the host's snapshots carry each shot's rider and the guest carries the flight on itself (and so produces the notes), so a client that has the extension derives the same calls: it sees and hears what the host does. A guest turns a note into an effect once even though a fresh snapshot makes it fly some steps again (by the shot's time). A client without the extension has no handler and sees the game's own pickup effect and nothing else; it cannot sit at a table that lays an anomaly of the extension anyway. A killcam does not call the handlers again.
+
+With no handler registered the game pays nothing: the events, the frame and the alarm return at a check.
+
+## Rules of your own
+
+`rules: [rule]` adds rules to the rules of a game, named `<extension id>:<id>`. A rule is one of three kinds, and a value out of what it offers:
+
+| `kind` | Value | `options` | The rules page shows it as |
+| --- | --- | --- | --- |
+| `flag` | `true` or `false` | none | a switch |
+| `choice` | one of the options | all whole numbers or all words (lower case, digits and hyphens, starting with a letter) | a bar for up to four words, otherwise a slider |
+| `set` | some of the options, each once, in the options' order (may be none) | words | tiles |
+
+A rule has a `default` (a legal value), a `label` and a `hint` in both languages (the hint is the tooltip on the label), `optionLabels` for the words and numbers it offers (`{ heavy: { de: 'Dick', en: 'Thick' } }`; an option without one is shown as it is), a `group` (the block of the rules page: `match`, `field`, `shots`, `twists`, the default, or `online`, which is only in the rules of an online room) and optionally `modes` (the game modes it exists in). Written wrong, the extension is left out and the console says what is wrong (`extraRuleProblems`).
+
+The values live in `rules.extra`, a record from the rule's name to its value, beside the closed table of the game's own rules (`RULES` in [`roomRules.ts`](../src/data/roomRules.ts)), not in it, and not in the relay's contract. **Only values that differ from the default are in `extra`; a rule that is missing has its default** (`extraValue(extra, id)` reads it that way), and `extra` itself is missing when no rule differs. Settings, presets and rooms save and send `extra` as they do the rest of the rules. `roomRulesFrom` drops every rule the build does not have and every value that is not legal, so a saved rule of an extension that is switched off is gone the next time the settings are saved. The settings are read before the extensions start, so what was saved for a rule is put back when the rule is registered (`restoreExtraRules`).
+
+What the rule does is up to the extension. A rule with a `mechanic` (the stages above, without a name and without `applies`) acts in every shot of a match whose rules give it a value for which `acts(value)` is true (by default: a switch that is on, a choice that is not its default, a set that is not empty). The mechanic reads the value from `shot.rules.extraRules['<extension id>:<id>']`, which holds only the values that differ from the default, so use `extraValue` for the default when it matters; [`thick-air`](../src/extensions/bundled/thick-air.ts) is a choice of "none, light, heavy" whose `drag` stage slows every shot by it. A rule needs no mechanic if something else reads its value: a mode, an observer or a power-up of the same extension can take it from the match's settings (`match.settings.extra`).
+
+Unlike the mechanics of a mode, the mechanic of a rule acts online too, for the table's smallest set can only have a rule that every client has (next paragraph). The daily challenge, training and replays of games that never had the rule fly without it.
+
+**Online** a room has a rule only when the relay's operator named it, with the shape of its value: `EXTRA_RULES=thick-air:drag=choice:none|light|heavy` (`extension:name=flag`, `=choice:a|b|c` or `=set:a|b|c`, several separated by commas, see [multiplayer](multiplayer.md)). The relay refuses a room's rules that name any other rule or give one an illegal value, so a client cannot invent one, and it does not know a default: it takes the values that differ from it and nothing else, so the operator's list needs only the shape, and the default is the extension's own. Clients say which rules they have, and **a table plays by the smallest set**: a rule that somebody at the table (the host, the guests, the stands) lacks is at its default for everybody in the game's rules, and the rest keep the host's values. The lobby says which rules fall away and for whom, as it does for power-ups. A running game that plays by a rule keeps out of its stands whoever lacks it.
+
+## Colour sets and ship designs
+
+- `palettes: { name: palette }` adds colour sets (`Palette` in [`palette.ts`](../src/data/palette.ts): six player colours, three teams of three shades, a drone colour, all as `#rrggbb`). They are named `<extension id>:<name>` and chosen with `choosePalette(name)` (null for the game's own). The colour-blind setting always wins over a chosen set.
+- `ships: [design]` adds ship designs (`ShipDesign` in [`ship-designs.ts`](../src/render/ship-designs.ts): an `id` and a `ship(ctx, color, time, thrust, phase)` that draws in the ship's own frame, nose along +x, as a look's does). They are named `<extension id>:<id>`. `chooseShipDesigns(seat => id | null)` says which seat flies which; null leaves a seat to the look. A design is drawn in every look, so keep it cheap: it runs for every ship every frame.
+- Put the player's choice back in `start`, from the extension's store.
+
+## Avatars, emblems and room looks
+
+`avatars`, `emblems`, `roomSymbols` and `roomColors` add to what other players see of you: the symbol beside a player's name in the lobby, the HUD and the tournament, a team's emblem, and a room's symbol and colour (also a team's colour). Each has an `id` (the extension's id goes in front: `badge-pack:fox`), a `name` in both languages and, to draw it, `paths`: SVG path data on a 24 × 24 grid, one string per shape, cut-outs as holes (even-odd), tinted in the colour of whoever wears it, exactly as the game's own are drawn (`AVATAR_PATHS`). A colour is a `color` as `#rrggbb` instead. There are no images: a picture could not take the player's colour, and the HUD draws an avatar from a cached `Path2D` that costs nothing a frame. The pickers (the lobby's profile and look dialog, the tournament's team card) list the ones the client has after the game's own.
+
+```ts
+avatars: [{ id: 'fox', name: { de: 'Fuchs', en: 'Fox' }, paths: ['M2.5 3 8 7.2c1.2-.5 …Z'] }],
+roomColors: [{ id: 'sunset', name: { de: 'Abendrot', en: 'Sunset' }, color: '#ff7a45' }],
+```
+
+**Online** the relay's operator lists them (`EXTRA_AVATARS=badge-pack:fox`, `EXTRA_EMBLEMS`, `EXTRA_ROOM_SYMBOLS`, `EXTRA_ROOM_COLORS`, see [multiplayer](multiplayer.md)). A client announces what it owns in its address and can use only that. Everybody at the table gets the name as it was picked.
+
+**A client without the extension sees a stand-in.** It draws a built-in avatar, emblem, symbol or colour chosen by a hash of the name (always the same for the same name, from a short list of calm ones), shows its name as that stand-in's, and is never refused or crashed by a name it does not know. `avatarPaths`, `emblemPaths`, `roomColorCss` and the lobby's icons do this; code that draws one of these goes through them and never indexes `AVATAR_PATHS` with a name from the wire. A saved choice whose extension is not in this visit keeps its name in the settings and goes out as the game's default until the extension is back.
+
+**Why a ship design or a colour set is not sent.** Both stay a choice of this device, like a look. A ship design is drawn in the field for every ship every frame, so showing a stranger's would need its drawing in every client (or a stand-in per frame) and a new field on every seat in `room_update`, `game_start` and the host's snapshots: a wire change across the relay's room code for something no rule depends on. A colour set is worse: the seat colours are what a game reads players by (teams, the kill ticker, a colour-blind setting that always wins), and two clients that paint the same seat differently would make a table's talk of "the red one" wrong. The avatar and the room's colour already tell others who you are; a design or a set is for your own eyes.
+
+## Planet styles and sun kinds
+
+A planet style is a kind of world of your own, named `<extension id>:<id>` like the game's `rocky` or `lava`; a sun kind is the same for the sun of a Solar System (the game's are yellow, orange, red, blue and pulsing). A world holds one only when a match asks for it. Every other world, for every seed, is the game's own, byte for byte.
+
+```ts
+planetStyles: [{
+  id: 'prism',
+  name: { de: 'Prisma', en: 'Prism' }, hint: { de: '…', en: '…' },   // in the planet lexicon
+  tints: ['#9fd8e6', '#b9b6f0'],            // the colours a planet of it may have
+  weight: 0.5,                              // share of the planets that fit; 0 (default): never by itself
+  from: ['rocky', 'ice'], radius: { min: 20 }, solar: true,   // optional: which planets may become it
+  density: { min: 1.1, max: 1.8 },          // optional: replaces the 0.75 to 1.3 the game draws
+  durability: 2,                            // optional: times the hits it takes under Unstable
+  art: { like: 'crystal', paint(ctx, { radius, seed, tint, look, ps }) { … } },
+}],
+sunKinds: [{ id: 'violet', ..., from: 'blue', weight: 0.9, ramp: […], beat: 'pulsing' }],
+```
+
+**Looks.** `art.like` names one of the game's styles. Every look draws the planet as that style, with its own textures, light and motion, so the style works in Simple, Forged and Holo without a painter for each. `art.paint` draws once over it, in field units with the planet's middle at (0, 0), clipped to the disc unless `art.reach` (1 to 3, as a multiple of the radius) lets it draw a ring or halo. The result is one sprite per planet, cached and stamped like the game's own, so a frame without such a planet costs nothing and one with it costs a `drawImage`. `paint` is static: for motion, pick a `like` that has it. A sun kind is one of the game's (`from`) with the fields it changes (`ramp`, `corona`, `glows`, `core`, `loops`, `chromosphere`, `wash`, `holo`, `spots`, `reach`, `grain`, `churn`, `beat`: steady, pulsing or flaring), drawn by every look.
+
+**Generation.** The match asks by name: `new SolarMatch(settings, { worldStyles: { planets: ['my-ext:prism'], suns: ['my-ext:violet'] } })` (`MatchOptions`). Planets keep their places, sizes and seeds; the roll for each planet comes from its own seed, never from the world's random stream, so only the dress of some changes. `weight` is the share of the planets that fit `from`, `radius` and `solar`. `density` is mapped onto the range you give, so the world's layout does not move, and `durability` becomes `planet.tough`. A planet laid by hand takes any style (`layoutSector`, `PlacedPlanet.style`); an explicit density is kept. A sun of an extension's kind is a sun whose seed is 2^31 or more: the top 11 bits name the kind, the low 20 keep the seed, and two names that read the same there are refused when the second is registered.
+
+**In the data.** A planet's `style` is a string and `tough` a number; the sun's kind is in its seed. Snapshots, replays and `structuredClone` carry them as they are. A style this build does not have (a replay, an old snapshot) is drawn as one of six plain worlds of the game's (`fallbackStyle`: the same for the same name, in every look) and never throws. Its colours are those of that stand-in.
+
+**Online.** The relay's operator names the styles (`EXTRA_PLANET_STYLES=my-ext:prism`) and the sun kinds (`EXTRA_SUN_KINDS=my-ext:violet`); a client says which it has (`?p=`, `?k=` on its address); `game_start` carries those every client at the table has (`planetStyles`, `sunKinds`) and each client asks for exactly those. Every client builds the world from the seed, so a client without a style would lay another world: it falls away for the table instead. Nothing is a rule of the room, so the host chooses nothing, and a table that names none lays the game's own worlds. See `docs/multiplayer.md`.
+
+[`prism-worlds`](../src/extensions/bundled/prism-worlds.ts) is the example (`?ext=prism-worlds`: a mode with glassy planets and a violet sun). The planet lexicon lists the styles and sun kinds of every extension that is on, and `/dev/planets.html`, `/dev/suns.html` and `/dev/looks.html` show them in every look with `?ext=name`.
+
+## Looks
+
+`looks: [look]` adds looks, named `<extension id>:<id>`. A look is how every element of the playing field is drawn (Einfach, Forged and Holo are the game's own); the picker in Settings → Graphics lists the ones an extension adds after them.
+
+```ts
+looks: [{
+  id: 'scope',
+  title: { de: 'Radar', en: 'Radar' },
+  extends: 'classic', // a built-in look, or one an extension added before this
+  painter: { ship, shot, backdropArt }, // only the elements that differ
+}],
+```
+
+- `painter` is a `Partial<LookPainter>` ([`painter.ts`](../src/render/looks/painter.ts): one method per element, in field units). With `extends`, every element it leaves out is drawn as the look it extends draws it, so a look can change one ship and nothing else. Without `extends` it must draw all of them (the registry names the missing ones). A key that is no element, or of another kind than the engraved look's, is refused.
+- `title` is the name in the picker, in both languages. A `note` in the painter is the line in the gallery; left out, it is the extended look's.
+- Draw cheap. Whatever is painted once belongs in `backdropArt` and `border` (they are built into the plate when the window is sized, so a frame pays nothing for them); `sky` and `post` run every frame. A ship runs for every ship every frame. Sprites over live drawing: the game's own looks cache what they can.
+- Look at it beside the others on `/dev/looks.html?ext=name` and in a game with `?ext=name`.
+
+**A look is a device preference and nothing else.** It changes pixels only, in the player's own window. It is never sent to the relay or to the other players, no room rule, message or statistic carries it, and the simulation never reads it (`Settings.look` stays in this device's storage; the `RoomLook` of the lobby is a room's emblem and colour, another thing). Two players at one table can each play in a different look, and a client without your extension plays any game as before.
+
+**A look that is not in this build.** The saved choice keeps its name (a visit without `?ext=name` does not wipe it), but this build draws the Simple look, and the picker shows that, until the extension is back; then the choice takes effect without a click. The first-run picker offers only the game's own looks. Nothing in the game changes for the built-in looks: they are found by name as before, and an extension's painter is only called while that look is chosen.
+
+## Languages of your own
+
+`languages: [pack]` adds a language beyond German and English. It stands beside them in the language picker (the title screen's switch, Settings, the introduction), under its own name, and is remembered like them. [`language-nl`](../src/extensions/bundled/language-nl.ts) is the example: about fifty menu texts in Dutch, switched on with `/?ext=language-nl`.
+
+```ts
+languages: [{
+  id: 'nl',               // short lower case code (nl, pt-br): what is saved and what the page's `lang` says. Not de or en
+  name: 'Nederlands',     // the language in itself, so it can be found from any language
+  locale: 'nl-NL',        // for dates and numbers; by default the id
+  strings: { 'common.back': 'Terug', 'players.player': 'Speler {n}' },
+  plural: (n) => (n === 1 ? 'one' : 'other'), // optional; by default the locale's own rules
+  format: { decimal: ',', integer: (n) => String(n) }, // optional; by default the locale's
+  fonts: [{ family: 'body', url: cyrillicWoff2, unicodeRange: 'U+0400-04FF' }], // optional, see below
+}],
+```
+
+- **Strings** are typed by the game's own keys (`Key`, the English table in [`i18n.ts`](../src/platform/i18n.ts)), so a typo is a compile error. A pack is partial: **a key it lacks is English, never a raw key**. The pack's table is English with its strings laid over, built when the language is first chosen, so `t()` costs what it did (`npm run bench:i18n` measures it; a lookup is one property read).
+- **What is checked** when the game starts: an id that is not well formed, a taken id, no name, `direction` other than `'ltr'`, a locale that is none and a font without a `unicodeRange` keep the pack out (the extension is left out with them, as for every other part). A key the game does not know and a text whose `{placeholders}` differ from the English one (`{n}`, `{name}`) are left out of the pack; the console names all of them as one list per kind, and English shows there. A pack for JSON-sourced strings gets the same check. `tests/extensions/language-missing.test.ts` registers every pack in the build and fails on a problem; `npm run lang:missing` prints how much of the game each pack covers, `LANG_MISSING=nl npm run lang:missing` the keys still English, `LANG_MISSING=nl:english …` with the English text beside each.
+- **Counts.** `tn()` asks the pack's `plural(n)` (`zero`, `one`, `two`, `few`, `many`, `other`) and takes the table's `.one` or `.other`; a language with more forms adds keys `lineup.human.few` and `.many` to its strings (the keys that come in pairs: `ExtraPluralKey`), checked against the `.other` text. A form it lacks is `.other`.
+- **Right to left is out of scope.** The layout is not mirrored; a pack with another `direction` is refused.
+- **The choice.** It is saved in `settings.language` like German and English. The settings are read before the extensions start: a saved language the build does not have yet is kept, the browser's language (German or English) is spoken meanwhile, and when the pack registers the page switches to it. A visit without `?ext=` keeps the saved choice and speaks the browser's language; the first visit never picks a pack by itself (the browser's language chooses between German and English only).
+- **`LocalText` takes more codes.** `{ de, en, nl }`: a title, hint, name or option label an extension gives is read in the language in force, otherwise English, then German (`localized()` in extensions, `pick()` in the game's own files; never `text[getLang()]`, which knows only German and English). `de` and `en` stay required. This holds for the names of power-ups, anomalies, looks, rules, CPU levels and so on that go through `pick`. `getLang()` returns the built-in language that stands in (English for a pack), `getLangCode()` the language itself; for dates and numbers use `intlLocale()` and `fmt`, `fmtInt`, `fmtNum`, not a hard-coded locale.
+- **What stays English.** The relay's own error messages (the ones a player can meet are keyed as `relay.*` and so translate with the rest; any other stays as the relay says it), and the privacy and terms pages (legal texts, German and English only). The CPUs' remarks (`banter.*`), the tutorial and the tooltips are ordinary keys and translate like the rest.
+
+**Fonts.** The game ships three families: B612 (body) and B612 Mono, both Latin only, and Big Shoulders Stencil Display (headings), Latin, Latin Extended and Vietnamese. So Dutch, French, Spanish, Italian, Portuguese and Scandinavian languages are fully covered. Turkish (ş ğ İ), Polish (ł ą ę ś ć ż ź ń), Czech, Romanian and Hungarian letters beyond Latin-1 are in the display font but **missing from the body and mono fonts**: they show in the system font, a different face in the middle of a word. Cyrillic, Greek, Armenian, Georgian and every other script are missing from all three. A pack brings what is missing with `fonts`: a woff2 file under the family it adds to (`body` is B612, `display` Big Shoulders, `mono` B612 Mono) and the `unicodeRange` it covers (`U+0100-017F, U+0218-021B` for Latin Extended-A, `U+0400-04FF` for Cyrillic). It is added to that family with `FontFace`, so it applies to the menus and the canvas alike, only for those characters (the game's own glyphs are never replaced), and it is fetched when the language is chosen and taken away when another is. Import the file so the build bundles it (`import url from './cyrillic.woff2?url'`). A font for the body and mono in one file works as two entries with the same url. Cyrillic text in the headings wants a `display` font too, with a similar condensed look.
+
+**Online.** The relay and the wire carry no language: a room, a lobby message or a report never says which language a client speaks, so nothing has to be agreed at a table and nothing is gated. Two players can each play in a different language. What a player types (names, chat) is not translated, and the CPUs' remarks are sent as the host's text in the host's language, as they were with two.
+
+## Rules
+
+- **Built in, not loaded.** An extension is part of the build. Nothing is fetched from an address at run time.
+- **Observers do not change the game.** They get a view without setters. What an observer does cannot put an online game out of step.
+- **A `mode` has no online play and no statistics.** A match started through `app.startMatch` stays on this device and is not reported to the relay. For play in rooms use `gameModes` (above). Do not touch `src/net/`, `server/` or the rules a room shares.
+- **Both languages.** Titles, descriptions and hints are given as `{ de, en }` (more codes may follow, see Languages of your own). A file that lacks one of the two is left out, with a message on the console.
+- **One bad extension does not stop the game.** One that throws, or whose id is taken, is named on the console and left alone.
+- **Styles.** An extension imports its own CSS file (`import './mine.css'`) and does not edit `src/style.css`.
+- **Layers.** `src/extensions/` sits above `ui/` and may import everything below it; nothing imports it except `main.ts` ([architecture](architecture.md)). `tests/layering.test.ts` checks it.
+
+## What the statistics make of it
+
+An extension adds nothing to the statistics by itself, and needs to do nothing: a relay that keeps statistics (`--stats`, see [multiplayer](multiplayer.md)) understands the names the operator gave it. A shot that carried your power-up is stored with it as its `rider` (the same text column that holds `plasma`, so an existing database needs no migration), a round's rules list your power-up and anomaly by name, and the relay makes four facts for each name from that, with no query written for it: how often the power-up flew and how often those shots hit, how many of the rounds with power-ups lay it, how many rounds were played with the anomaly, and how well shots hit with it on against none. They show on the statistics page and in the menu's ticker, worded with the names you registered (`name` of the power-up's and the anomaly's look), or with the id for a player whose build lacks your extension. The facts exist only for the names in `EXTRA_POWER_UPS` and `EXTRA_ANOMALIES`: a name the operator did not give the relay is refused in a report, so it has no row and no fact.
+
+There is no extension point for counters of your own, on purpose. The statistics are aggregates of what the game itself reports, with no player, no name and no free text in them. A counter of an extension would be a new field in the host's report and a new table, checked by the relay against every extension, and it is the one place where something that is not an aggregate (a counter per seat, a string, a number per player) could slip in. Nothing needs it yet: what a power-up or anomaly does shows in the shots, hits and rounds the relay already counts. If one does, it belongs in the game's report next to them, as a count under a name from the operator's list, capped per round and written like the other aggregates, with the same pruning.
+
+## What decides which extensions are on
+
+`enabledExtensions` (in [`registry.ts`](../src/extensions/registry.ts)) keeps the sound ones and drops the opt-in ones that were not asked for. An extension with `requires: 'feature'` is also dropped while the platform has not unlocked that feature (`platform().entitlements`, see [platform-seam.md](platform-seam.md)); that check sits on top of the rule, so the rule cannot let it in. A build that embeds the game can replace that rule with `setEnabledRule`, and leave entries off the title screen, the game's own included, with `setEntryFilter` (in [`launcher-entries.ts`](../src/ui/screens/launcher-entries.ts)). That hides the door only: a mode stays in rooms, presets and statistics. A build that wants a different menu altogether sets its own title screen with `setTitleScreen` (in [`title.ts`](../src/ui/screens/title.ts)): a `Screen` written in code, which reaches the game only through `App`, as the game's own does; `gameTitleScreen` stays available to build on.
+
+## Help and tutorial pages
+
+Everything an extension adds can explain itself on the help screen (the title screen's Help, "Flugtraining"). All of it is optional; with no extension the help is the game's own, page for page.
+
+**Power-ups and anomalies.** Give a power-up or an anomaly `help: { de, en }`: a few plain sentences (at most 420 characters a language, no markup: no tags, code ticks, `**` or links; a text that breaks this leaves the extension out, with a message on the console). The help lists every power-up and anomaly the build knows: the game's own as ever, an extension's anomalies on the Anomalies page after the game's, its power-ups on a page of their own after the field effects. Each shows its name, colour and symbol from the same registry the rules page uses, its hint (anomalies) and your `help`, and a **scene**: a miniature field where shots fly in the game's own physics, a plain one (dashed, grey) and one that carries the power-up or flies under the anomaly. Without a `preview` the scene is two ships and a planet between them with one shot each. To script your own, give the power-up or anomaly a `preview(scene)`:
+
+```ts
+preview(scene) {
+  scene.ships({ x: 130, y: 400 }, { x: 1150, y: 400 });   // two to four ships, in field units (1280 × 800)
+  scene.planet(640, 400, 70, 'rocky');                      // at most six; 'rocky', 'gas' or 'ice'
+  scene.shot({ angle: 0, power: 50, plain: true });         // without the effect, for comparison
+  scene.shot({ angle: 0, power: 50 });                      // with it (`from`: which ship, `at`: seconds)
+}
+```
+
+The scene never draws by hand and never changes a match; ships and planets stay inside the field, six shots at most, and a script that throws or shoots nothing is replaced by the generic scene (a throw is named on the console).
+
+**Pages of your own.** `helpPages: [{ id, title, body }]` adds each page as a chapter of the help, after the game's, titled with the extension's name (`"Extension: Page"`, or just the page's title when both are the same). A body is a list of blocks, each text in both languages and plain:
+
+| Block | |
+| --- | --- |
+| `{ kind: 'paragraph', text }` | a paragraph (600 characters) |
+| `{ kind: 'list', items }` | one to eight items (160 characters each) |
+| `{ kind: 'image', url, alt }` | a picture the extension brings: a path of its own bundle (an imported asset) or a `data:image/` address, never an address on the web (nothing is fetched from elsewhere). `alt` describes it |
+| `{ kind: 'preview', powerUp? , anomaly?, scene?, caption? }` | the scene beside the text, one to a page: a power-up or an anomaly of the extension by its own id (it shows as on its own page, with its `preview`), or a `scene` script on the plain field |
+
+At most six pages, twelve blocks to a page. The ids of pages are unique within the extension.
+
+**Modes and the overview.** An extension with a mode or help pages also stands on the help's **Extensions** page: its title and description, the mode's hint with a **Play** button that starts the mode like its card does, and a button for each help page. To link to your pages from a page of your own, push `openExtensionHelp(app, 'my-extension', 'page-id')` (`ui/screens/tutorial.ts`) onto the menu; without a page id it opens on the overview.
+
+**Not covered.** The first-run introduction (`src/ui/onboarding`: look picker, then the tutorial round) is the game's own and shows nothing from extensions; there is no hook for it. The in-game rules pages list every power-up and every anomaly (`allPowerUps`, `allAnomalies`) and every rule an extension adds with their names and symbols, but take no `help` text; the preview scene is on the help screen only. The mode's card on the title screen shows its `hint` and has no link to the help; the Extensions page is the way to it.
+
+The examples: [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) (help text, scene with a planet on the line between the ships, one help page) and [`crosswind`](../src/extensions/bundled/crosswind.ts) (the same for an anomaly).
+
+## Test one
+
+`tests/extensions/` shows how: keep what an extension computes in a plain function and test it (`tickerSegments`), and run an observer against a real match as `host.test.ts` does. The registry test goes through every extension in the build and fails on one that is broken.
