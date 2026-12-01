@@ -5,12 +5,15 @@
  * pick-ups in the same hands, and the next turn starts from there.
  */
 import type { PlacementKind } from './powerup-field';
-import type { PowerUpKind } from '../sim/powerups';
+import type { ExtraPowerUp, PowerUpKind } from '../sim/powerups';
 
 /** The power-ups that ride on a single shot: they are armed (or not) when the shot is fired. */
 export type Rider = Extract<PowerUpKind, 'preview' | 'piercing' | 'plasma'>;
 
 export const RIDERS: readonly Rider[] = ['preview', 'piercing', 'plasma'];
+
+/** What a shot carried: one of the game's riders, or the power-up of an extension (`mine:ghost`). */
+export type ShotRider = Rider | ExtraPowerUp;
 
 /** One shot a player fired: exactly as aimed, so the flight comes out the same to the last decimal. */
 export interface ReplayShot {
@@ -18,7 +21,7 @@ export interface ReplayShot {
   angle: number;
   power: number;
   /** The armed power-up the shot carried, if any. */
-  rider: Rider | null;
+  rider: ShotRider | null;
   /** The physics step of the flight at which its splitter went off, if it was split. */
   splitAt: number | null;
 }

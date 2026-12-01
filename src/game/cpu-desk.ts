@@ -1,7 +1,8 @@
 import { planShot, type Aim, type CpuDecision } from '../sim/ai';
+import { cpuBase } from '../sim/cpu-levels';
 import { createRng, type Rng } from '../sim/rng';
-import { normalizeAngle, type ShotGate, type ShotRules, type World } from '../sim/physics';
-import { CPU_IGNORES, POWER_UP, type Pickup } from '../sim/powerups';
+import { normalizeAngle, simulateShot, type ShotGate, type ShotRules, type World } from '../sim/physics';
+import { cpuIgnores, cpuPlanOf, isExtraPowerUp, POWER_UP, type CpuPowerUpContext, type Pickup, type PowerUpCpu } from '../sim/powerups';
 import { startPower, type Settings } from '../data/settings';
 import { cpuPlacementAim } from './cpu-placement';
 import type { CpuDecisionReport, CpuJob, MatchOptions, Mode, PlayerState } from './match-types';
@@ -47,6 +48,8 @@ export class CpuDesk {
   private readonly rngs = new Map<number, Rng>();
   /** Who hit each player last — CPUs with a grudge aim back at them. */
   private readonly lastHitBy = new Map<number, number>();
+  /** The plain plan of a CPU that armed a power-up of an extension and planned again: what it falls back on when the plan with the rider is worse. */
+  private readonly plain = new Map<number, { target: Aim; blind: boolean }>();
 
   constructor(private readonly deps: CpuDeskDeps) {}
 
@@ -54,12 +57,14 @@ export class CpuDesk {
   newMatch(): void {
     this.rngs.clear();
     this.lastHitBy.clear();
+    this.plain.clear();
   }
 
   /** A grudge lasts one round — whoever survived it starts the next one clean. */
   startRound(): void {
     this.lastHitBy.clear();
     this.jobs.clear();
+    this.plain.clear();
   }
 
   /** A CPU hit by an enemy remembers it — level profiles with a grudge aim back. */
@@ -70,6 +75,7 @@ export class CpuDesk {
   /** Whatever the CPUs were working on is no longer what the game asks of them. */
   clear(): void {
     this.jobs.clear();
+    this.plain.clear();
   }
 
   job(id: number): CpuJob | undefined {
@@ -90,6 +96,8 @@ export class CpuDesk {
    * new spot, a plasma shot is armed. Returns true when it did, so the caller leaves this tick to the new plan.
    */
   rescueIfBlind(p: PlayerState, job: CpuJob | undefined): boolean {
+    const plan = isExtraPowerUp(p.powerUp) ? cpuPlanOf(p.powerUp) : null;
+    if (plan && job?.target) return this.decideRider(p, job, plan);
     if ((p.powerUp !== 'teleport' && p.powerUp !== 'plasma') || !job?.target || !job.blind || job.rescueTried) return false;
     job.rescueTried = true;
     if (p.powerUp === 'plasma') {
@@ -100,6 +108,55 @@ export class CpuDesk {
       return true;
     }
     return this.deps.teleport(p.id);
+  }
+
+  /**
+   * A CPU that holds a power-up of an extension with a `cpu` plan has planned its shot without it. Now it asks the power-up whether to
+   * arm it; if so it plans again with the rider flown in every candidate, and when that plan comes back worse than the plain one (it
+   * found no hit) it takes the plain one back and keeps the power-up. True when it armed and the plan must be made again.
+   */
+  private decideRider(p: PlayerState, job: CpuJob, plan: PowerUpCpu): boolean {
+    const kept = this.plain.get(p.id);
+    if (p.armed) {
+      // The plan with the rider is made: keep it if it hits, else fall back on the plain one and hold the power-up for a later shot.
+      if (kept) {
+        this.plain.delete(p.id);
+        if (job.blind) {
+          p.armed = false;
+          job.target = kept.target;
+          job.blind = kept.blind;
+          job.rescueTried = true;
+        }
+      }
+      return false;
+    }
+    if (job.rescueTried) return false;
+    job.rescueTried = true;
+    const context = this.riderContext(p, job);
+    if (!(plan.wantsToArm ? plan.wantsToArm(context) : context.plain.blind)) return false;
+    this.plain.set(p.id, { target: job.target!, blind: !!job.blind });
+    p.armed = true;
+    this.jobs.clear();
+    return true;
+  }
+
+  private riderContext(p: PlayerState, job: CpuJob): CpuPowerUpContext {
+    const { deps } = this;
+    const world = deps.world();
+    const rules = deps.rules();
+    const friends = deps.friendsOf(p.id);
+    const spared = [...friends, ...deps.sparedFor(p.id)];
+    const rider = p.powerUp;
+    return {
+      world,
+      shooter: p.id,
+      level: p.cpu ?? 'medium',
+      enemies: deps.players().filter((q) => q.alive && q.id !== p.id && !friends.includes(q.id)).map((q) => q.id),
+      friends,
+      rules,
+      plain: { aim: job.searched ?? job.target!, blind: !!job.blind },
+      fly: (aim, withRider) => simulateShot(world, p.id, aim.angle, aim.power, rules, spared, [], false, false, withRider ? rider : null),
+    };
   }
 
   /** Where a CPU lays the placement it holds, as an aim (see `cpuPlacementAim`). */
@@ -120,15 +177,18 @@ export class CpuDesk {
       const p = players[id];
       const settings = deps.settings();
       const friends = [...deps.friendsOf(id), ...deps.sparedFor(id)];
-      // Einstein and Hawking hold armor piercing for a cannon: it may wreck one an ordinary shot only meets a missile from.
-      if (p.powerUp === 'piercing' && !p.armed && (p.cpu === 'hard' || p.cpu === 'hawking') && world.defenses.some((d) => !d.wrecked && !d.protects.includes(id))) p.armed = true;
+      // Einstein and Hawking (and a level of an extension built on Einstein) hold armor piercing for a cannon: it may wreck one an ordinary shot only meets a missile from.
+      if (p.powerUp === 'piercing' && !p.armed && (cpuBase(p.cpu) === 'hard' || cpuBase(p.cpu) === 'hawking') && world.defenses.some((d) => !d.wrecked && !d.protects.includes(id))) p.armed = true;
       const pierce = !!p.armed && p.powerUp === 'piercing';
       const plasma = !!p.armed && p.powerUp === 'plasma';
+      // A power-up of an extension the CPU armed: every candidate of the search carries it, so its mechanic acts in the plan as in the shot.
+      const rider = p.armed && isExtraPowerUp(p.powerUp) ? p.powerUp : null;
+      const decidesRider = isExtraPowerUp(p.powerUp) && cpuPlanOf(p.powerUp) !== null;
       // The pickups a CPU would actually keep (a preview is of no use to it): the planner steers its
       // search through them, so a power-up-hungry level like Einstein collects more.
       const pickups: ShotGate[] = deps.powerUps()
         ? deps.pickups()
-            .filter((pickup) => !CPU_IGNORES[pickup.kind])
+            .filter((pickup) => !cpuIgnores(pickup.kind))
             .map((pickup) => ({ x: pickup.x, y: pickup.y, r: POWER_UP.PICKUP_RADIUS }))
         : [];
       const planner = planShot(world, id, {
@@ -143,14 +203,19 @@ export class CpuDesk {
         friends,
         pierce,
         plasma,
+        rider,
         pickups,
         grudgeTarget: this.lastHitBy.get(id) ?? null,
-        // A CPU holding a teleport or a plasma shot also wants to know whether it found a hitting shot at all.
-        ...(logDecisions || options.onCpuDecision || (deps.powerUps() && (p.powerUp === 'teleport' || p.powerUp === 'plasma'))
+        // A CPU holding a teleport, a plasma shot or a power-up of an extension that decides for itself also wants to know whether it found a hitting shot at all.
+        ...(logDecisions || options.onCpuDecision || (deps.powerUps() && (p.powerUp === 'teleport' || p.powerUp === 'plasma' || decidesRider))
           ? {
               onDecision: (decision) => {
                 const job = this.jobs.get(id);
-                if (job) job.blind = decision.hitCandidates === 0;
+                if (job) {
+                  // A power-up of an extension is asked about the plan as it ended, after the search refined its candidates: a sweep that found no hit may still end in one.
+                  job.blind = decidesRider ? !(decision.searched && decision.searched.cost < 0) : decision.hitCandidates === 0;
+                  job.searched = decision.searched ? { angle: decision.searched.angle, power: decision.searched.power } : undefined;
+                }
                 if (logDecisions || options.onCpuDecision) this.report(id, decision, logDecisions);
               },
             }

@@ -3,11 +3,11 @@
  * Each level has its own voice (Kepler cheery, Newton a sore loser, Einstein smug, Hawking dry), with the
  * odd line from the namesake themselves. The lines live in the language files as `banter.<level>.<kind>.<n>`.
  */
-import type { CpuLevel } from '../sim/ai';
+import { cpuBase, cpuLevelDefinition, type CpuBanterKind, type CpuLevel } from '../sim/cpu-levels';
 import type { Rng } from '../sim/rng';
-import { t, type Key } from '../platform/i18n';
+import { pick, t, type Key } from '../platform/i18n';
 
-export type BanterKind = 'nearMiss' | 'kill' | 'died' | 'ownGoal';
+export type BanterKind = CpuBanterKind;
 
 /** Something a CPU might remark on: `player` is the CPU, `other` the enemy it concerns (null for an own goal). */
 export interface BanterCue {
@@ -41,14 +41,19 @@ export class Banter {
     if (now - this.lastAny < ANYONE_COOLDOWN) return null;
     if (now - (this.lastBy.get(cue.player) ?? -Infinity) < SPEAKER_COOLDOWN) return null;
     if (this.rng() >= CHANCE[cue.kind]) return null;
+    // A level of an extension says what it has for this kind, in the language on screen; for the kinds it has nothing for, or when this build does not know it, its base level speaks.
+    const own = cpuLevelDefinition(level)?.banter?.[cue.kind];
+    const voice = own?.length ? own : null;
+    const pool = `${voice ? level : cpuBase(level)}.${cue.kind}`;
+    const count = voice ? voice.length : BANTER_LINES;
     // Never the line it said last time, for the same kind of remark.
-    const pool = `${level}.${cue.kind}`;
     const previous = this.lastLine.get(pool);
-    let n = Math.floor(this.rng() * BANTER_LINES);
-    if (n === previous) n = (n + 1) % BANTER_LINES;
+    let n = Math.floor(this.rng() * count);
+    if (n === previous && count > 1) n = (n + 1) % count;
     this.lastLine.set(pool, n);
     this.lastAny = now;
     this.lastBy.set(cue.player, now);
+    if (voice) return pick(voice[n]).replace(/\{name\}/g, name);
     return t(`banter.${pool}.${n}` as Key, { name });
   }
 }

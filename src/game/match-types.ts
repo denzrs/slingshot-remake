@@ -13,11 +13,12 @@ import { type StyleKind, type World } from '../sim/physics';
 import { type BonusRecord, type StatBook } from '../data/stats';
 import { type Seat, type Settings } from '../data/settings';
 import { Volley, type VolleySnapshot } from '../sim/volley';
-import { type Pickup, type PowerUpKind } from '../sim/powerups';
+import { type AnyPowerUp, type Pickup } from '../sim/powerups';
 import { type ReplayScript } from './replay';
 import { type PlacementAim } from './powerup-field';
 import type { GameMode } from '../sim/modes';
 import type { Experiment } from './experiments';
+import type { WorldStyles } from '../sim/planet-styles';
 
 /** A game mode, or the daily challenge. */
 export type Mode = GameMode | 'challenge';
@@ -51,7 +52,7 @@ export interface PlayerState {
   /** The ship spent its shot on a teleport: it fires nothing this turn or volley. */
   passed: boolean;
   /** Power-up held (one at a time), null for none. */
-  powerUp: PowerUpKind | null;
+  powerUp: AnyPowerUp | null;
   /** The held preview or splitter is set to go off with the next shot. */
   armed: boolean;
   /** Online: the person left the game. The ship is gone for the rest of the match; the score stays. */
@@ -201,9 +202,9 @@ export type GameEvent =
   | { type: 'devour'; x: number; y: number; toX: number; toY: number; color: string; vx: number; vy: number }
   | { type: 'style'; player: number; kind: StyleKind; x: number; y: number }
   | { type: 'explode'; x: number; y: number; ship: number; vx: number; vy: number }
-  | { type: 'pickup'; player: number; kind: PowerUpKind; x: number; y: number; dropped: PowerUpKind | null }
-  | { type: 'pickupSpawn'; kind: PowerUpKind; x: number; y: number }
-  | { type: 'pickupFade'; kind: PowerUpKind; x: number; y: number }
+  | { type: 'pickup'; player: number; kind: AnyPowerUp; x: number; y: number; dropped: AnyPowerUp | null }
+  | { type: 'pickupSpawn'; kind: AnyPowerUp; x: number; y: number }
+  | { type: 'pickupFade'; kind: AnyPowerUp; x: number; y: number }
   | { type: 'teleport'; player: number; fromX: number; fromY: number; toX: number; toY: number }
   | { type: 'blackhole'; player: number; x: number; y: number }
   | { type: 'planetShatter'; x: number; y: number; radius: number; color: string }
@@ -296,6 +297,11 @@ export interface MatchOptions {
   simultaneous?: boolean;
   /** Played online, against the people of a room: the shot-down may bet on the round (with the room's rule on). */
   online?: boolean;
+  /**
+   * The extras of extensions this match pays (`game/bonuses.ts`), by name. Without it every registered one is paid, as on this device.
+   * An online game plays by the table's smallest set that the relay names in `game_start`; a replay by none.
+   */
+  bonuses?: readonly string[];
   /** Reproducible multi-round worlds, independent of planner random consumption. */
   seed?: number;
   /** Fly a recorded match again: the seats do what the script says and nothing else (see `replay`). */
@@ -306,14 +312,21 @@ export interface MatchOptions {
   onCpuDecision?: (report: CpuDecisionReport) => void;
   /** Dev build, offline: rule ideas being tried before they are rules (see `experiments`). Online, in attract mode and in a replay they are ignored. */
   experiments?: readonly Experiment[];
+  /**
+   * Kinds of world and sun that extensions added, by name, which the worlds of this match may hold (`registerPlanetStyle`, `registerSunKind`). Left
+   * out, the worlds are the game's own, for every seed. Online it is what every client at the table has and the relay's operator named.
+   */
+  worldStyles?: WorldStyles;
 }
 
 export interface CpuJob {
   planner: Generator<void, Aim> | null;
   target: Aim | null;
   settle: number;
-  /** Power-ups: the planner found no hitting shot. Only known while the CPU holds a teleport or a plasma shot. */
+  /** Power-ups: the planner found no hitting shot. Only known while the CPU holds a teleport, a plasma shot or a power-up of an extension that decides for itself (for that one it means the finished plan hits nobody, not just the first sweep). */
   blind?: boolean;
+  /** The best shot the search found, before the aim error: what a power-up of an extension is asked about. Known when `blind` is. */
+  searched?: Aim;
   rescueTried?: boolean;
   /** A placement could not be laid at its spot: the CPU shoots instead, rather than swinging back to the spot every frame. */
   placeFailed?: boolean;

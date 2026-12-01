@@ -3,8 +3,8 @@
  * keeps it as the round goes and the host reports it when the round is over (`roundReport`).
  */
 import type { ShotEnd } from '../sim/physics';
-import type { PowerUpKind } from '../sim/powerups';
-import { RIDERS, type ReplayPlacement, type Rider } from './replay';
+import { isExtraPowerUp, type AnyPowerUp, type PowerUpKind } from '../sim/powerups';
+import { RIDERS, type ReplayPlacement, type ShotRider } from './replay';
 import type { VolleyAim, VolleyScript, VolleyShot } from '../sim/volley';
 
 /** How a shot ended: on a ship, a planet or a black hole, shot down by a defense, against another shot, off the field or out of time. */
@@ -25,9 +25,9 @@ export interface ShotRecord {
   /** As aimed: degrees, and power 0 to 100. */
   angle: number;
   power: number;
-  powerUp: PowerUpKind | null;
+  powerUp: AnyPowerUp | null;
   /** What was armed when the shot was fired: unlike `powerUp` it stays that when the shot is split on the way. Null for a fork. */
-  rider: Rider | null;
+  rider: ShotRider | null;
   /** One of the extra shots of a splitter, not the one that was aimed. */
   fork: boolean;
   /** The splitter fan the shot belongs to (the shot that was split and its forks share it), unique within the turn. Null for a shot that was never split. */
@@ -44,6 +44,9 @@ export interface ShotRecord {
   points: number;
 }
 
+/** What a shot carried, from the power-up it was fired with: a rider of the game or of an extension, else nothing. */
+const riderOf = (powerUp: AnyPowerUp | null): ShotRider | null => RIDERS.find((r) => r === powerUp) ?? (isExtraPowerUp(powerUp) ? powerUp : null);
+
 export class ShotLog {
   shots: ShotRecord[] = [];
   /** The placements of the round, each with the turn it is made before (the one that has not been launched yet). */
@@ -51,7 +54,7 @@ export class ShotLog {
   /** Volleys launched so far this round. */
   turn = 0;
   private bySource = new WeakMap<VolleyShot, ShotRecord>();
-  private carried = new Map<number, PowerUpKind>();
+  private carried = new Map<number, ShotRider>();
 
   reset(): void {
     this.shots = [];
@@ -70,8 +73,8 @@ export class ShotLog {
   }
 
   /** What a player's next shot carries: noted as it is aimed, before the power-up is spent on it. */
-  carry(player: number, held: PowerUpKind | null, armed: boolean): void {
-    if (armed && held && RIDES.includes(held)) this.carried.set(player, held);
+  carry(player: number, held: AnyPowerUp | null, armed: boolean): void {
+    if (armed && held && (RIDES.includes(held as PowerUpKind) || isExtraPowerUp(held))) this.carried.set(player, held as ShotRider);
     else this.carried.delete(player);
   }
 
@@ -112,8 +115,8 @@ export class ShotLog {
     }
   }
 
-  private add(vs: VolleyShot, angle: number, power: number, fork: boolean, powerUp: PowerUpKind | null): ShotRecord {
-    const record: ShotRecord = { n: this.shots.length + 1, turn: this.turn, player: vs.owner, angle, power, powerUp, rider: RIDERS.find((r) => r === powerUp) ?? null, fork, fan: null, splitAt: null, resolution: null, hits: 0, hitSeat: null, hitKind: null, points: 0 };
+  private add(vs: VolleyShot, angle: number, power: number, fork: boolean, powerUp: AnyPowerUp | null): ShotRecord {
+    const record: ShotRecord = { n: this.shots.length + 1, turn: this.turn, player: vs.owner, angle, power, powerUp, rider: riderOf(powerUp), fork, fan: null, splitAt: null, resolution: null, hits: 0, hitSeat: null, hitKind: null, points: 0 };
     this.shots.push(record);
     this.bySource.set(vs, record);
     return record;
