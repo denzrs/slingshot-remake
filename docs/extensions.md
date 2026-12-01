@@ -1,5 +1,7 @@
 # Extensions
 
+The reference. For a walkthrough with runnable examples, start with [extending.md](extending.md).
+
 An extension adds something to the game without changing the game's own files: a ticker over the field, a page in the menu, a match of your own. It is a plain object in one file. The shape of it is **experimental**: it can change between versions, and an extension is rebuilt with the game.
 
 ## What an extension can do

@@ -1,0 +1,19 @@
+/**
+ * The examples of `docs/extending.md`, one small extension for each point where the game can be extended, collected in one list. They are not
+ * part of the build (the game reads `src/extensions/bundled/` and `src/extensions/local/`); `tests/extensions/walkthrough.test.ts` installs
+ * them, so what the guide shows keeps compiling and keeps working. `installExtension` is how an extension from outside the game's folders
+ * joins a build.
+ */
+import anomaly from './anomaly';
+import bonus from './bonus';
+import cosmetics from './cosmetics';
+import cpuLevel from './cpu-level';
+import gameMode from './game-mode';
+import help from './help';
+import language from './language';
+import look from './look';
+import powerUp from './power-up';
+import rule from './rule';
+import world from './world';
+
+export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help];

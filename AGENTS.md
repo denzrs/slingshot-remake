@@ -42,7 +42,7 @@ For a new or changed match preset idea, follow [`add-game-preset`](.agents/skill
 
 ## Extensions
 
-To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: [`docs/extensions.md`](docs/extensions.md). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension does not touch `src/net/`, `server/` or the rules a room shares.
+To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: start with [`docs/extending.md`](docs/extending.md) (the guide and runnable examples in `docs/examples/`), then [`docs/extensions.md`](docs/extensions.md) (the reference). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension does not touch `src/net/`, `server/` or the rules a room shares.
 
 ## Simulation
 
