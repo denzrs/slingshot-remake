@@ -144,6 +144,31 @@ for (const extension of [powerUp]) installExtension(extension);
 
 An extension with `requires: 'some-feature'` stays off until `platform().entitlements.isUnlocked('some-feature')` says yes. When a feature unlocks while the game runs, `entitlements.onChange` fires and `ExtensionHost.add` starts the extensions that became available. [platform-seam.md](platform-seam.md) lists the ports a host can replace: storage, entitlements, audio, lifecycle, sharing, links and fullscreen.
 
+## Taking an example into a production build
+
+The examples in `src/extensions/bundled/` run in `npm run dev` and in the tests. A production build leaves them out, so that nobody ships one by accident. Take in the ones you want, one at a time. There are two ways.
+
+**Import the file you want.** Install it from an entry file, as in the section above. Only the files you import reach the bundle:
+
+```ts
+// extensions/index.ts
+import { installExtension } from '../src/extensions';
+import ghostShot from '../src/extensions/bundled/ghost-shot';
+import radarLook from '../src/extensions/bundled/radar-look';
+for (const extension of [ghostShot, radarLook]) installExtension(extension);
+```
+
+The source stays where it is, and you pick up fixes to the example when you merge. This suits a host or a second repository.
+
+**Copy the file into `local/`.** Copy `bundled/ghost-shot.ts` to `src/extensions/local/ghost-shot.ts`, with its `.css` or other siblings, and the build finds it. The relative imports keep working, because both folders sit at the same depth. From then on the file is yours: change it freely, and expect no updates from the example. This suits a single-repository game that wants its own variant.
+
+Either way, check these before you ship:
+
+1. **Opt-in.** An example with `optIn: true` stays off until the address says `?ext=<id>`. Remove the flag to turn it on for everyone, or keep it and link to the address.
+2. **Online.** Add the example's names to the relay's manifest (see [Online](#online)), or a room will not use them. `docs/examples/relay-manifest.json` shows the shape.
+3. **Size and cost.** Each example adds its code to the bundle. A mechanic or a look adds per-step or per-frame work, so run `npm run bench:sim` and `/dev/perf.html` with it in.
+4. **Tests.** The tests of an example import it from `bundled/`. If you copy it, copy its test next to your other tests and change the import.
+
 ## Testing and measuring
 
 - Keep the logic in plain functions and test those. `tests/extensions/host.test.ts` runs an observer against a real match, and `tests/extensions/walkthrough.test.ts` installs an extension and reads the registries.
