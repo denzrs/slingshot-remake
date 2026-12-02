@@ -164,7 +164,7 @@ The source stays where it is, and you pick up fixes to the example when you merg
 
 Either way, check these before you ship:
 
-1. **Opt-in.** An example with `optIn: true` stays off until the address says `?ext=<id>`. Remove the flag to turn it on for everyone, or keep it and link to the address.
+1. **Opt-in.** Every example has `optIn: true` and stays off until the address says `?ext=<id>`. To have it on for everyone, leave `optIn` out (or set it to `false`) in your copy. An imported example keeps its flag; override it with `installExtension({ ...ghostShot, optIn: false })`. An extension with `requires` stays off until the platform unlocks that feature, with or without `optIn`.
 2. **Online.** Add the example's names to the relay's manifest (see [Online](#online)), or a room will not use them. `docs/examples/relay-manifest.json` shows the shape.
 3. **Size and cost.** Each example adds its code to the bundle. A mechanic or a look adds per-step or per-frame work, so run `npm run bench:sim` and `/dev/perf.html` with it in.
 4. **Tests.** The tests of an example import it from `bundled/`. If you copy it, copy its test next to your other tests and change the import.
