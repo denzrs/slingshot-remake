@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { registerAvatar, resetAvatars } from '../../src/platform/avatars';
-import { registerEmblem, resetEmblems } from '../../src/platform/emblems';
+import { registerAvatar, resetAvatars } from '../../src/data/avatars';
+import { registerEmblem, resetEmblems } from '../../src/data/emblems';
 import { registerRoomColor, registerRoomSymbol, resetRoomLooks } from '../../src/data/roomLook';
 import { cosmeticClaims, withOwnCosmetics } from '../../src/net/cosmetics';
 import { withProtocol } from '../../src/net/net';

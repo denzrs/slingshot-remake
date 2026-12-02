@@ -1,5 +1,5 @@
-import { ownAvatar, ownedExtensionAvatars } from '../platform/avatars';
-import { ownedExtensionEmblems, ownEmblem } from '../platform/emblems';
+import { ownAvatar, ownedExtensionAvatars } from '../data/avatars';
+import { ownedExtensionEmblems, ownEmblem } from '../data/emblems';
 import { ownedExtensionRoomColors, ownedExtensionRoomSymbols, ownRoomLook } from '../data/roomLook';
 
 /**

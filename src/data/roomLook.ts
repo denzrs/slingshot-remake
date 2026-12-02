@@ -4,7 +4,7 @@
  * which both sides are checked against). Rooms have no names of their own: they are numbered.
  */
 
-import { CosmeticRegistry, isExtensionName, pathProblems, placeholderFor, type Cosmetic, type ExtensionName } from '../platform/cosmetics';
+import { CosmeticRegistry, isExtensionName, pathProblems, placeholderFor, type Cosmetic, type ExtensionName } from './cosmetics';
 import { pick } from '../platform/i18n';
 
 export const ROOM_VISIBILITIES = ['public', 'private'] as const;

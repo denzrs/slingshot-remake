@@ -1,5 +1,5 @@
 import { t } from '../../platform/i18n';
-import type { Emblem } from '../../platform/emblems';
+import type { Emblem } from '../../data/emblems';
 import type { TournamentMatch, TournamentView } from '../../net/net';
 import { h } from '../menu/menu';
 import { roomColorCss } from '../../data/roomLook';

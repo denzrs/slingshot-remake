@@ -1,5 +1,5 @@
-import { avatarPaths, drawnAvatar, extensionAvatarName, type Avatar, type BuiltinAvatar } from '../../platform/avatars';
-import { drawnEmblem, emblemPaths, EMBLEMS, extensionEmblemName, type BuiltinEmblem, type Emblem } from '../../platform/emblems';
+import { avatarPaths, drawnAvatar, extensionAvatarName, type Avatar, type BuiltinAvatar } from '../../data/avatars';
+import { drawnEmblem, emblemPaths, EMBLEMS, extensionEmblemName, type BuiltinEmblem, type Emblem } from '../../data/emblems';
 import { t, type Key } from '../../platform/i18n';
 import { h } from '../menu/menu';
 

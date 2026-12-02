@@ -2,7 +2,7 @@ import { MAX_PLAYERS } from '../sim/config';
 import { createMatch, type ClassicMatch, type HorizonMatch, type MatchOptions } from '../game';
 import type { ReplayScript } from '../game/replay';
 import { roomRulesFrom } from '../data/roomRules';
-import type { Avatar } from '../platform/avatars';
+import type { Avatar } from '../data/avatars';
 import type { NetworkCpuLevel, RoomMode, RoomRules } from './net';
 import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
 import { baseMode, isAnyGameMode, type AnyGameMode } from '../sim/modes';

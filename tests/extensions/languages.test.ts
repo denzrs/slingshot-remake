@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/data/settings';
+import { DEFAULT_SETTINGS } from '../../src/data/settings';
+import { loadSettings, saveSettings } from '../../src/data/settings-store';
 import language from '../../src/extensions/bundled/language-nl';
 import { ExtensionHost } from '../../src/extensions/host';
 import { enabledExtensions, problemsWith } from '../../src/extensions/registry';

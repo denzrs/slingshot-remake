@@ -1,6 +1,6 @@
 import type { MultiplayerSession } from '../../net/multiplayer';
 import type { TournamentMatch, TournamentView } from '../../net/net';
-import type { Emblem } from '../../platform/emblems';
+import type { Emblem } from '../../data/emblems';
 import { roomColorCss } from '../../data/roomLook';
 
 /** A team as the ticker names it: kept with the line, so a team removed later still reads as it did then. */

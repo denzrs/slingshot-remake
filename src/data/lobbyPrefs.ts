@@ -1,5 +1,5 @@
 import { isAnyGameMode, type AnyGameMode } from '../sim/modes';
-import { avatarFrom, DEFAULT_AVATAR, type Avatar } from '../platform/avatars';
+import { avatarFrom, DEFAULT_AVATAR, type Avatar } from './avatars';
 import { DEFAULT_ROOM_LOOK, roomLookFrom, type RoomLook } from './roomLook';
 import { defaultRoomRules, roomRulesFrom, type RoomRules } from './roomRules';
 import { platform } from '../platform/ports';

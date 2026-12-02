@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_PATHS, AVATARS, DEFAULT_AVATAR, avatarFrom } from '../../src/platform/avatars';
+import { AVATAR_PATHS, AVATARS, DEFAULT_AVATAR, avatarFrom } from '../../src/data/avatars';
 import { ROOM_SYMBOLS } from '../../src/data/roomLook';
-import { DEFAULT_EMBLEM, EMBLEM_PATHS, EMBLEMS, emblemFrom } from '../../src/platform/emblems';
+import { DEFAULT_EMBLEM, EMBLEM_PATHS, EMBLEMS, emblemFrom } from '../../src/data/emblems';
 
 const relayContract = JSON.parse(readFileSync(fileURLToPath(new URL('../../server/protocol-contract.json', import.meta.url)), 'utf8')) as {
   avatar: { default: string; options: string[] };

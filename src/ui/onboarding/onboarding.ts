@@ -1,6 +1,7 @@
 import './onboarding.css';
 import { LOOKS, lookLabelKey, RECOMMENDED_LOOK, type BuiltInLook } from '../../data/look';
-import { saveSettings, type Settings } from '../../data/settings';
+import { type Settings } from '../../data/settings';
+import { saveSettings } from '../../data/settings-store';
 import { applyStaticTexts, getLangCode, languages, setLang, t } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
 import type { Sound } from '../../platform/audio';

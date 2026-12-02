@@ -20,7 +20,7 @@ import { arenaView } from './arena';
 import { morph } from './morph';
 import { saveTemplate } from '../../data/tournamentTemplates';
 import type { App } from '../screens';
-import { EMBLEMS, ownedExtensionEmblems, type Emblem } from '../../platform/emblems';
+import { EMBLEMS, ownedExtensionEmblems, type Emblem } from '../../data/emblems';
 import { roomColorCss, type RoomColor } from '../../data/roomLook';
 import { emblemLabel, emblemSvg, playerIcon } from '../room/avatars';
 import { colorChoices, picker } from '../room/roomLook';

@@ -1,4 +1,4 @@
-import { ownAvatar, type Avatar } from '../../platform/avatars';
+import { ownAvatar, type Avatar } from '../../data/avatars';
 import { relayText, t } from '../../platform/i18n';
 import type { Invite } from '../../net/invite';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';

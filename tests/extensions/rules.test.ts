@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyExtra, extraFrom, extraRuleProblems, extraValue, registerRule, registeredRuleIds, unregisterRule, withExtraValue, type ExtraRuleDefinition } from '../../src/data/extraRules';
 import { defaultRoomRules, roomRulesFrom, rulesOf } from '../../src/data/roomRules';
-import { DEFAULT_SETTINGS, loadSettings, restoreExtraRules, saveSettings, type Seat } from '../../src/data/settings';
+import { DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
+import { loadSettings, restoreExtraRules, saveSettings } from '../../src/data/settings-store';
 import { createMatch } from '../../src/game';
 import thickAir from '../../src/extensions/bundled/thick-air';
 import { ExtensionHost } from '../../src/extensions/host';

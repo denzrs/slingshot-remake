@@ -3,7 +3,8 @@ import type { CpuLevel } from '../../src/sim/ai';
 import { AIM } from '../../src/sim/config';
 import { POWER_UP, POWER_UP_KINDS } from '../../src/sim/powerups';
 import { rulesOf } from '../../src/data/roomRules';
-import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, loadSettings, saveSettings, startPower } from '../../src/data/settings';
+import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, startPower } from '../../src/data/settings';
+import { loadSettings, saveSettings } from '../../src/data/settings-store';
 
 const CPU_LEVELS: CpuLevel[] = ['easy', 'medium', 'hard', 'hawking'];
 

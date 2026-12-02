@@ -7,8 +7,8 @@ import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '
 import type { AnyGameMode } from '../sim/modes';
 import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
 import { withOwnCosmetics } from './cosmetics';
-import type { Avatar } from '../platform/avatars';
-import type { Emblem } from '../platform/emblems';
+import type { Avatar } from '../data/avatars';
+import type { Emblem } from '../data/emblems';
 import { Banter } from '../game/banter';
 import { setTeamNames } from '../game/match-types';
 import { setTeamColors } from '../data/palette';

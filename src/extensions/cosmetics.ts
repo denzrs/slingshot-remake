@@ -1,6 +1,6 @@
-import { registerAvatar, type AvatarDefinition } from '../platform/avatars';
-import { isExtensionName, pathProblems } from '../platform/cosmetics';
-import { registerEmblem, type EmblemDefinition } from '../platform/emblems';
+import { registerAvatar, type AvatarDefinition } from '../data/avatars';
+import { isExtensionName, pathProblems } from '../data/cosmetics';
+import { registerEmblem, type EmblemDefinition } from '../data/emblems';
 import { registerRoomColor, registerRoomSymbol } from '../data/roomLook';
 import type { Extension } from './types';
 

@@ -1,4 +1,4 @@
-import { avatarPaths, drawnAvatar, type Avatar } from '../platform/avatars';
+import { avatarPaths, drawnAvatar, type Avatar } from '../data/avatars';
 
 const paths = new Map<string, Path2D>();
 

@@ -1,6 +1,6 @@
 import { t } from '../platform/i18n';
 import { BUILTIN_CPU_LEVELS, cpuLevelName, registeredCpuLevels } from '../sim/cpu-levels';
-import { AVATARS, type Avatar } from '../platform/avatars';
+import { AVATARS, type Avatar } from '../data/avatars';
 import { NetworkClient, type NetworkCpuLevel, type RoomInfo, type ServerMessage, type TournamentView } from '../net/net';
 import { botAddress, impersonationUrl } from './impersonate';
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryStorage, platform, resetPlatform, setPlatform, type Entitlements } from '../../src/platform/ports';
 import { featuresFromConfig, WEB_PLATFORM } from '../../src/platform/web-adapter';
-import { loadSettings, saveSettings, SETTINGS_KEY, hasSavedSettings } from '../../src/data/settings';
+import { loadSettings, saveSettings, SETTINGS_KEY, hasSavedSettings } from '../../src/data/settings-store';
 import { finishOnboarding, needsOnboarding, ONBOARDING_KEY } from '../../src/data/onboarding';
 import { onlineAllowed, setOnline, ONLINE_KEY } from '../../src/data/online';
 import { browserId } from '../../src/data/browserId';

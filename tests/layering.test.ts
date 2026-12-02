@@ -66,6 +66,30 @@ describe('layers of src/', () => {
 });
 
 /**
+ * The core stands on no port: nothing that `sim/` or `game/` imports, however far down the chain, reaches `platform/ports.ts`
+ * (storage, audio, the clipboard). A match takes what it needs as arguments, so a host or a test needs no `setPlatform` to run one.
+ */
+describe('the core', () => {
+  const ports = join(src, 'platform', 'ports.ts');
+  const core = sources(src).filter((file) => ['sim', 'game'].includes(areaOf(file)));
+
+  it('reaches no port, through any chain of imports', () => {
+    const via = new Map<string, string>();
+    const queue = [...core];
+    core.forEach((file) => via.set(file, ''));
+    for (let file = queue.shift(); file; file = queue.shift()) {
+      for (const target of importsOf(file)) {
+        if (via.has(target)) continue;
+        via.set(target, file);
+        queue.push(target);
+      }
+    }
+    const chain = (file: string): string => (via.get(file) ? `${chain(via.get(file)!)} → ${relative(src, file)}` : relative(src, file));
+    expect(via.has(ports) ? chain(ports) : null, 'a file of sim/ or game/ reaches platform/ports.ts through this chain').toBeNull();
+  });
+});
+
+/**
  * An extension reaches the game through `src/extensions/api.ts` and nothing else: no `../../sim/physics`, no `../registry`.
  * The files that count as extensions are the ones of `local/` and `bundled/` and the examples of `docs/examples/`; a file
  * may also import its own folder's other files (a helper, a stylesheet).

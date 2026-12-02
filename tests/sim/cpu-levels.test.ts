@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cloneSettings, DEFAULT_SETTINGS, loadSettings, saveSettings, type Seat } from '../../src/data/settings';
+import { cloneSettings, DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
+import { loadSettings, saveSettings } from '../../src/data/settings-store';
 import { enabledExtensions, problemsWith } from '../../src/extensions/registry';
 import pilots, { carefulCost } from '../../src/extensions/bundled/pilots';
 import { ExtensionHost } from '../../src/extensions/host';

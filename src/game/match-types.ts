@@ -5,7 +5,7 @@ import type { FanSnapshot } from './fans';
 import type { CrowdSeat } from './crowd';
 import type { PowerUpState } from './powerup-field';
 import { type Aim, type CpuDecision, type CpuLevel } from '../sim/ai';
-import type { Avatar } from '../platform/avatars';
+import type { Avatar } from '../data/avatars';
 import { AIM, HORIZON, type BonusKind, type KillSource, type SuddenDeathKind } from '../sim/config';
 import { dangerColor, seatColor, teamColor } from '../data/palette';
 import { t } from '../platform/i18n';

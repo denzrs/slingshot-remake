@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AVATAR_PATHS, AVATARS, DEFAULT_AVATAR, avatarFrom, avatarPaths, drawnAvatar, extensionAvatarName, ownAvatar, ownedExtensionAvatars, registerAvatar, resetAvatars } from '../../src/platform/avatars';
-import { EMBLEM_PATHS, EMBLEMS, DEFAULT_EMBLEM, drawnEmblem, emblemFrom, emblemPaths, ownEmblem, registerEmblem, resetEmblems } from '../../src/platform/emblems';
-import { hashOf, isExtensionName, pathProblems, placeholderFor } from '../../src/platform/cosmetics';
+import { AVATAR_PATHS, AVATARS, DEFAULT_AVATAR, avatarFrom, avatarPaths, drawnAvatar, extensionAvatarName, ownAvatar, ownedExtensionAvatars, registerAvatar, resetAvatars } from '../../src/data/avatars';
+import { EMBLEM_PATHS, EMBLEMS, DEFAULT_EMBLEM, drawnEmblem, emblemFrom, emblemPaths, ownEmblem, registerEmblem, resetEmblems } from '../../src/data/emblems';
+import { hashOf, isExtensionName, pathProblems, placeholderFor } from '../../src/data/cosmetics';
 import { DEFAULT_ROOM_LOOK, ROOM_COLORS, ROOM_SYMBOLS, drawnRoomSymbol, extensionRoomSymbolPaths, ownRoomLook, registerRoomColor, registerRoomSymbol, resetRoomLooks, roomColorCss, roomLookFrom } from '../../src/data/roomLook';
 import { setLang } from '../../src/platform/i18n';
 import { cosmeticProblems, registerExtensionCosmetics } from '../../src/extensions/cosmetics';

@@ -18,7 +18,7 @@ export function isExtensionName(value: unknown): value is ExtensionName {
   return typeof value === 'string' && value.length <= 64 && NAME.test(value);
 }
 
-import type { LocalizedText } from './i18n';
+import type { LocalizedText } from '../platform/i18n';
 
 /** A name in German and English, and in any other language by its code. */
 export type CosmeticText = LocalizedText;

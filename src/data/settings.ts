@@ -1,10 +1,8 @@
-import { isCpuLevel, type CpuLevel } from '../sim/cpu-levels';
-import { AIM, DEBRIS, MAX_PLAYERS, type Debris } from '../sim/config';
-import { detectLang, isLangCode } from '../platform/i18n';
-import { lookFrom, type Look } from './look';
-import { copyExtra, extraFrom } from './extraRules';
-import { DEFAULT_ROOM_RULES, rulesOf, roomRulesFrom, type RoomRules } from './roomRules';
-import { platform } from '../platform/ports';
+import type { CpuLevel } from '../sim/cpu-levels';
+import { AIM, MAX_PLAYERS, type Debris } from '../sim/config';
+import type { Look } from './look';
+import { copyExtra } from './extraRules';
+import { DEFAULT_ROOM_RULES, rulesOf, type RoomRules } from './roomRules';
 
 /** Who flies a seat: a person at the keyboard, a CPU of some strength, or nobody. */
 export type Seat = 'human' | CpuLevel | 'off';
@@ -54,8 +52,8 @@ export interface Settings extends RoomRules {
 }
 
 /** 2: a new setup starts with you against three CPUs (it was two humans before). */
-const CREW_DEFAULT = 2;
-const CREW_DEFAULT_1: readonly Seat[] = ['human', 'human', 'off', 'off', 'off', 'off'];
+export const CREW_DEFAULT = 2;
+export const CREW_DEFAULT_1: readonly Seat[] = ['human', 'human', 'off', 'off', 'off', 'off'];
 
 export const DEFAULT_SETTINGS: Settings = {
   ...rulesOf(DEFAULT_ROOM_RULES),
@@ -82,63 +80,6 @@ export const DEFAULT_SETTINGS: Settings = {
   crewDefault: CREW_DEFAULT,
 };
 
-export const SETTINGS_KEY = 'slingshot.settings.v1';
-
-/** Whether this device has kept settings before, which tells a returning player from a new one. */
-export function hasSavedSettings(): boolean {
-  try {
-    return platform().storage.getItem(SETTINGS_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
-export function loadSettings(): Settings {
-  try {
-    const raw = platform().storage.getItem(SETTINGS_KEY);
-    if (raw) {
-      const { sound: legacySoundValue, ...parsed } = JSON.parse(raw) as Partial<Settings> & { sound?: unknown };
-      const s: Settings = { ...DEFAULT_SETTINGS, ...parsed, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams] };
-      const legacySound = typeof legacySoundValue === 'boolean' ? legacySoundValue : undefined;
-      s.menuSounds = typeof parsed.menuSounds === 'boolean' ? parsed.menuSounds : legacySound ?? DEFAULT_SETTINGS.menuSounds;
-      s.gameSounds = typeof parsed.gameSounds === 'boolean' ? parsed.gameSounds : legacySound ?? DEFAULT_SETTINGS.gameSounds;
-      // A seat is a person, nobody, or a CPU level: one of the game's, or spelled like an extension's (which stays saved while that extension is off: it plays as Newton until it is back). Anything else is the default seat.
-      if (Array.isArray(parsed.seats)) parsed.seats.slice(0, MAX_PLAYERS).forEach((seat, i) => (s.seats[i] = seat === 'human' || seat === 'off' || isCpuLevel(seat) ? seat : DEFAULT_SETTINGS.seats[i]));
-      if (Array.isArray(parsed.seatTeams)) parsed.seatTeams.slice(0, MAX_PLAYERS).forEach((team, i) => (s.seatTeams[i] = team));
-      if (![0, 2, 3].includes(s.teamMode)) s.teamMode = 0;
-      for (const key of ['contours', 'particles', 'stepDownDetail', 'aimCardDodge', 'menuBackground', 'statsTicker', 'lessMenuMotion', 'colorblind', 'gamepad', 'menuSounds', 'gameSounds'] as const) {
-        if (typeof s[key] !== 'boolean') s[key] = DEFAULT_SETTINGS[key];
-      }
-      s.look = lookFrom(s.look) ?? DEFAULT_SETTINGS.look;
-      if (s.wheelSide !== 'left') s.wheelSide = 'right';
-      if (s.touchControls !== 'stick') s.touchControls = 'wheel';
-      if (!Object.hasOwn(DEBRIS, s.debris)) s.debris = DEFAULT_SETTINGS.debris;
-      // The rules of the game: only what the game still offers, anything else back to the standard ones.
-      delete s.extra;
-      Object.assign(s, roomRulesFrom(parsed));
-      // The rules of extensions are not registered yet: what was saved for them waits for `restoreExtraRules`.
-      savedExtra = parsed.extra;
-      s.language = isLangCode(parsed.language) ? parsed.language : detectLang();
-      if (activeSeats(s).length < 2) s.seats = [...DEFAULT_SETTINGS.seats];
-      // A copy still holding the old default line-up was never changed by the player: it moves to the new one, once.
-      if (parsed.crewDefault !== CREW_DEFAULT && s.teamMode === 0 && s.seats.every((seat, i) => seat === CREW_DEFAULT_1[i])) s.seats = [...DEFAULT_SETTINGS.seats];
-      s.crewDefault = CREW_DEFAULT;
-      return s;
-    }
-  } catch {
-    // Storage blocked or corrupt — fall back to defaults.
-  }
-  return { ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() };
-}
-
-/** What was saved for the rules of extensions, kept until they are registered (the settings are loaded before the extensions start). */
-let savedExtra: unknown;
-
-/** Puts back what was saved for the rules of extensions, once they are registered: only the rules this build has, at legal values. */
-export function restoreExtraRules(settings: Settings): void {
-  const extra = { ...extraFrom(savedExtra), ...settings.extra };
-  if (Object.keys(extra).length) settings.extra = extra;
-}
 
 /** The power a ship starts a round with — or shoots with when it is fixed — never above the cap. */
 export const startPower = (s: Pick<Settings, 'fixedPower' | 'fixedPowerLevel' | 'maxPower'>): number => Math.min(s.fixedPower ? s.fixedPowerLevel : AIM.DEFAULT_POWER, s.maxPower);
@@ -150,14 +91,6 @@ export function cloneSettings(s: Settings): Settings {
   if (extra) copy.extra = extra;
   else delete copy.extra;
   return copy;
-}
-
-export function saveSettings(s: Settings): void {
-  try {
-    platform().storage.setItem(SETTINGS_KEY, JSON.stringify(s));
-  } catch {
-    // Not fatal: settings just won't survive a reload.
-  }
 }
 
 /** Seat numbers (0-based) that take part. */

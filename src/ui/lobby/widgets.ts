@@ -1,4 +1,4 @@
-import { AVATARS, ownedExtensionAvatars, type Avatar } from '../../platform/avatars';
+import { AVATARS, ownedExtensionAvatars, type Avatar } from '../../data/avatars';
 import { t } from '../../platform/i18n';
 import type { NetworkCpuLevel, RoomInfo, RoomMode } from '../../net/net';
 import { cpuLevelChoices } from '../../sim/cpu-levels';

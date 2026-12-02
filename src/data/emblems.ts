@@ -1,5 +1,5 @@
 import { CosmeticRegistry, isExtensionName, pathProblems, placeholderFor, type Cosmetic, type ExtensionName } from './cosmetics';
-import { pick } from './i18n';
+import { pick } from '../platform/i18n';
 
 /**
  * The emblems a tournament team shows, drawn in the team's colour. A set of their own, apart from the players' symbols

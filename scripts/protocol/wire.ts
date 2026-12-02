@@ -20,8 +20,8 @@ export const WIRE_FILES = [
   'src/net/messagepack.ts',
   'src/data/roomRules.ts',
   'src/data/roomLook.ts',
-  'src/platform/avatars.ts',
-  'src/platform/emblems.ts',
+  'src/data/avatars.ts',
+  'src/data/emblems.ts',
   'src/game/roundReport.ts',
   'src/game/replay.ts',
 ] as const;

@@ -5,7 +5,7 @@ import { prepareSounds, registerSound } from '../platform/sound-registry';
 import type { Effects } from '../render/effects';
 import { extraValue, registerRule, sameExtraValue, type ExtraRuleValue } from '../data/extraRules';
 import { registerPalette } from '../data/palette';
-import { restoreExtraRules } from '../data/settings';
+import { restoreExtraRules } from '../data/settings-store';
 import { registerFieldLayer } from '../render/field-layers';
 import { registerShipDesign } from '../render/ship-designs';
 import { registerMechanic } from '../sim/mechanics';
