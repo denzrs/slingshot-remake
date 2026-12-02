@@ -1,5 +1,4 @@
-import { ClassicMatch } from '../../game';
-import { defineExtension } from '../registry';
+import { ClassicMatch, defineExtension } from '../api';
 
 /**
  * Example of a mode: Classic's duel on a field whose planets all pull twice as hard. A mode extension builds a match of its

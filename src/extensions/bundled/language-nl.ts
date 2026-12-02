@@ -1,4 +1,4 @@
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 /**
  * A language pack, and a small one on purpose: about fifty texts of the menu, in Dutch. Everything it does not translate is English

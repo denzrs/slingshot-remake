@@ -1,6 +1,6 @@
 # The platform seam
 
-The game runs in a browser. A host application runs the same TypeScript core in a web view and answers a few things its own way: where files are kept, which features this device may use, where sound comes out, what happens when the app is sent away. Those answers are the **ports** in [`src/platform/ports.ts`](../src/platform/ports.ts). The core reads a port through `platform()` and never reaches for the browser global behind it; the web build's adapter (`WEB_PLATFORM`) does, and a host replaces what it needs.
+The game runs in a browser. A host application runs the same TypeScript core in a web view and answers a few things its own way: where files are kept, which features this device may use, where sound comes out, what happens when the app is sent away. Those answers are the **ports** in [`src/platform/ports.ts`](../src/platform/ports.ts): the interfaces, `platform()` and `setPlatform`. The core reads a port through `platform()` and never reaches for the browser global behind it; the web build's adapter (`WEB_PLATFORM`, in [`web-adapter.ts`](../src/platform/web-adapter.ts)) does, and a host replaces what it needs.
 
 ```ts
 setPlatform({ storage, entitlements, audio, lifecycle });   // before the game starts; what it leaves out stays the web build's
@@ -56,7 +56,7 @@ Counted in `src/`, outside `debug/`. **Now** is what a host needs first; **next*
 ## Adding a port
 
 1. Name it by what the game needs, not by what a platform offers. Keep the interface as small as the callers need.
-2. Put the type and the web adapter in `ports.ts`; add it to `Platform`.
+2. Put the interface in `ports.ts` and add it to `Platform`; put the web adapter in `web-adapter.ts` and into `WEB_PLATFORM`.
 3. Move one user onto it, reading `platform().x` at the point of use. Leave the caller's error handling as it was.
 4. Test it with a fake adapter (`tests/platform/ports.test.ts`): set it with `setPlatform`, check the game used it and the browser's global did not.
 

@@ -1,11 +1,4 @@
-import { getLangCode } from '../../platform/i18n';
-import { registeredPlanetStyleArts } from '../../render/planet-style-art';
-import { registeredSunKinds } from '../../render/sun-kinds';
-import { PLANET_TINTS } from '../../sim/world';
-import { h, type Screen } from '../../ui/menu/menu';
-import { menuPage } from '../../ui/menu/menu-page';
-import { defineExtension } from '../registry';
-import { localized } from '../text';
+import { PLANET_TINTS, defineExtension, getLangCode, h, localized, menuPage, registeredPlanetStyleArts, registeredSunKinds, type Screen } from '../api';
 import './planet-lexicon.css';
 
 /**

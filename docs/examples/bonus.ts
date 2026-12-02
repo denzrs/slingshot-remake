@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** An extra for the scoring: a hit from close by pays on top. */
 export default defineExtension({

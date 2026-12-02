@@ -1,4 +1,4 @@
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 /**
  * Example of an extra for the Wertung: a hit from far away pays a bonus. A bonus (`bonuses`) is a pure function of a plain record of

@@ -38,7 +38,7 @@ The examples sit in `src/extensions/bundled/`. They load in a development build 
 Add a file to `src/extensions/local/` that exports an extension as its default. The build picks up every file in `local/` when it starts, and in a development build every example in `bundled/`; there is no list to keep.
 
 ```ts
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 export default defineExtension({
   id: 'shot-counter', // lower case, digits and hyphens: the name in ?ext=
@@ -408,7 +408,7 @@ languages: [{
 - **One bad extension does not stop the game.** One that throws, or whose id is taken, is named on the console and left alone.
 - **Styles.** An extension imports its own CSS file (`import './mine.css'`) and does not edit `src/style.css`.
 - **From outside the folder.** A host or a second repository adds extensions with `installExtension(extension)` (`src/extensions/installed.ts`) from an entry file that runs before the game: `import './my-extensions'` above `import './main'`, as with `setPlatform`. The glob over `local/` (and, in development, `bundled/`) stays for files in this repository.
-- **Layers.** `src/extensions/` sits above `ui/` and may import everything below it; nothing imports it except `main.ts` ([architecture](architecture.md)). `tests/layering.test.ts` checks it.
+- **Layers.** `src/extensions/` sits above `ui/`; nothing imports it except `main.ts` ([architecture](architecture.md)). An extension file (`local/`, `bundled/`, the examples) imports the game from [`api.ts`](../src/extensions/api.ts) only, not from `sim/`, `render/` or `ui/` directly. If you need a name it lacks, add it there. `tests/layering.test.ts` checks both.
 
 ## What the statistics make of it
 

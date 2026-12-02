@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A language pack: a few menu texts in French; everything else shows in English. */
 export default defineExtension({

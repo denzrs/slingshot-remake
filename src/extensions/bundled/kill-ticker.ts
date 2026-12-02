@@ -1,8 +1,4 @@
-import type { KillRecord } from '../../game';
-import { getLang, type Lang } from '../../platform/i18n';
-import { defineExtension } from '../registry';
-import { localized } from '../text';
-import type { LocalText, PlayerInfo } from '../types';
+import { defineExtension, getLang, localized, type KillRecord, type Lang, type LocalText, type PlayerInfo } from '../api';
 import './kill-ticker.css';
 
 /**

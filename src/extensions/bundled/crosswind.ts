@@ -1,4 +1,4 @@
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 /**
  * Example of an anomaly: a crosswind. An anomaly is a rule of the whole match, chosen in the anomalies menu beside the game's own

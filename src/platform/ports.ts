@@ -1,9 +1,12 @@
 /**
- * What the game needs from the machine it runs on, as a few small ports. The web build uses the browser's own
- * (`WEB_PLATFORM`); a host application replaces the ports it does differently with `setPlatform` before the game
- * starts, and the game reads them through `platform()` instead of reaching for `localStorage` and the like itself.
+ * What the game needs from the machine it runs on, as a few small ports: the interfaces, and the one place that holds the
+ * ports in force. The web build uses the browser's own (`WEB_PLATFORM`, in `web-adapter.ts`); a host application replaces
+ * the ports it does differently with `setPlatform` before the game starts, and the game reads them through `platform()`
+ * instead of reaching for `localStorage` and the like itself.
  * See `docs/platform-seam.md` for the ports there are, the ones still to come and what a host has to answer.
  */
+
+import { WEB_PLATFORM } from './web-adapter';
 
 /**
  * Text kept under a key, the shape of the browser's `Storage`: reads are synchronous (a host reads its file or keychain
@@ -84,70 +87,6 @@ export function memoryStorage(initial: Record<string, string> = {}): KeyValueSto
     clear: () => values.clear(),
   };
 }
-
-/**
- * The browser's storage, looked up at each call, never kept: a blocked or missing `localStorage` then fails inside the
- * caller's own `try`, as it always did, and a page that gets storage later (or a test that stubs it) is read as it is.
- */
-function browserStorage(which: 'localStorage' | 'sessionStorage'): KeyValueStorage {
-  const area = (): Storage => globalThis[which];
-  return {
-    getItem: (key) => area().getItem(key),
-    setItem: (key, value) => area().setItem(key, value),
-    removeItem: (key) => area().removeItem(key),
-    clear: () => area().clear(),
-  };
-}
-
-/**
- * The features a build unlocks, from `VITE_UNLOCKED_FEATURES`: names separated by commas, or `*` for all. A build that
- * names none unlocks none, so a feature that asks for one stays off in it.
- */
-export function featuresFromConfig(config: string | undefined): (feature: string) => boolean {
-  const names = new Set((config ?? '').split(',').map((name) => name.trim()).filter(Boolean));
-  return (feature) => names.has('*') || names.has(feature);
-}
-
-const webEntitlements = (): Entitlements => {
-  const unlocked = featuresFromConfig(import.meta.env.VITE_UNLOCKED_FEATURES);
-  return { isUnlocked: unlocked, onChange: () => () => {} };
-};
-
-/** Each of these looks the browser up at the call, never at load: a test that stubs `document` or `navigator` is read as it is. */
-const webLifecycle: Lifecycle = {
-  onSuspend: (listener) => {
-    const hear = (): void => {
-      if (document.visibilityState === 'hidden') listener();
-    };
-    document.addEventListener('visibilitychange', hear);
-    return () => document.removeEventListener('visibilitychange', hear);
-  },
-  onResume: (listener) => {
-    const hear = (): void => {
-      if (document.visibilityState === 'visible') listener();
-    };
-    document.addEventListener('visibilitychange', hear);
-    return () => document.removeEventListener('visibilitychange', hear);
-  },
-};
-
-/** The web build's ports: the browser's storage, audio, page visibility, clipboard, windows and fullscreen, and the features its build configuration unlocks. */
-export const WEB_PLATFORM: Platform = {
-  storage: browserStorage('localStorage'),
-  tabStorage: browserStorage('sessionStorage'),
-  entitlements: webEntitlements(),
-  audio: { createContext: () => new AudioContext() },
-  lifecycle: webLifecycle,
-  sharing: { copy: (text) => navigator.clipboard.writeText(text) },
-  links: { open: (url) => void window.open(url, '_blank', 'noopener') },
-  fullscreen: {
-    toggle: () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen?.().catch(() => {});
-    },
-    isActive: () => !!document.fullscreenElement,
-  },
-};
 
 let current: Platform = WEB_PLATFORM;
 

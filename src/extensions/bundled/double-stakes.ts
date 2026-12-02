@@ -1,6 +1,4 @@
-import { ClassicMatch } from '../../game';
-import type { VolleyShot } from '../../sim/volley';
-import { defineExtension } from '../registry';
+import { ClassicMatch, defineExtension, type VolleyShot } from '../api';
 
 /**
  * Example of a game mode that plays in rooms: Classic's duel in which every hit pays double. A game mode is the identity of a room,

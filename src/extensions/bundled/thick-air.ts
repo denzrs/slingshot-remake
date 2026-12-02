@@ -1,4 +1,4 @@
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 /**
  * Example of a rule: thick air. A rule is a switch, a choice or a set that the rules page lists beside the game's own and that a room

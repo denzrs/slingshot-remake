@@ -1,11 +1,4 @@
-import { ChallengeMatch } from '../../game';
-import type { Settings } from '../../data/settings';
-import { buildSector, dailyChallenge, type Challenge, type Sector } from '../../sim/challenge';
-import { FIELD } from '../../sim/config';
-import { clearOfBodies, type ObjectGenerator, type WorldObject } from '../../sim/objects';
-import type { Shot, World } from '../../sim/physics';
-import { range } from '../../sim/rng';
-import { defineExtension, defineWorldObject } from '../registry';
+import { ChallengeMatch, FIELD, buildSector, clearOfBodies, dailyChallenge, defineExtension, defineWorldObject, range, type Challenge, type ObjectGenerator, type Sector, type Settings, type Shot, type World, type WorldObject } from '../api';
 
 /**
  * Example of an object of the world: a mirror wall. A wall of light that a shot bounces off, with its angle kept (angle in, angle out),

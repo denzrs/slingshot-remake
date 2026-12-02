@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A rule: a switch on the rules page that adds a headwind to every shot. */
 export default defineExtension({

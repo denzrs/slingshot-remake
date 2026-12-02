@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A look: the engraved plan with a warm wash over the sky. */
 export default defineExtension({

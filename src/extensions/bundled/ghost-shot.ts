@@ -1,5 +1,4 @@
-import type { CpuPowerUpContext } from '../../sim/powerups';
-import { defineExtension } from '../registry';
+import { defineExtension, type CpuPowerUpContext } from '../api';
 
 /** The ghost's colour: the pickup, its trail of sparks and the rings. */
 const LILAC = '#c9b8ff';

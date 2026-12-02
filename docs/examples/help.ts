@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A help page: a chapter of the help screen, with a paragraph and a list. */
 export default defineExtension({

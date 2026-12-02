@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** An anomaly: a steady updraft on every shot of the match. */
 export default defineExtension({

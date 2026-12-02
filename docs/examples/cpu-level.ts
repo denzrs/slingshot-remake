@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A CPU level: a sharp, patient pilot built on Hard. */
 export default defineExtension({

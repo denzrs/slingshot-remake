@@ -12,7 +12,7 @@
 | `render/` | The picture of the game: the field, the HUD, planets, effects, `world-objects` (the objects of extensions). Knows nothing of net | platform, sim, data, game |
 | `debug/` | Tools for developing (the aim predictor, `?preview=` screens) | everything below `ui/` |
 | `ui/` | Menus, lobby and controls, grouped by feature (below) | everything below |
-| `extensions/` | What is added to the game from outside its files (see [extensions.md](extensions.md)): the host that gives observers each match and puts cards on the launcher, the registry that says which are on, and the examples. Only `main.ts` imports it | everything below |
+| `extensions/` | What is added to the game from outside its files (see [extensions.md](extensions.md)): the host that gives observers each match and puts cards on the launcher, the registry that says which are on, `api` (the one list of what an extension may import from the game) and the examples. Only `main.ts` imports it | everything below |
 
 `main.ts` wires the lot together.
 

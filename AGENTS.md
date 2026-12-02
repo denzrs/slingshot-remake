@@ -42,7 +42,7 @@ For a new or changed match preset idea, follow [`add-game-preset`](.agents/skill
 
 ## Extensions
 
-To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: start with [`docs/extending.md`](docs/extending.md) (the guide and runnable examples in `docs/examples/`), then [`docs/extensions.md`](docs/extensions.md) (the reference). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension does not touch `src/net/`, `server/` or the rules a room shares.
+To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: start with [`docs/extending.md`](docs/extending.md) (the guide and runnable examples in `docs/examples/`), then [`docs/extensions.md`](docs/extensions.md) (the reference). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension imports the game from [`src/extensions/api.ts`](src/extensions/api.ts) only (add a name there when one is missing); `tests/layering.test.ts` fails on a deep import. An extension does not touch `src/net/`, `server/` or the rules a room shares.
 
 `tests/extensions/seams.test.ts` guards the extension layer: it fails when a field is added to `Extension` without being classified (online or local), read by the host or registry, listed in the relay manifest if a room shares it, and written up in `docs/extending.md` and `docs/extensions.md`.
 

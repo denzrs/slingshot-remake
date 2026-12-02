@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** Cosmetics other players see online: an avatar and a room colour. */
 export default defineExtension({

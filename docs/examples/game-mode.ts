@@ -1,6 +1,4 @@
-import { ClassicMatch } from '../../src/game';
-import type { VolleyShot } from '../../src/sim/volley';
-import { defineExtension } from '../../src/extensions';
+import { ClassicMatch, defineExtension, type VolleyShot } from '../../src/extensions/api';
 
 /** A game mode: Classic where a hit pays three times. It changes the scoring and nothing about a flight. */
 export class TripleMatch extends ClassicMatch {

@@ -1,4 +1,4 @@
-import { defineExtension } from '../../src/extensions';
+import { defineExtension } from '../../src/extensions/api';
 
 /** A kind of planet: dense and tough, drawn like a rocky world in every look. */
 export default defineExtension({

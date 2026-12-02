@@ -1,5 +1,4 @@
-import type { CpuCandidate } from '../../sim/cpu-levels';
-import { defineExtension } from '../registry';
+import { defineExtension, type CpuCandidate } from '../api';
 
 /** How close (px) a shot may pass home before a careful pilot minds. */
 const CAREFUL_MARGIN = 110;

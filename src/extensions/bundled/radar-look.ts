@@ -1,6 +1,4 @@
-import { rgba } from '../../render/color';
-import { hullPath } from '../../render/ship';
-import { defineExtension } from '../registry';
+import { defineExtension, hullPath, rgba } from '../api';
 
 /**
  * Example of a look: a radar screen. It extends the engraved look (`extends: 'classic'`), so every planet, hole and effect is

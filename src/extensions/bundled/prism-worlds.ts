@@ -1,6 +1,4 @@
-import { SolarMatch } from '../../game';
-import { createRng } from '../../sim/rng';
-import { defineExtension } from '../registry';
+import { SolarMatch, createRng, defineExtension } from '../api';
 
 /**
  * Example of planet styles and sun kinds: a Solar System whose planets are often glass-like prisms and whose sun is violet.

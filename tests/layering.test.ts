@@ -65,6 +65,33 @@ describe('layers of src/', () => {
   });
 });
 
+/**
+ * An extension reaches the game through `src/extensions/api.ts` and nothing else: no `../../sim/physics`, no `../registry`.
+ * The files that count as extensions are the ones of `local/` and `bundled/` and the examples of `docs/examples/`; a file
+ * may also import its own folder's other files (a helper, a stylesheet).
+ */
+describe('extensions', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const api = join(src, 'extensions', 'api.ts');
+  const folders = [join(src, 'extensions', 'local'), join(src, 'extensions', 'bundled'), join(root, 'docs', 'examples')];
+  const files = folders.filter(existsSync).flatMap((folder) => sources(folder).map((file) => ({ file, folder })));
+
+  it('finds the examples', () => {
+    expect(files.length).toBeGreaterThan(20);
+  });
+
+  it('import the game through api.ts only', () => {
+    const bad: string[] = [];
+    for (const { file, folder } of files) {
+      for (const target of importsOf(file)) {
+        if (target === api || target.startsWith(folder + '/')) continue;
+        bad.push(`${relative(root, file)} → ${relative(root, target)}`);
+      }
+    }
+    expect(bad, 'import it from api.ts (add the name there if an extension may use it)').toEqual([]);
+  });
+});
+
 describe('player colours', () => {
   it('are read from data/palette.ts only, never from the lists in sim/config.ts', () => {
     const bad = sources(src)

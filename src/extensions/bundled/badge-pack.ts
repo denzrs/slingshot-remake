@@ -1,4 +1,4 @@
-import { defineExtension } from '../registry';
+import { defineExtension } from '../api';
 
 /**
  * Example of cosmetics: an avatar, a tournament emblem, a room symbol and a room colour of your own. Each is SVG path data on a 24 × 24
