@@ -31,11 +31,11 @@ An extension has an id, a title and a description in both languages, and any of 
 
 The title screen is built from one list, `LAUNCHER_ENTRIES` in [`launcher-entries.ts`](../src/ui/screens/launcher-entries.ts): the rail on the left (`navigation`), the mode cards, the quick game and the daily challenge, the online cards and the tournament each have a place (a `slot`), and the game's own modes, rows and pages are entries in it like any other. The mode cards arrange themselves: up to three stand as they always did, and beyond that the rows are as even as they can be (four are two and two, five are three and two) and fill the width, so no row ends in one lonely card; the frame grows with them instead of squeezing the footer. A `page` or `mode` of an extension becomes an entry of the same kind, put into the rail or among the mode cards; read that file to see what the menu is made of.
 
-The three examples sit in `src/extensions/bundled/`. They are off until the page address asks for them: `/?ext=kill-ticker`, or several at once, `/?ext=kill-ticker,heavy-planets,planet-lexicon`. An extension that is not marked `optIn` is on without being asked.
+The examples sit in `src/extensions/bundled/`. They load in a development build (`npm run dev`, the tests) and are not part of a production build. They are off until the page address asks for them: `/?ext=kill-ticker`, or several at once, `/?ext=kill-ticker,heavy-planets,planet-lexicon`. An extension that is not marked `optIn` is on without being asked.
 
 ## Write one
 
-Add a file to `src/extensions/local/` that exports an extension as its default. The build picks up every file in `bundled/` and `local/` when it starts; there is no list to keep.
+Add a file to `src/extensions/local/` that exports an extension as its default. The build picks up every file in `local/` when it starts, and in a development build every example in `bundled/`; there is no list to keep.
 
 ```ts
 import { defineExtension } from '../registry';
@@ -407,7 +407,7 @@ languages: [{
 - **Both languages.** Titles, descriptions and hints are given as `{ de, en }` (more codes may follow, see Languages of your own). A file that lacks one of the two is left out, with a message on the console.
 - **One bad extension does not stop the game.** One that throws, or whose id is taken, is named on the console and left alone.
 - **Styles.** An extension imports its own CSS file (`import './mine.css'`) and does not edit `src/style.css`.
-- **From outside the folder.** A host or a second repository adds extensions with `installExtension(extension)` (`src/extensions/installed.ts`) from an entry file that runs before the game: `import './my-extensions'` above `import './main'`, as with `setPlatform`. The glob over `bundled/` and `local/` stays for files in this repository.
+- **From outside the folder.** A host or a second repository adds extensions with `installExtension(extension)` (`src/extensions/installed.ts`) from an entry file that runs before the game: `import './my-extensions'` above `import './main'`, as with `setPlatform`. The glob over `local/` (and, in development, `bundled/`) stays for files in this repository.
 - **Layers.** `src/extensions/` sits above `ui/` and may import everything below it; nothing imports it except `main.ts` ([architecture](architecture.md)). `tests/layering.test.ts` checks it.
 
 ## What the statistics make of it

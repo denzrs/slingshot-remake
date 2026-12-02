@@ -32,7 +32,7 @@ Four rules hold.
 
 ## A first extension
 
-Create `src/extensions/local/my-ext.ts`. The build picks up every file in `bundled/` and `local/`, so you keep no list.
+Create `src/extensions/local/my-ext.ts`. The build picks up every file in `local/`, so you keep no list. The examples in `bundled/` load in development and tests only; a production build leaves them out.
 
 ```ts
 import { defineExtension } from '../registry';
@@ -79,7 +79,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | Effects and sounds for your power-ups and anomalies | `effects`, `sounds` | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) | [Effects and sounds](extensions.md#effects-and-sounds) |
 | Something that watches a match, or a page in the menu | `observe`, `page`, `mode` | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts), [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) | the top of the reference |
 
-One extension can use several fields: one id, one file. The bundled examples in `src/extensions/bundled/` are larger versions of these, with effects, help scenes and a proven map.
+One extension can use several fields: one id, one file. The examples in `src/extensions/bundled/` (development only) are larger versions of these, with effects, help scenes and a proven map.
 
 ### A mechanic is a pure function
 

@@ -22,7 +22,7 @@ The service worker is a template, `scripts/pwa/sw.js`: `vite.config.ts` fills in
 
 The core (`sim/`, `game/`, `render/`, `net/` and the Rust relay) is fixed. An extension joins it in four steps:
 
-1. An extension is one object in one file, `defineExtension({ ... })`. It reaches the game through `src/extensions/installed.ts` (the files of `bundled/` and `local/`, or `installExtension` from an entry file outside the folders).
+1. An extension is one object in one file, `defineExtension({ ... })`. It reaches the game through `src/extensions/installed.ts` (the files of `local/`, the examples of `bundled/` in a development build only, or `installExtension` from an entry file outside the folders).
 2. `registry.ts` checks each one (`problemsWith`) and decides which are on (`enabledExtensions`: opt-in, `?ext=`, `requires` and the platform's entitlements). It names a broken one on the console and leaves it out.
 3. `host.ts` starts the ones that are on: it puts what each adds into the core's own registries under `<extension id>:<name>` (power-ups, anomalies, mechanics and CPU levels in `sim/`, rules and looks in `data/`, bonuses and game modes in `game/`, cosmetics, sounds and languages in `platform/`, planet styles and world objects in `sim/` and `render/`), gives observers each match, and puts cards on the launcher. `ExtensionHost.add` starts more later, when a feature is unlocked while the game runs.
 4. The core reads those registries as it reads its own lists. It never asks who added an entry, and the physics of a flight reaches them only through the named stages of a mechanic.

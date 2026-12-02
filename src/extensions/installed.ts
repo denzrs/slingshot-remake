@@ -1,11 +1,20 @@
 import type { Extension } from './types';
 
 /**
- * Every extension in this build: the files in `bundled/` (the examples) and in `local/` (yours), each of which exports an
- * `Extension` as its default. A build picks them up when it starts; there is no list to keep. A build that carries extensions in
- * a place this glob does not reach (a second repository, a host) adds them with `installExtension` before the game starts.
+ * Every extension in this build: the files in `local/` (yours), each of which exports an `Extension` as its default, and, in a
+ * development build only, the examples in `bundled/`. A production build carries no example: the glob for them sits in a branch
+ * that `import.meta.env.DEV` removes, so their code is not in the bundle. A build picks the files up when it starts; there is no
+ * list to keep. A build that carries extensions in a place this glob does not reach (a second repository, a host) adds them with
+ * `installExtension` before the game starts.
  */
-const modules = import.meta.glob<{ default?: Extension }>('./{bundled,local}/*.ts', { eager: true });
+type Found = Record<string, { default?: Extension }>;
+const own: Found = import.meta.glob<{ default?: Extension }>('./local/*.ts', { eager: true });
+const examples: Found = {};
+if (import.meta.env.DEV) {
+  const files = import.meta.glob<{ default?: Extension }>('./bundled/*.ts');
+  for (const [path, load] of Object.entries(files)) examples[path] = await load();
+}
+const modules: Found = { ...examples, ...own };
 
 const installed: Extension[] = Object.entries(modules)
   .sort(([a], [b]) => a.localeCompare(b))
