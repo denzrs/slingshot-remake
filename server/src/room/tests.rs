@@ -3237,6 +3237,34 @@ fn somebody_who_comes_into_a_running_game_needs_the_anomalies_it_plays_by() {
     );
 }
 
+#[test]
+fn a_plain_game_at_a_table_of_extensions_lets_a_plain_client_watch() {
+    // Both at the table have the extension's power-up and anomaly; the host chose only the game's own.
+    let (mut rooms, room_id, _, _) =
+        table_with_power_ups(json!(["teleport"]), &["mine:ghost"], &["mine:ghost"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let said = drain_json(&mut plain_rx);
+    assert!(!said.iter().any(|m| m["type"] == "error"), "{said:?}");
+    assert!(said.iter().any(|m| m["type"] == "game_start"));
+
+    let (mut rooms, room_id, _, _) =
+        table_with_anomalies(json!(["pinball"]), &["mine:wind"], &["mine:wind"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let said = drain_json(&mut plain_rx);
+    assert!(!said.iter().any(|m| m["type"] == "error"), "{said:?}");
+    assert!(said.iter().any(|m| m["type"] == "game_start"));
+}
+
 /// Like `table_with_anomalies`, for the extras of extensions (bonuses on a kill): no choice of the host's, only what each client has.
 fn table_with_bonuses(
     host_has: &[&str],

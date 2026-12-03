@@ -138,8 +138,8 @@ pub(super) struct Room {
     pub(super) tournament: Option<MatchRef>,
     /// Every seat's score as the host last reported it, so a match result can be held to it.
     pub(super) scores: Vec<i64>,
-    /// The power-ups of extensions the running game lays: those every client at the table has (the smallest set), fixed when the
-    /// game starts. Empty in a waiting room.
+    /// The power-ups of extensions every client at the table has (the smallest set), fixed when the game starts; the game lays
+    /// those of them the room chose (`rules_for_table`). Empty in a waiting room.
     pub(super) extra_power_ups: Vec<&'static str>,
     /// The same for the anomalies of extensions.
     pub(super) extra_anomalies: Vec<&'static str>,
