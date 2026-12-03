@@ -122,6 +122,18 @@ describe('the table\'s list of styles', () => {
     expect(netMatch(game(named), base)).not.toBeNull();
   });
 
+  it('is needed by a replay whose rules chose power-ups, anomalies or rules this build lacks', () => {
+    const rules = (value: Record<string, unknown>) => ({ rules: value as unknown as NetGame['rules'] });
+    // The game's own are always here.
+    expect(replayNeeds(rules({ powerUps: true, powerUpKinds: ['shield', 'plasma'], anomalies: ['pinball'] }))).toEqual([]);
+    // An extension's that is off here: named, so the page can say which, and the replay is not flown by other physics.
+    const lacking = rules({ powerUps: true, powerUpKinds: ['shield', 'gone:ghost'], anomalies: ['fuse', 'gone:wind'], extra: { 'gone:gravity': 2 } });
+    expect(replayNeeds(lacking)).toEqual(['gone:ghost', 'gone:wind', 'gone:gravity']);
+    expect(netMatch({ ...game({}), ...lacking }, base, { script: { turns: [] } })).toBeNull();
+    // Power-ups that were off laid none: their kinds are no need.
+    expect(replayNeeds(rules({ powerUps: false, powerUpKinds: ['gone:ghost'] }))).toEqual([]);
+  });
+
   it('does not reach a match that never asked: any other seed is the game\'s own, with the extension on', () => {
     const before = Array.from({ length: 12 }, (_, i) => JSON.stringify(createMatch('solar', settings, { seed: i }).world));
     host(prism).start();

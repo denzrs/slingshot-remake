@@ -5,6 +5,9 @@ import { roomRulesFrom } from '../data/roomRules';
 import type { Avatar } from '../data/avatars';
 import type { NetworkCpuLevel, RoomMode, RoomRules } from './net';
 import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
+import { allPowerUps } from '../sim/powerups';
+import { allAnomalies } from '../sim/anomalies';
+import { ruleDefinition } from '../data/extraRules';
 import { baseMode, isAnyGameMode, type AnyGameMode } from '../sim/modes';
 import type { Seat, Settings } from '../data/settings';
 
@@ -25,14 +28,27 @@ export interface NetGame {
 }
 
 /**
- * The names a game's worlds need that this build does not have: the planet styles and sun kinds of its table. Every client builds a
- * world from the seed, so a build without one would lay other worlds and fly the recording into the wrong ones; it must not play it.
+ * The names a game needs that this build does not have: the planet styles and sun kinds of its table, and the power-ups, anomalies
+ * and rules of extensions its rules chose. Every client builds a world from the seed and flies it by the rules, so a build without one
+ * would lay other worlds or fly the recorded shots by other physics; it must not play it. `roomRulesFrom` would drop what it does not
+ * know without a word, so this reads the rules as the relay kept them.
  * Bonuses are not asked for: a replay without one flies the same and shows lower points, which is no wrong picture.
  */
-export function replayNeeds(game: Pick<NetGame, 'planetStyles' | 'sunKinds'>): string[] {
+export function replayNeeds(game: Pick<NetGame, 'planetStyles' | 'sunKinds' | 'rules'>): string[] {
   const styles = new Set<string>(registeredPlanetStyles());
   const suns = new Set<string>(registeredSunKindIds());
-  return [...(game.planetStyles ?? []).filter((name) => !styles.has(name)), ...(game.sunKinds ?? []).filter((name) => !suns.has(name))];
+  const rules = (game.rules ?? {}) as Partial<Record<'powerUps' | 'powerUpKinds' | 'anomalies' | 'extra', unknown>>;
+  const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : []);
+  const powerUps = new Set<string>(allPowerUps());
+  const anomalies = new Set<string>(allAnomalies());
+  const extra = typeof rules.extra === 'object' && rules.extra !== null && !Array.isArray(rules.extra) ? Object.keys(rules.extra) : [];
+  return [
+    ...(game.planetStyles ?? []).filter((name) => !styles.has(name)),
+    ...(game.sunKinds ?? []).filter((name) => !suns.has(name)),
+    ...(rules.powerUps === true ? names(rules.powerUpKinds).filter((name) => !powerUps.has(name)) : []),
+    ...names(rules.anomalies).filter((name) => !anomalies.has(name)),
+    ...extra.filter((id) => !ruleDefinition(id)),
+  ];
 }
 
 /**
