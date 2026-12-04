@@ -1,3 +1,4 @@
+import { platform } from '../../platform/ports';
 import { onlineAllowed, setOnline } from '../../data/online';
 import { t, type Key } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
@@ -23,7 +24,7 @@ export function onlineFeatureList(className = 'online-features'): HTMLElement {
 
 /** The privacy page in a tab of its own, so the page that links to it stays where it was. */
 export function openPrivacyPage(): void {
-  window.open(privacyHref(), '_blank', 'noopener');
+  platform().links.open(privacyHref());
 }
 
 /** Asks to turn online on; `then` runs once it is, on the page the prompt was opened from. */

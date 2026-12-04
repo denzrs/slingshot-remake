@@ -6,12 +6,13 @@ import '@fontsource/b612-mono/700';
 import './looks-gallery.css';
 import './planet-gallery.css';
 import type { Match } from '../game';
-import { LOOKS, lookLabelKey, setLook, type Look } from '../data/look';
-import { t } from '../platform/i18n';
+import { allLooks, lookName, setLook, type Look } from '../data/look';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
 import { FIELD } from '../sim/config';
-import type { Planet, PlanetStyle } from '../sim/physics';
+import type { AnyPlanetStyle, Planet, PlanetStyle } from '../sim/physics';
+import { tintsOf } from '../sim/planet-styles';
+import { registeredPlanetStyleArts } from '../render/planet-style-art';
 import { createRng, pick } from '../sim/rng';
 import { PLANET_TINTS } from '../sim/world';
 import { hasLifeBand, isLocked, lockFace } from '../render/planet-common';
@@ -29,11 +30,11 @@ import { aiming, GALLERY_OPTIONS, STYLE_NAMES } from './gallery-match';
 const SIZES = [10, 16, 24, 34, 46, 60];
 /** A row of the grid: a style, what it is called, and which of its seeds it shows (lava and ice rows leave out the locked worlds, which have a row of their own). */
 interface Row {
-  style: PlanetStyle;
+  style: AnyPlanetStyle;
   name: string;
   fits: (p: Planet) => boolean;
 }
-const row = (style: PlanetStyle, name = STYLE_NAMES[style], fits: (p: Planet) => boolean = (p) => !isLocked(p)): Row => ({ style, name, fits });
+const row = (style: AnyPlanetStyle, name = STYLE_NAMES[style as PlanetStyle] ?? style, fits: (p: Planet) => boolean = (p) => !isLocked(p)): Row => ({ style, name, fits });
 const PAGES: { name: string; rows: Row[] }[] = [
   { name: 'Fels · Gas · Eis · Lava', rows: [row('rocky'), row('gas'), row('ice'), row('lava')] },
   { name: 'Ozean · Wüste · Säure · Kohlenstoff', rows: [row('ocean'), row('desert'), row('acid'), row('carbon')] },
@@ -50,6 +51,9 @@ const PAGES: { name: string; rows: Row[] }[] = [
   },
   { name: 'Varianten', rows: [row('lava', 'Lava, gebunden', isLocked), row('ice', 'Eis, Geysire', (p) => forgedPlanetTraits(p).map === 'iceCryo')] },
 ];
+// The styles of extensions the address asked for (`?ext=`), four to a page, as the game's own.
+const EXTRA = registeredPlanetStyleArts();
+for (let i = 0; i < EXTRA.length; i += 4) PAGES.push({ name: `Erweiterungen${EXTRA.length > 4 ? ` ${i / 4 + 1}` : ''}`, rows: EXTRA.slice(i, i + 4).map((art) => row(art.id, art.name.de, () => true)) });
 /** The most rows a page has: every page is laid out for as many, so a size looks the same on each. */
 const ROWS = Math.max(...PAGES.map((page) => page.rows.length));
 /** Room left and right of the grid, in field units. */
@@ -57,7 +61,7 @@ const MARGIN = 80;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
-let shown: Look | 'all' = (LOOKS as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
+let shown: Look | 'all' = (allLooks() as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
 let page = Math.min(PAGES.length - 1, Math.max(0, Number(params.get('page')) || 0));
 const rows = (): Row[] => PAGES[page].rows;
 
@@ -71,7 +75,7 @@ function grid(seed: number): Planet[] {
     let x = MARGIN;
     for (const radius of SIZES) {
       x += radius;
-      const tint = pick(rng, PLANET_TINTS[style]);
+      const tint = pick(rng, tintsOf(style, PLANET_TINTS));
       let planet: Planet;
       let tries = 0;
       do planet = { x, y: rowHeight * (row + 0.5), radius, mass: radius ** 3, seed: Math.floor(rng() * 2 ** 31), style, tint };
@@ -110,7 +114,7 @@ main.innerHTML = `
   <div class="tools">
     <div class="tabs" role="tablist" aria-label="Look">
       <button type="button" role="tab" data-look="all">Alle</button>
-      ${LOOKS.map((look) => `<button type="button" role="tab" data-look="${look}">${t(lookLabelKey(look))}</button>`).join('')}
+      ${allLooks().map((look) => `<button type="button" role="tab" data-look="${look}">${lookName(look)}</button>`).join('')}
     </div>
     <div class="tabs" role="tablist" aria-label="Seite">
       ${PAGES.map((p, i) => `<button type="button" role="tab" data-page="${i}">${p.name}</button>`).join('')}
@@ -124,9 +128,9 @@ document.body.append(main);
 
 let match = field(seed);
 const host = main.querySelector('#cards')!;
-const cards: Card[] = LOOKS.map((look) => {
+const cards: Card[] = allLooks().map((look) => {
   const figure = document.createElement('figure');
-  figure.innerHTML = `<div class="stage"><canvas aria-label="Planeten, ${t(lookLabelKey(look))}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${t(lookLabelKey(look))}</b><span class="rows"></span></figcaption>`;
+  figure.innerHTML = `<div class="stage"><canvas aria-label="Planeten, ${lookName(look)}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${lookName(look)}</b><span class="rows"></span></figcaption>`;
   host.append(figure);
   const stage = figure.querySelector<HTMLElement>('.stage')!;
   const renderer = new Renderer(stage.querySelector('canvas')!, () => ({ width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) }));

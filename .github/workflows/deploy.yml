@@ -175,6 +175,14 @@ jobs:
             [ -n "${!name}" ] || missing+=("$name")
           done
           ((${#missing[@]} == 0)) || { printf 'Missing settings: %s\n' "${missing[*]}" >&2; exit 1; }
+          # The manifest goes to the server as a file; the relay refuses to start on a mistake in it, so only its shape is checked here.
+          if [[ -n "${RELAY_EXTENSIONS:-}" ]]; then
+            if ! jq -e 'type == "object"' <<<"$RELAY_EXTENSIONS" >/dev/null; then
+              echo 'RELAY_EXTENSIONS must be a JSON object of lists, as in deploy/extensions.example.json' >&2
+              exit 1
+            fi
+            printf '%s\n' "$RELAY_EXTENSIONS" > "$RUNNER_TEMP/extensions.json"
+          fi
           install -m 0700 -d "$RUNNER_TEMP/ionos-ssh"
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ionos-ssh/id_ed25519"
           printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/ionos-ssh/known_hosts"
@@ -216,6 +224,20 @@ jobs:
           RELAY_CONNECTIONS_PER_IP_PER_SECOND: ${{ vars.RELAY_CONNECTIONS_PER_IP_PER_SECOND }}
           RELAY_MAX_MESSAGES_PER_SECOND: ${{ vars.RELAY_MAX_MESSAGES_PER_SECOND }}
           RELAY_STATS: ${{ vars.RELAY_STATS }}
+          # One manifest (JSON, see deploy/extensions.example.json) in place of the twelve RELAY_EXTRA_* lists below; a kind it names wins over its list.
+          RELAY_EXTENSIONS: ${{ vars.RELAY_EXTENSIONS }}
+          RELAY_EXTRA_POWER_UPS: ${{ vars.RELAY_EXTRA_POWER_UPS }}
+          RELAY_EXTRA_ANOMALIES: ${{ vars.RELAY_EXTRA_ANOMALIES }}
+          RELAY_EXTRA_CPU_LEVELS: ${{ vars.RELAY_EXTRA_CPU_LEVELS }}
+          RELAY_EXTRA_BONUSES: ${{ vars.RELAY_EXTRA_BONUSES }}
+          RELAY_EXTRA_PLANET_STYLES: ${{ vars.RELAY_EXTRA_PLANET_STYLES }}
+          RELAY_EXTRA_SUN_KINDS: ${{ vars.RELAY_EXTRA_SUN_KINDS }}
+          RELAY_EXTRA_GAME_MODES: ${{ vars.RELAY_EXTRA_GAME_MODES }}
+          RELAY_EXTRA_AVATARS: ${{ vars.RELAY_EXTRA_AVATARS }}
+          RELAY_EXTRA_EMBLEMS: ${{ vars.RELAY_EXTRA_EMBLEMS }}
+          RELAY_EXTRA_ROOM_SYMBOLS: ${{ vars.RELAY_EXTRA_ROOM_SYMBOLS }}
+          RELAY_EXTRA_ROOM_COLORS: ${{ vars.RELAY_EXTRA_ROOM_COLORS }}
+          RELAY_EXTRA_RULES: ${{ vars.RELAY_EXTRA_RULES }}
           RELAY_TLS_CERT: /etc/letsencrypt/live/slingshot-relay.eu/fullchain.pem
           RELAY_TLS_KEY: /etc/letsencrypt/live/slingshot-relay.eu/privkey.pem
           RELAY_HEALTHCHECK_URL: ${{ vars.RELAY_HEALTHCHECK_URL }}
@@ -234,6 +256,60 @@ jobs:
           : "${RELAY_STATS:=1}"
           if [[ "$RELAY_STATS" != 0 && "$RELAY_STATS" != 1 ]]; then
             echo 'RELAY_STATS must be 0 or 1' >&2
+            exit 1
+          fi
+          # Power-ups of extensions the relay lays besides the game's own (`extension:name`, comma separated). Unset: none.
+          if [[ -n "${RELAY_EXTRA_POWER_UPS:-}" ]] && ! [[ "$RELAY_EXTRA_POWER_UPS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_POWER_UPS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_ANOMALIES:-}" ]] && ! [[ "$RELAY_EXTRA_ANOMALIES" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_ANOMALIES must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          # CPU levels of extensions a room's CPU seats may take (`extension:name`, comma separated). Unset: none.
+          if [[ -n "${RELAY_EXTRA_CPU_LEVELS:-}" ]] && ! [[ "$RELAY_EXTRA_CPU_LEVELS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_CPU_LEVELS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          # Extras of extensions a game may pay on a kill and a report may name (`extension:name`, comma separated). Unset: none.
+          if [[ -n "${RELAY_EXTRA_BONUSES:-}" ]] && ! [[ "$RELAY_EXTRA_BONUSES" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_BONUSES must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          # Planet styles and sun kinds of extensions a table may lay into its worlds (`extension:name`, comma separated). Unset: none.
+          if [[ -n "${RELAY_EXTRA_PLANET_STYLES:-}" ]] && ! [[ "$RELAY_EXTRA_PLANET_STYLES" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_PLANET_STYLES must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_SUN_KINDS:-}" ]] && ! [[ "$RELAY_EXTRA_SUN_KINDS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_SUN_KINDS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_GAME_MODES:-}" ]] && ! [[ "$RELAY_EXTRA_GAME_MODES" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_GAME_MODES must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_AVATARS:-}" ]] && ! [[ "$RELAY_EXTRA_AVATARS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_AVATARS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_EMBLEMS:-}" ]] && ! [[ "$RELAY_EXTRA_EMBLEMS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_EMBLEMS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_ROOM_SYMBOLS:-}" ]] && ! [[ "$RELAY_EXTRA_ROOM_SYMBOLS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_ROOM_SYMBOLS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          if [[ -n "${RELAY_EXTRA_ROOM_COLORS:-}" ]] && ! [[ "$RELAY_EXTRA_ROOM_COLORS" =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
+            echo 'RELAY_EXTRA_ROOM_COLORS must be a comma-separated list of extension:name' >&2
+            exit 1
+          fi
+          # Rules of extensions rooms may have (`extension:name=flag`, `=choice:a|b|c`, `=set:a|b|c`, comma separated). Unset: none. The relay checks
+          # the whole of it at startup and refuses to start on a mistake, which fails the health check and rolls the deploy back.
+          if [[ -n "${RELAY_EXTRA_RULES:-}" ]] && ! [[ "$RELAY_EXTRA_RULES" =~ ^[a-z0-9-]+:[a-z0-9-]+=(flag|(choice|set):[a-z0-9|-]+)(,[a-z0-9-]+:[a-z0-9-]+=(flag|(choice|set):[a-z0-9|-]+))*$ ]]; then
+            echo 'RELAY_EXTRA_RULES must be a comma-separated list of extension:name=flag, extension:name=choice:a|b or extension:name=set:a|b' >&2
             exit 1
           fi
           if ! [[ "$RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( RELAY_PORT > 65535 )); then
@@ -256,6 +332,19 @@ jobs:
             printf 'MAX_MESSAGES_PER_SECOND=%s\n' "$RELAY_MAX_MESSAGES_PER_SECOND"
             # Match statistics (the relay's --stats) are on in the deployed relay; RELAY_STATS=0 switches them off.
             [[ "$RELAY_STATS" != 1 ]] || printf 'STATS=1\n'
+            [[ -z "${RELAY_EXTENSIONS:-}" ]] || printf 'EXTENSIONS_FILE=/srv/slingshot/extensions.json\n'
+            [[ -z "${RELAY_EXTRA_POWER_UPS:-}" ]] || printf 'EXTRA_POWER_UPS=%s\n' "$RELAY_EXTRA_POWER_UPS"
+            [[ -z "${RELAY_EXTRA_ANOMALIES:-}" ]] || printf 'EXTRA_ANOMALIES=%s\n' "$RELAY_EXTRA_ANOMALIES"
+            [[ -z "${RELAY_EXTRA_CPU_LEVELS:-}" ]] || printf 'EXTRA_CPU_LEVELS=%s\n' "$RELAY_EXTRA_CPU_LEVELS"
+            [[ -z "${RELAY_EXTRA_BONUSES:-}" ]] || printf 'EXTRA_BONUSES=%s\n' "$RELAY_EXTRA_BONUSES"
+            [[ -z "${RELAY_EXTRA_PLANET_STYLES:-}" ]] || printf 'EXTRA_PLANET_STYLES=%s\n' "$RELAY_EXTRA_PLANET_STYLES"
+            [[ -z "${RELAY_EXTRA_SUN_KINDS:-}" ]] || printf 'EXTRA_SUN_KINDS=%s\n' "$RELAY_EXTRA_SUN_KINDS"
+            [[ -z "${RELAY_EXTRA_GAME_MODES:-}" ]] || printf 'EXTRA_GAME_MODES=%s\n' "$RELAY_EXTRA_GAME_MODES"
+            [[ -z "${RELAY_EXTRA_AVATARS:-}" ]] || printf 'EXTRA_AVATARS=%s\n' "$RELAY_EXTRA_AVATARS"
+            [[ -z "${RELAY_EXTRA_EMBLEMS:-}" ]] || printf 'EXTRA_EMBLEMS=%s\n' "$RELAY_EXTRA_EMBLEMS"
+            [[ -z "${RELAY_EXTRA_ROOM_SYMBOLS:-}" ]] || printf 'EXTRA_ROOM_SYMBOLS=%s\n' "$RELAY_EXTRA_ROOM_SYMBOLS"
+            [[ -z "${RELAY_EXTRA_ROOM_COLORS:-}" ]] || printf 'EXTRA_ROOM_COLORS=%s\n' "$RELAY_EXTRA_ROOM_COLORS"
+            [[ -z "${RELAY_EXTRA_RULES:-}" ]] || printf 'EXTRA_RULES=%s\n' "$RELAY_EXTRA_RULES"
             # A daily snapshot of the database, the newest 14 kept; see "Backups" in deploy/ionos/README.md.
             printf 'BACKUP_DIR=/srv/slingshot/backups\n'
             [[ -z "$RELAY_TLS_CERT" ]] || printf 'TLS_CERT=%s\n' "$RELAY_TLS_CERT"
@@ -267,6 +356,10 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/slingshot-server.new"
           scp "${ssh_options[@]}" \
             "$RUNNER_TEMP/relay.env" "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/relay.env.new"
+          if [[ -n "${RELAY_EXTENSIONS:-}" ]]; then
+            scp "${ssh_options[@]}" \
+              "$RUNNER_TEMP/extensions.json" "$DEPLOY_USER@$DEPLOY_HOST:/srv/slingshot/extensions.json"
+          fi
           remote_deploy='
             set -e
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"

@@ -30,7 +30,7 @@ To look at the bracket alone, without a relay, open `/dev/tournament.html` (`npm
 
 ## Language
 
-UI labels live in `src/platform/i18n.ts` (every key in both languages).
+UI labels live in `src/platform/i18n.ts` (every key in both languages). An extension may add a language ([`docs/extensions.md`](docs/extensions.md)); read a text an extension gives with `pick(text)`, not `text[getLang()]`, and dates and numbers with `intlLocale()`, `fmt` and `fmtInt`.
 
 ## Looks
 
@@ -39,6 +39,16 @@ How the playing field is drawn (Einfach, Forged, Holo) lives in `src/render/look
 ## Presets
 
 For a new or changed match preset idea, follow [`add-game-preset`](.agents/skills/add-game-preset/SKILL.md). It covers the three independent mode groups, both match setup flows, translations, and card art.
+
+## Extensions
+
+To add something to the game from outside its files (an overlay that watches a match, a page on the launcher, a match of its own), write an extension: start with [`docs/extending.md`](docs/extending.md) (the guide and runnable examples in `docs/examples/`), then [`docs/extensions.md`](docs/extensions.md) (the reference). Add it to `src/extensions/local/`, switch an opt-in one on with `?ext=name`. An extension imports the game from [`src/extensions/api.ts`](src/extensions/api.ts) only (add a name there when one is missing); `tests/layering.test.ts` fails on a deep import. An extension does not touch `src/net/`, `server/` or the rules a room shares.
+
+`tests/extensions/seams.test.ts` guards the extension layer: it fails when a field is added to `Extension` without being classified (online or local), read by the host or registry, listed in the relay manifest if a room shares it, and written up in `docs/extending.md` and `docs/extensions.md`.
+
+## Simulation
+
+`tests/golden/` flies hundreds of flights, volleys and whole CPU matches from fixed seeds and compares each with what it did when it was recorded (`tests/golden/records/`). A change to `src/sim/` or to a match that is meant to leave every flight as it was (a refactor, a hook nothing uses yet) must leave them green; one that is meant to change a flight records the new ones with `UPDATE_GOLDEN=1 npx vitest run tests/golden`, and the commit says why. `npm run bench:sim` measures what a step costs: run it before and after a change to `Shot.step`.
 
 ## Trying a rule idea
 

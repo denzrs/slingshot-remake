@@ -1,7 +1,8 @@
 import { t } from '../../platform/i18n';
-import type { Emblem } from '../../platform/emblems';
+import type { Emblem } from '../../data/emblems';
 import type { TournamentMatch, TournamentView } from '../../net/net';
 import { h } from '../menu/menu';
+import { roomColorCss } from '../../data/roomLook';
 import { emblemSvg } from '../room/avatars';
 import { lockIcon, textInput } from '../lobby/widgets';
 import { stageName } from './setup';
@@ -9,7 +10,7 @@ import { stageSummary } from './stage-summary';
 
 /** A team's emblem in its colour, as its members picked them. */
 export function teamBadge(team: { emblem: Emblem; color: string }): HTMLElement {
-  const badge = h('span.t-badge-icon', { style: `--team: ${team.color}`, 'aria-hidden': 'true' });
+  const badge = h('span.t-badge-icon', { style: `--team: ${roomColorCss(team.color)}`, 'aria-hidden': 'true' });
   badge.append(emblemSvg(team.emblem));
   return badge;
 }

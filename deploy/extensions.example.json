@@ -1,0 +1,14 @@
+{
+  "powerUps": ["ghost-shot:ghost"],
+  "anomalies": ["crosswind:wind"],
+  "rules": ["thick-air:drag=choice:none|light|heavy"],
+  "gameModes": ["double-stakes:stakes"],
+  "cpuLevels": ["pilots:daredevil", "pilots:careful"],
+  "avatars": ["badge-pack:fox"],
+  "emblems": ["badge-pack:star"],
+  "roomSymbols": ["badge-pack:spark"],
+  "roomColors": ["badge-pack:sunset"],
+  "planetStyles": ["prism-worlds:prism"],
+  "sunKinds": ["prism-worlds:violet"],
+  "bonuses": ["long-range:far-hit"]
+}

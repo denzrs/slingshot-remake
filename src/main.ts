@@ -1,3 +1,4 @@
+import { platform } from './platform/ports';
 import '@fontsource/big-shoulders-stencil-display/800';
 import '@fontsource/b612/400';
 import '@fontsource/b612/700';
@@ -8,6 +9,7 @@ import './ui/menu/launcher.css';
 import './ui/menu/menu-page.css';
 
 import { Sound } from './platform/audio';
+import { setSoundOutput } from './platform/sound-registry';
 import { dailyChallenge, dateKey, isDateKey } from './sim/challenge';
 import { canShareClip, type Clip, ClipRecorder, downloadClip, shareClip } from './platform/clip';
 import { ScreenWake } from './platform/wakelock';
@@ -20,8 +22,9 @@ import { PerfRecorder } from './debug/perf-report';
 import { SupernovaDemo } from './debug/supernovaDemo';
 import { recordRun } from './data/dailyStore';
 import { ChallengeMatch, createChallenge, createMatch, createShotReplay, ShotReplay, type Match } from './game';
-import type { GameMode } from './sim/modes';
+import type { AnyGameMode } from './sim/modes';
 import { PICK_DRAW } from './game/bets';
+import { bonusColor, bonusName } from './game/bonuses';
 import type { CallKind } from './game/fans';
 import { tryCheer, type BetTap } from './render/bets';
 import { readInvite } from './net/invite';
@@ -32,14 +35,15 @@ import { POWER_UP } from './sim/powerups';
 import { Effects } from './render/effects';
 import { Pwa } from './platform/pwa';
 import { PwaBanner } from './ui/menu/pwa-banner';
-import { applyStaticTexts, fmt, fmtInt, getLang, isLang, setLang, t, type Key } from './platform/i18n';
-import { getLook, RECOMMENDED_LOOK, setLook, type Look } from './data/look';
+import { applyStaticTexts, fmt, fmtInt, isLang, setLang, t, wantedLang, type Key } from './platform/i18n';
+import { builtInLookOf, getLook, RECOMMENDED_LOOK, setLook, type Look } from './data/look';
 import { setPalette } from './data/palette';
 import { allowDetailStepDown, painterFor } from './render/looks';
 import { Renderer } from './render/renderer';
-import { POWER_UP_COLORS } from './render/powerup-art';
+import { POWER_UP_COLORS, powerUpColor, powerUpName } from './render/powerup-art';
 import { STYLE_MULTIPLIER, styleLabel } from './sim/scoring';
-import { cloneSettings, DEFAULT_SETTINGS, hasSavedSettings, loadSettings, saveSettings } from './data/settings';
+import { cloneSettings, DEFAULT_SETTINGS } from './data/settings';
+import { hasSavedSettings, loadSettings, saveSettings } from './data/settings-store';
 import { dailyResultScreen, dailyScreen } from './ui/daily/daily';
 import { shotReplayScreen } from './ui/daily/shot';
 import { eyeIcon } from './ui/dom';
@@ -58,12 +62,14 @@ import { FAKE_PAD, fakePadOn, mountDevToggles } from './debug/dev-toggles';
 import { botAddress, readImpersonation, showImpersonationChip } from './debug/impersonate';
 import { keepTournamentTokenInTab, saveTournamentToken } from './data/tournamentToken';
 import { experimentsFrom } from './game/experiments';
+import { enabledExtensions, ExtensionHost, installedExtensions } from './extensions';
 import { onPress } from './ui/touch/touch-controls';
 import { TouchPower } from './ui/touch/touch-power';
 import { TouchWheel } from './ui/touch/touch-wheel';
 import { TouchStick } from './ui/touch/touch-stick';
 import { clearFade, fadeOverShips } from './ui/touch/ship-cover';
 import { gameOverScreen, pauseScreen, skipVoteScreen, titleScreen, type App } from './ui/screens';
+import { runResultScreen } from './ui/screens/run-result';
 import { statsAvailable, statsScreen } from './ui/stats/stats';
 import { isPrivacyPath, privacyScreen } from './ui/screens/privacy';
 import { isTermsPath, termsScreen } from './ui/screens/terms';
@@ -104,6 +110,7 @@ setPalette(settings.colorblind ? 'colorblind' : 'standard');
 setLang(settings.language);
 applyStaticTexts();
 const sound = new Sound();
+setSoundOutput(sound);
 sound.menuEnabled = settings.menuSounds;
 sound.gameEnabled = settings.gameSounds;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -112,7 +119,7 @@ const effects = new Effects(settings.particles, reducedMotion, settings.debris);
 const renderer = new Renderer(canvas);
 const menu = new Menu(overlay, sound);
 const recorder = new ClipRecorder();
-const screenWake = new ScreenWake();
+const screenWake = new ScreenWake(undefined, undefined, platform().lifecycle);
 const pwa = new Pwa();
 /** `?preview=pwa-update`, `pwa-android` or `pwa-ios` (dev only): the strip of that hint on the menu, for /dev/pwa.html. */
 const pwaPreview = import.meta.env.DEV ? (['update', 'outdated', 'android', 'ios'] as const).find((hint) => new URLSearchParams(location.search).get('preview') === `pwa-${hint}`) ?? null : null;
@@ -151,7 +158,7 @@ let lastShot: { day: string; shot: ShotOfDay } | null = null;
 /** The menu the shot of the day on screen was started from, to go back to. */
 let shotCameFrom: MenuPages | null = null;
 let screen: 'title' | 'play' = 'title';
-let lastMode: GameMode = 'classic';
+let lastMode: AnyGameMode = 'classic';
 /** `?daily=YYYY-MM-DD` flies another day's challenge — handy for testing and for sharing an old one. */
 const requestedDay = new URLSearchParams(location.search).get('daily');
 const forcedDay = isDateKey(requestedDay) ? requestedDay : null;
@@ -171,17 +178,23 @@ const active = (): Match => (screen === 'play' && match ? match : attract);
 
 /** The sound of a round's announcement: the anomalies' alarm, then Mayhem's reel if the round has twists too. */
 function announce(m: Match): void {
-  if (m.anomalyAlert) sound.alarm();
+  if (m.anomalyAlert) {
+    sound.alarm();
+    extensions.effectAlert(m, true);
+  }
   if (m.mayhem) sound.reveal(m.mayhem.jackpot);
 }
 
 function wire(m: Match): void {
   const audible = m !== attract;
+  if (audible) extensions.attach(m);
   const color = (id: number) => m.players[id].color;
   // The first round of a Mayhem match, or of one with anomalies, is announced before anybody is listening for the round event.
   if (audible && m.revealing) announce(m);
   m.on((e) => {
     if (active() !== m) return;
+    // The effect handlers of extensions: true when one replaces the game's own effect and sound for a pickup.
+    if (extensions.effectEvent(m, e, audible)) return;
     switch (e.type) {
       case 'round':
         effects.clear();
@@ -196,16 +209,16 @@ function wire(m: Match): void {
         if (audible) sound.impact();
         break;
       case 'pickup':
-        effects.pickup(e.x, e.y, POWER_UP_COLORS[e.kind], m.world.ships[e.player]);
-        if (e.dropped) effects.drop(m.world.ships[e.player].x, m.world.ships[e.player].y, POWER_UP_COLORS[e.dropped]);
+        effects.pickup(e.x, e.y, powerUpColor(e.kind), m.world.ships[e.player]);
+        if (e.dropped) effects.drop(m.world.ships[e.player].x, m.world.ships[e.player].y, powerUpColor(e.dropped));
         if (audible) sound.pickup();
         break;
       case 'pickupSpawn':
-        effects.spawn(e.x, e.y, POWER_UP_COLORS[e.kind]);
+        effects.spawn(e.x, e.y, powerUpColor(e.kind));
         if (audible) sound.spawn();
         break;
       case 'pickupFade':
-        effects.fade(e.x, e.y, POWER_UP_COLORS[e.kind]);
+        effects.fade(e.x, e.y, powerUpColor(e.kind));
         if (audible) sound.fade();
         break;
       case 'teleport':
@@ -328,7 +341,7 @@ function wire(m: Match): void {
       }
       case 'bonus':
         // Stacked above the kill's points and a multi-kill's callout.
-        e.bonuses.forEach((b, i) => effects.callout(`${t(`bonus.${b.kind}`).toUpperCase()} +${b.points}`, e.x, e.y, COLORS.sodium, true, 72 + i * 24));
+        e.bonuses.forEach((b, i) => effects.callout(`${bonusName(b.kind).toUpperCase()} +${b.points}`, e.x, e.y, bonusColor(b.kind, COLORS.sodium), true, 72 + i * 24));
         break;
       case 'collapse':
         effects.collapse(e.x, e.y);
@@ -358,11 +371,14 @@ function wire(m: Match): void {
       case 'gameOver':
         if (m instanceof ShotReplay) {
           menu.open(() => shotReplayScreen(app, m));
-        } else if (m instanceof ChallengeMatch) {
+        } else if (m instanceof ChallengeMatch && m.reportsAsDaily) {
           const outcome = recordRun(m.challenge.dateKey, m.total);
           menu.open(() => dailyResultScreen(app, m, outcome));
+        } else if (m instanceof ChallengeMatch) {
+          // A single-player run that is not the day's: never recorded as the daily, whatever its screen.
+          menu.open(() => extensions.endScreen(app, m) ?? runResultScreen(app, m));
         } else {
-          menu.open(() => gameOverScreen(app, m));
+          menu.open(() => extensions.endScreen(app, m) ?? gameOverScreen(app, m));
         }
         break;
     }
@@ -545,7 +561,7 @@ const app: App = {
     devToggles?.sync();
     attract.applySettings(settings);
     if (!online()) match?.applySettings(settings);
-    if (settings.language !== getLang()) {
+    if (settings.language !== wantedLang()) {
       setLang(settings.language);
       applyStaticTexts();
       menu.rebuild();
@@ -695,14 +711,35 @@ const app: App = {
     menu.open(() => titleScreen(app));
   },
   toggleFullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen?.().catch(() => {});
+    platform().fullscreen.toggle();
   },
-  isFullscreen: () => !!document.fullscreenElement,
+  isFullscreen: () => platform().fullscreen.isActive(),
   get gamepadConnected() {
     return gamepads.connected;
   },
+  get extraEntries() {
+    return extensions.entries();
+  },
+  startMatch(make) {
+    stopTraining();
+    match?.dispose();
+    match = make(cloneSettings(settings));
+    // A match of an extension stays on this device, so it may fly under mechanics from outside the game.
+    match.extraMechanics = true;
+    wire(match);
+    screen = 'play';
+    effects.clear();
+    menu.close();
+  },
 };
+
+/** The extensions this build carries, those that are on: they watch every match and put cards on the launcher. */
+const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects });
+extensions.start();
+// A feature unlocked while the game runs (granted by the host the game runs in) turns its extensions on from then on; the rest are left as they are.
+platform().entitlements.onChange(() => extensions.add(enabledExtensions(installedExtensions, location.search)));
+// A language an extension added may be the one the player saved: the page speaks it from here on.
+applyStaticTexts();
 
 /**
  * A clip is done. A phone offers it to the share sheet, which opens only from a tap; everywhere else it is saved as a
@@ -1122,9 +1159,9 @@ function syncButtons(): void {
   if (touchPower.hidden !== !power) touchPower.hidden = !power;
   if (power) {
     const kind = power.powerUp!;
-    const label = `${power.armed || m!.placing ? '● ' : ''}${t(`powerup.${kind}`).toUpperCase()}`;
+    const label = `${power.armed || m!.placing ? '● ' : ''}${powerUpName(kind).toUpperCase()}`;
     if (touchPower.textContent !== label) touchPower.textContent = label;
-    touchPower.style.setProperty('--power', POWER_UP_COLORS[kind]);
+    touchPower.style.setProperty('--power', powerUpColor(kind));
   }
 
   // The wheel and the bar aim for whoever is aiming; a placement is aimed on the field itself.
@@ -1262,6 +1299,7 @@ function frame(now: number): void {
     if (!training && (!net || net.isHost)) m.update(dt);
     if (supernovaDemo && m === supernovaDemo.match) supernovaDemo.tick(dt);
     effects.update(dt, m.world);
+    extensions.effectFrame(m, m !== attract);
     effects.infall(m.falling(), m.world.holes[0], dt, painterFor(getLook()).fallDust);
     if (infallDemo && m === infallDemo.match) infallDemo.tick(dt);
     // A shot flying through a nebula sheds wisps of gas, so its slowing down shows.
@@ -1470,7 +1508,7 @@ async function boot(): Promise<void> {
     else onboarding = openOnboarding({
       settings,
       sound,
-      initialLook: returningPlayer ? settings.look : RECOMMENDED_LOOK,
+      initialLook: returningPlayer ? builtInLookOf(settings.look) : RECOMMENDED_LOOK,
       online: !onboardingPreview && onlineDecided() ? onlineAllowed() : null,
       skip: (look) => {
         onboarding = null;

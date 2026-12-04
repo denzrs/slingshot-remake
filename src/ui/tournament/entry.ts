@@ -1,7 +1,7 @@
 import { relayText, t } from '../../platform/i18n';
 import type { MultiplayerSession } from '../../net/multiplayer';
 import type { TournamentTemplate } from '../../data/tournamentTemplates';
-import type { Avatar } from '../../platform/avatars';
+import type { Avatar } from '../../data/avatars';
 import { h } from '../menu/menu';
 import { modeArt } from '../menu/mode-icons';
 import { textInput } from '../lobby/widgets';

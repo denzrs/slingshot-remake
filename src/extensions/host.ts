@@ -1,0 +1,338 @@
+import { registerGameMode, type GameEvent, type Match } from '../game';
+import { gameModeInfo } from '../sim/modes';
+import { getLangCode, registerLanguage } from '../platform/i18n';
+import { prepareSounds, registerSound } from '../platform/sound-registry';
+import type { Effects } from '../render/effects';
+import { extraValue, registerRule, sameExtraValue, type ExtraRuleValue } from '../data/extraRules';
+import { registerPalette } from '../data/palette';
+import { restoreExtraRules } from '../data/settings-store';
+import { registerFieldLayer } from '../render/field-layers';
+import { registerShipDesign } from '../render/ship-designs';
+import { registerMechanic } from '../sim/mechanics';
+import { registerAnomalyLook } from '../render/anomaly-art';
+import { registerPowerUpLook } from '../render/powerup-art';
+import { registerAnomaly, type ExtraAnomaly } from '../sim/anomalies';
+import { registerCpuLevel, type ExtraCpuLevel } from '../sim/cpu-levels';
+import { registerPowerUp, type ExtraPowerUp } from '../sim/powerups';
+import { registerBonus } from '../game/bonuses';
+import type { ExtraBonus } from '../sim/config';
+import type { Screen } from '../ui/menu/menu';
+import { modeArt } from '../ui/menu/mode-icons';
+import { modeArtName, modeName } from '../ui/menu/mode-name';
+import { prepareModeScreen } from '../ui/screens/setup';
+import type { App } from '../ui/screens/app';
+import { registerHelpSection, registerKindHelp, type ResolvedBlock } from '../ui/screens/extension-help';
+import { EXTENSION_ORDER, type LauncherEntry } from '../ui/screens/launcher-entries';
+import { registerExtensionCosmetics } from './cosmetics';
+import { registerExtensionWorlds } from './worlds';
+import { registerExtensionLooks } from './looks';
+import { ExtensionFx } from './fx';
+import { localized } from './text';
+import { registerExtensionObjects, registerRuleObjects } from './objects';
+import type { Extension, MatchView, PlayerInfo } from './types';
+
+export interface HostOptions {
+  app: App;
+  /** The extensions that are on (`enabledExtensions`). */
+  extensions: readonly Extension[];
+  lang?: () => string;
+  /** A fresh layer over the field for one extension; by default a `div` in the page. */
+  layer?: (id: string) => HTMLElement;
+  /** The game's effects, which the effect handlers of the extensions draw into (through the narrow `Fx`). Without it they have nothing to draw with and are not called. */
+  effects?: Effects;
+}
+
+function report(extension: Extension, error: unknown): void {
+  console.error(`Extension ${extension.id} failed:`, error);
+}
+
+/** One layer for each extension, in a container that lets every click through to the game. */
+function pageLayer(id: string): HTMLElement {
+  let root = document.getElementById('extensions');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'extensions';
+    document.body.append(root);
+  }
+  const layer = document.createElement('div');
+  layer.className = 'ext-layer';
+  layer.dataset.extension = id;
+  root.append(layer);
+  return layer;
+}
+
+const infoOf = (match: Match): PlayerInfo[] =>
+  match.players.map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, cpu: p.cpu !== null }));
+
+/**
+ * Runs the extensions of a build: it hands each observer every match that starts, and builds the launcher's cards. An
+ * extension that throws is named on the console and left alone; the game goes on.
+ */
+export class ExtensionHost {
+  /** Which mode of an extension each match it started belongs to. */
+  private readonly modes = new WeakMap<Match, NonNullable<Extension['mode']>>();
+
+  /** The effect handlers of the extensions (`effectEvent`, `effectFrame`, `effectAlert`); none when the host has no `effects` to draw into. */
+  private readonly fx: ExtensionFx | null;
+
+  /** The extensions that are on now: the ones the host was given, and those `add` brought when a feature was unlocked after the start. */
+  private readonly on: Extension[];
+
+  constructor(private readonly options: HostOptions) {
+    this.fx = options.effects ? new ExtensionFx(options.effects) : null;
+    this.on = [...options.extensions];
+  }
+
+  /** Whether an extension with this id is on. */
+  has(id: string): boolean {
+    return this.on.some((extension) => extension.id === id);
+  }
+
+  /**
+   * Turns on extensions that were locked when the game started and are not any more (a feature granted while playing, see
+   * `Entitlements.onChange`): each is started like the others and from then on watches every match. Those already on are left alone, and
+   * none is ever turned off: a feature that is locked again takes effect at the next start. The title screen shows the new cards
+   * the next time it is built.
+   */
+  add(extensions: readonly Extension[]): void {
+    const fresh = extensions.filter((extension) => !this.has(extension.id));
+    if (!fresh.length) return;
+    this.on.push(...fresh);
+    this.start(fresh);
+  }
+
+  private get lang(): string {
+    return (this.options.lang ?? getLangCode)();
+  }
+
+  /** Adds the colour sets and ship designs of the extensions, then lets each one start. Once, when the game starts. */
+  start(extensions: readonly Extension[] = this.on): void {
+    const { app } = this.options;
+    // Languages first: whatever else an extension starts may already speak the player's saved one.
+    for (const extension of extensions) {
+      for (const pack of extension.languages ?? []) {
+        const report = registerLanguage(pack);
+        if (report.problems.length) console.error(`Extension ${extension.id}: the language ${pack?.id ?? '?'} was left out. ${report.problems.join(' ')}`);
+        else for (const line of report.warnings) console.error(`Extension ${extension.id}: ${line}`);
+      }
+    }
+    for (const extension of extensions) {
+      for (const [name, palette] of Object.entries(extension.palettes ?? {})) {
+        const problems = registerPalette(`${extension.id}:${name}`, palette);
+        if (problems.length) console.error(`Extension ${extension.id}: the colour set ${name} was left out. ${problems.join(' ')}`);
+      }
+      for (const design of extension.ships ?? []) {
+        if (!registerShipDesign({ ...design, id: `${extension.id}:${design.id}` })) console.error(`Extension ${extension.id}: the ship design ${design.id} was left out: its name is not well formed or is taken.`);
+      }
+      registerExtensionLooks(extension);
+      registerExtensionCosmetics(extension);
+      registerExtensionWorlds(extension);
+      for (const mechanic of extension.mechanics ?? []) {
+        if (!registerMechanic({ ...mechanic, id: `${extension.id}:${mechanic.id}` })) console.error(`Extension ${extension.id}: the mechanic ${mechanic.id} was left out: its name is not well formed or is taken.`);
+      }
+      for (const mode of extension.gameModes ?? []) {
+        const { id: own, ...definition } = mode;
+        if (!registerGameMode({ ...definition, id: `${extension.id}:${own}` })) console.error(`Extension ${extension.id}: the game mode ${own} was left out: its name is not well formed or is taken.`);
+      }
+      for (const anomaly of extension.anomalies ?? []) {
+        const id = `${extension.id}:${anomaly.id}` as ExtraAnomaly;
+        if (registerAnomaly({ id, mechanic: anomaly.mechanic })) {
+          registerAnomalyLook(id, {
+            color: anomaly.color,
+            symbol: anomaly.symbol,
+            name: { ...anomaly.name, de: anomaly.name.de ?? anomaly.name.en },
+            hint: { ...anomaly.hint, de: anomaly.hint.de ?? anomaly.hint.en },
+          });
+          if (anomaly.effects) this.fx?.addAnomaly(extension.id, anomaly.id, anomaly.effects);
+          if (anomaly.help) registerKindHelp('anomaly', id, { help: anomaly.help, preview: anomaly.preview });
+        } else console.error(`Extension ${extension.id}: the anomaly ${anomaly.id} was left out: its name is not well formed or is taken.`);
+      }
+      for (const bonus of extension.bonuses ?? []) {
+        if (!registerBonus({ ...bonus, id: `${extension.id}:${bonus.id}` as ExtraBonus })) console.error(`Extension ${extension.id}: the bonus ${bonus.id} was left out: it is not well formed, its name is taken or the build has too many.`);
+      }
+      for (const powerUp of extension.powerUps ?? []) {
+        const id = `${extension.id}:${powerUp.id}` as ExtraPowerUp;
+        if (registerPowerUp({ id, weight: powerUp.weight, cpuIgnores: powerUp.cpuIgnores, cpu: powerUp.cpu, mechanic: powerUp.mechanic })) {
+          registerPowerUpLook(id, { color: powerUp.color, symbol: powerUp.symbol, name: { ...powerUp.name, de: powerUp.name.de ?? powerUp.name.en } });
+          if (powerUp.effects) this.fx?.addPowerUp(extension.id, powerUp.id, powerUp.effects);
+          if (powerUp.help) registerKindHelp('powerUp', id, { help: powerUp.help, preview: powerUp.preview });
+        } else console.error(`Extension ${extension.id}: the power-up ${powerUp.id} was left out: its name is not well formed or is taken, or its weight is not a number above zero.`);
+      }
+      for (const level of extension.cpuLevels ?? []) {
+        if (!registerCpuLevel({ ...level, id: `${extension.id}:${level.id}` as ExtraCpuLevel })) console.error(`Extension ${extension.id}: the CPU level ${level.id} was left out: its name is not well formed or is taken, or its base is not easy, medium or hard.`);
+      }
+      for (const rule of extension.rules ?? []) {
+        const { id: own, mechanic, acts, objects, group, ...definition } = rule;
+        const id = `${extension.id}:${own}`;
+        if (!registerRule({ ...definition, id, group: group ?? 'twists' })) {
+          console.error(`Extension ${extension.id}: the rule ${own} was left out: it is not well formed or its name is taken.`);
+          continue;
+        }
+        if (mechanic || objects) {
+          const active = acts ?? ((value: ExtraRuleValue) => (definition.kind === 'flag' ? value === true : definition.kind === 'set' ? (value as readonly string[]).length > 0 : !sameExtraValue(value, definition.default)));
+          if (mechanic && !registerMechanic({ ...mechanic, id, applies: (shot) => { const value = extraValue(shot.rules.extraRules, id); return value !== undefined && active(value); } }, 'rule')) console.error(`Extension ${extension.id}: the mechanic of the rule ${own} was left out: its name is taken.`);
+          if (objects) registerRuleObjects(id, objects, active);
+        }
+      }
+      // Rules are registered only now, after the settings were read: what was saved for them is put back.
+      if (extension.rules?.length && app.settings) restoreExtraRules(app.settings);
+      for (const layer of extension.fieldLayers ?? []) {
+        if (!registerFieldLayer({ ...layer, id: `${extension.id}:${layer.id}` })) console.error(`Extension ${extension.id}: the field layer ${layer.id} was left out: its name is not well formed or is taken.`);
+      }
+      registerExtensionObjects(extension);
+      for (const [name, spec] of Object.entries(extension.sounds ?? {})) {
+        const problems = registerSound(`${extension.id}:${name}`, spec);
+        if (problems.length) console.error(`Extension ${extension.id}: the sound ${name} was left out. ${problems.join(' ')}`);
+      }
+      this.registerHelp(extension);
+      try {
+        extension.start?.(app);
+      } catch (error) {
+        report(extension, error);
+      }
+    }
+  }
+
+  /** What the help screen shows of an extension: its pages (with the ids of its power-ups and anomalies qualified) and its mode with a Play button. */
+  private registerHelp(extension: Extension): void {
+    const { helpPages = [], mode } = extension;
+    if (!helpPages.length && !mode && !extension.powerUps?.length && !extension.anomalies?.length) return;
+    const qualify = (own: string | undefined): string | undefined => (own === undefined ? undefined : `${extension.id}:${own}`);
+    registerHelpSection({
+      id: extension.id,
+      title: extension.title,
+      description: extension.description,
+      pages: helpPages.map((page) => ({
+        id: page.id,
+        title: page.title,
+        body: page.body.map((block): ResolvedBlock => (block.kind === 'preview' ? { ...block, powerUp: qualify(block.powerUp), anomaly: qualify(block.anomaly) } : block)),
+      })),
+      mode: mode ? { hint: mode.hint, play: () => this.playMode(mode) } : undefined,
+    });
+  }
+
+  private playMode(mode: NonNullable<Extension['mode']>): void {
+    this.options.app.startMatch((settings) => {
+      const match = mode.create(settings, this.options.app);
+      this.modes.set(match, mode);
+      return match;
+    });
+  }
+
+  /** The entries for the title screen, in the order of the extensions: a page into the rail, a mode among the mode cards. */
+  entries(): LauncherEntry[] {
+    const { app } = this.options;
+    const extensions = this.on;
+    const lang = this.lang;
+    const entries: LauncherEntry[] = [];
+    for (const extension of extensions) {
+      const { page, mode } = extension;
+      const label = localized(extension.title, lang);
+      if (page) {
+        entries.push({
+          id: extension.id,
+          slot: 'navigation',
+          order: EXTENSION_ORDER.navigation,
+          item: () => ({
+            kind: 'action', section: 'navigation', className: 'launcher__extension-nav', label,
+            run: () => app.menu.push(() => page.open(app)),
+          }),
+        });
+      }
+      for (const own of extension.gameModes ?? []) {
+        const id = `${extension.id}:${own.id}` as const;
+        if (!gameModeInfo(id)) continue;
+        entries.push({
+          id,
+          slot: 'modes',
+          order: EXTENSION_ORDER.modes,
+          item: ({ section }) => ({
+            kind: 'action', section: 'modes', label: modeName(id), hint: localized(own.hint, this.lang),
+            icon: () => modeArt(modeArtName(id)),
+            hidden: () => section() !== 'local',
+            run: () => app.menu.push(prepareModeScreen(app, id)),
+          }),
+        });
+      }
+      if (mode) {
+        entries.push({
+          id: page ? `${extension.id}-mode` : extension.id,
+          slot: 'modes',
+          order: EXTENSION_ORDER.modes,
+          item: ({ section }) => ({
+            kind: 'action', section: 'modes', label, hint: localized(mode.hint, lang),
+            icon: () => modeArt('extension'),
+            hidden: () => section() !== 'local',
+            run: () => this.playMode(mode),
+          }),
+        });
+      }
+    }
+    return entries;
+  }
+
+  /** The screen an extension's mode ends its game with, or null when the match is not one of an extension's or the mode has none. */
+  endScreen(app: App, match: Match): Screen | null {
+    return this.modes.get(match)?.end?.(app, match) ?? null;
+  }
+
+  /**
+   * An event of a match on the screen, for the effect handlers of the extensions. True when one asked to leave out the game's own effect
+   * and sound for it. Costs a check and nothing more while no extension has a handler.
+   */
+  effectEvent(match: Match, event: GameEvent, audible: boolean): boolean {
+    return this.fx?.event(match, event, audible) ?? false;
+  }
+
+  /** Once a frame, after the match moved on: the effect handlers hear what the flight in the air did. */
+  effectFrame(match: Match, audible: boolean): void {
+    this.fx?.frame(match, audible);
+  }
+
+  /** The round's alarm went off: the anomalies of extensions that chose it get their `alert`. */
+  effectAlert(match: Match, audible: boolean): void {
+    this.fx?.alert(match, audible);
+  }
+
+  /** Hands a match that was just started to the observers; what they set up is taken down with the match. */
+  attach(match: Match): void {
+    // A match starts after a gesture, so the audio is unlocked: the recordings the extensions bring can load now.
+    prepareSounds();
+    const observers = this.on.filter((extension) => extension.observe);
+    if (!observers.length) return;
+    const makeLayer = this.options.layer ?? pageLayer;
+    const teardown: (() => void)[] = [];
+    for (const extension of observers) {
+      const overlay = makeLayer(extension.id);
+      teardown.push(() => overlay.remove());
+      const view: MatchView = {
+        mode: match.mode,
+        players: () => infoOf(match),
+        on: (listener) => match.on((event) => {
+          try {
+            listener(event);
+          } catch (error) {
+            report(extension, error);
+          }
+        }),
+      };
+      try {
+        const done = extension.observe?.({ match: view, overlay });
+        if (typeof done === 'function') {
+          teardown.push(() => {
+            try {
+              done();
+            } catch (error) {
+              report(extension, error);
+            }
+          });
+        }
+      } catch (error) {
+        report(extension, error);
+      }
+    }
+    match.onDispose(() => {
+      for (const undo of teardown.reverse()) undo();
+    });
+  }
+}

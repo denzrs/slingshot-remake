@@ -80,6 +80,16 @@ export class KillLedger {
     return { kills, points: Math.round(SCORING.MULTI_KILL[Math.min(kills, SCORING.MULTI_KILL.length - 1)] * this.deps.payFactor() * share) };
   }
 
+  /** What a bonus of an extension may read of the round before a kill is noted: copies, in the order things happened. */
+  roundFacts(): { firstKill: boolean; kills: { killer: number; victim: number }[]; chain: ReadonlyMap<number, number>; launchScores: number[] } {
+    return {
+      firstKill: !this.firstBlood,
+      kills: [...this.killedBy].map(([victim, killer]) => ({ killer, victim })),
+      chain: new Map(this.chain),
+      launchScores: [...this.launchScores],
+    };
+  }
+
   /** The extras a kill of an enemy pays, taken before the kill is noted (it is no longer the round's first after that). */
   killBonuses(killer: number, victim: number, stray: boolean): Bonus[] {
     const players = this.deps.players();

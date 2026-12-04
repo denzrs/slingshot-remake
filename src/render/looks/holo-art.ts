@@ -1,6 +1,6 @@
 import { COLORS, SUDDEN_DEATH } from '../../sim/config';
 import { isTrailBreak, type Planet, type Wormhole } from '../../sim/physics';
-import type { PowerUpKind } from '../../sim/powerups';
+import type { AnyPowerUp } from '../../sim/powerups';
 import { createRng } from '../../sim/rng';
 import { rgba } from '../color';
 import { instabilityPulse } from './instability';
@@ -419,7 +419,7 @@ export function drawHoloBlackHole(ctx: CanvasRenderingContext2D, R: number, time
 }
 
 /** A power-up lying on the field: a turning hexagon, a dashed ring round it, the symbol as a thin lit line over a scanned disc. */
-export function drawHoloPickup(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, time: number): void {
+export function drawHoloPickup(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, time: number): void {
   ctx.save();
   ctx.fillStyle = rgba(COLORS.plate, 0.7);
   ctx.beginPath();

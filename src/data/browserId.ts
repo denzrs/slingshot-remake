@@ -8,6 +8,8 @@
  * bits, made here, in the game's own storage, which no other site can read.
  */
 
+import { platform } from '../platform/ports';
+
 const KEY = 'slingshot.browser.v1';
 const ID = /^[A-Za-z0-9_-]{22}$/;
 
@@ -16,14 +18,14 @@ let unsaved: string | null = null;
 
 export function browserId(): string {
   try {
-    const stored = localStorage.getItem(KEY);
+    const stored = platform().storage.getItem(KEY);
     if (stored !== null && ID.test(stored)) return stored;
   } catch {
     // No storage: the id lasts as long as the page.
   }
   unsaved ??= newId();
   try {
-    localStorage.setItem(KEY, unsaved);
+    platform().storage.setItem(KEY, unsaved);
   } catch {
     // As above.
   }

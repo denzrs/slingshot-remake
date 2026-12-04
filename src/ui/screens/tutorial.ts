@@ -1,9 +1,10 @@
-import { ANOMALIES, CHALLENGE, COLORS, HORIZON, SCORING, type Anomaly } from '../../sim/config';
+import { CHALLENGE, COLORS, HORIZON, SCORING } from '../../sim/config';
+import { allAnomalies, type AnyAnomaly } from '../../sim/anomalies';
 import { fmtNum, t } from '../../platform/i18n';
 import type { StyleKind } from '../../sim/physics';
-import type { PowerUpKind } from '../../sim/powerups';
-import { drawPowerUpSymbol, POWER_UP_COLORS } from '../../render/powerup-art';
-import { ANOMALY_COLORS, drawAnomalySymbol } from '../../render/anomaly-art';
+import { allPowerUps, isExtraPowerUp, type AnyPowerUp, type PowerUpKind } from '../../sim/powerups';
+import { drawPowerUpSymbol, powerUpColor, powerUpName } from '../../render/powerup-art';
+import { anomalyColor, anomalyHint, anomalyName, drawAnomalySymbol } from '../../render/anomaly-art';
 import { MARK_COLORS } from '../../render/mark-art';
 import type { MarkKind } from '../../game';
 import { STYLE_MULTIPLIER, styleLabel } from '../../sim/scoring';
@@ -17,6 +18,7 @@ import { mountTutorialPreview, type TutorialPreviewKind } from './tutorial-previ
 import { cap, hintText, padMode } from '../../platform/input-device';
 import type { GameMode } from '../../sim/modes';
 import type { App } from './app';
+import { helpSection, helpSections, helpText, kindHelp, type HelpSection, type PreviewHook, type ResolvedBlock } from './extension-help';
 
 /** One page of the tutorial: a heading and what goes under it. */
 interface Lesson {
@@ -24,10 +26,16 @@ interface Lesson {
   /** The miniature scene beside the text, or none: the page is text and a selection only. */
   demo: TutorialPreviewKind | null;
   body: (Node | string)[];
-  powerUps?: readonly PowerUpKind[];
+  powerUps?: readonly AnyPowerUp[];
   marks?: readonly MarkKind[];
   tricks?: readonly StyleKind[];
-  anomalies?: readonly Anomaly[];
+  anomalies?: readonly AnyAnomaly[];
+  /** The scene of a help page of an extension (`demo: 'extension'`): what it shows, and the script that sets it up. */
+  scene?: { powerUp?: string; anomaly?: string; script?: PreviewHook; caption?: string };
+  /** Which help page of which extension this is, for the buttons that lead to it. */
+  key?: string;
+  /** The page lists what the extensions on the help screen bring (their modes and pages), with buttons that go there. */
+  extensions?: readonly HelpSection[];
   modes?: readonly GameMode[];
 }
 
@@ -40,7 +48,7 @@ const keyRow = (keys: (Node | string)[], text: string) => h('tr', null, h('th', 
 const keysTable = (...rows: HTMLElement[]) => h('table.keys-table', null, h('tbody', null, ...rows));
 
 /** The kind's symbol, drawn small on a canvas in its own colour, for the power-up legend. */
-function powerIcon(kind: PowerUpKind): HTMLCanvasElement {
+function powerIcon(kind: AnyPowerUp): HTMLCanvasElement {
   const dpr = typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1;
   const size = 22;
   const icon = h('canvas.power-icon', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), 'aria-hidden': 'true' }) as HTMLCanvasElement;
@@ -48,7 +56,7 @@ function powerIcon(kind: PowerUpKind): HTMLCanvasElement {
   if (ctx) {
     ctx.scale(dpr, dpr);
     ctx.translate(size / 2, size / 2);
-    ctx.strokeStyle = ctx.fillStyle = POWER_UP_COLORS[kind];
+    ctx.strokeStyle = ctx.fillStyle = powerUpColor(kind);
     ctx.lineWidth = 1.8;
     ctx.lineCap = ctx.lineJoin = 'round';
     drawPowerUpSymbol(ctx, kind, 0, 0, size * 0.34);
@@ -92,7 +100,7 @@ function trickIcon(kind: StyleKind): HTMLCanvasElement {
 }
 
 /** The anomaly's symbol, drawn on a canvas in its own colour. */
-function anomalyIcon(kind: Anomaly): HTMLCanvasElement {
+function anomalyIcon(kind: AnyAnomaly): HTMLCanvasElement {
   const dpr = typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1;
   const size = 22;
   const icon = h('canvas.anomaly-icon', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), 'aria-hidden': 'true' }) as HTMLCanvasElement;
@@ -100,7 +108,7 @@ function anomalyIcon(kind: Anomaly): HTMLCanvasElement {
   if (ctx) {
     ctx.scale(dpr, dpr);
     ctx.translate(size / 2, size / 2);
-    ctx.strokeStyle = ctx.fillStyle = ANOMALY_COLORS[kind];
+    ctx.strokeStyle = ctx.fillStyle = anomalyColor(kind);
     ctx.lineWidth = 1.8;
     ctx.lineCap = ctx.lineJoin = 'round';
     drawAnomalySymbol(ctx, kind, 0, 0, 8);
@@ -315,27 +323,105 @@ export const TUTORIAL: ((touch: boolean, stick: boolean, pad?: boolean) => Lesso
   () => ({
     title: t('tutorial.anomalies.title'),
     demo: 'anomalies',
-    anomalies: ANOMALIES,
+    anomalies: allAnomalies(),
     body: [para(t('tutorial.anomalies.1'))],
   }),
 ];
+
+/** The name of the extension a power-up or anomaly comes from (the part of its id before the colon). */
+function ownerOf(id: string): string {
+  const own = id.split(':')[0];
+  const section = helpSection(own);
+  return section ? helpText(section.title) : own;
+}
+
+const fromExtension = (id: string): HTMLElement => h('p.tutorial__tip', null, t('tutorial.ext.from', { name: ownerOf(id) }));
+
+/** What the page says of a power-up: the game's own text, or the one its extension wrote. */
+function powerUpInfo(kind: AnyPowerUp): HTMLElement[] {
+  if (!isExtraPowerUp(kind)) return [h('p', null, t(`tutorial.powerups.${kind}`))];
+  const help = kindHelp('powerUp', kind);
+  return [h('p', null, help ? helpText(help.help) : t('tutorial.extPowerups.noHelp')), fromExtension(kind)];
+}
+
+/** What the page says of an anomaly: its hint, and for one of an extension what the extension wrote besides. */
+function anomalyInfo(kind: AnyAnomaly): HTMLElement[] {
+  const help = kindHelp('anomaly', kind);
+  if (!help) return [h('p', null, anomalyHint(kind))];
+  return [h('p', null, anomalyHint(kind)), h('p', null, helpText(help.help)), fromExtension(kind)];
+}
+
+/** The blocks of a help page of an extension, as the page shows them: the preview, if any, stands beside the text and is left out here. */
+function pageBody(blocks: readonly ResolvedBlock[]): (Node | string)[] {
+  return blocks.flatMap((block): (Node | string)[] => {
+    if (block.kind === 'paragraph') return [para(helpText(block.text))];
+    if (block.kind === 'list') return [h('ul.tutorial__list', null, ...block.items.map((item) => h('li', null, helpText(item))))];
+    if (block.kind === 'image') return [h('img.tutorial__image', { src: block.url, alt: helpText(block.alt), loading: 'lazy' })];
+    return [];
+  });
+}
+
+/**
+ * The pages an extension adds, after the game's own: one that lists the extensions' modes and pages, then each help page as a chapter.
+ * Empty (and the help as the game made it) when no extension brought anything.
+ */
+function extensionLessons(): Lesson[] {
+  const sections = helpSections();
+  if (!sections.length) return [];
+  const overview: Lesson = {
+    title: t('tutorial.ext.title'),
+    demo: null,
+    extensions: sections,
+    body: [
+      para(t('tutorial.ext.1')),
+      ...sections.flatMap((section) => [
+        h('h4.tutorial__extension', null, helpText(section.title)),
+        para(helpText(section.description)),
+        ...(section.mode ? [para(helpText(section.mode.hint)), h('nav.tutorial__selection-grid.items', { 'data-section': `ext-play-${section.id}` })] : []),
+        ...(section.pages.length ? [h('p.tutorial__selection-prompt', null, t('tutorial.ext.pages')), h('nav.tutorial__selection-grid.items', { 'data-section': `ext-pages-${section.id}` })] : []),
+      ]),
+    ],
+  };
+  const pages = sections.flatMap((section) => section.pages.map((page): Lesson => {
+    const preview = page.body.find((block) => block.kind === 'preview');
+    return {
+      title: helpText(page.title) === helpText(section.title) ? helpText(page.title) : `${helpText(section.title)}: ${helpText(page.title)}`,
+      demo: preview ? 'extension' : null,
+      key: `${section.id}/${page.id}`,
+      scene: preview?.kind === 'preview' ? { powerUp: preview.powerUp, anomaly: preview.anomaly, script: preview.scene, caption: preview.caption ? helpText(preview.caption) : undefined } : undefined,
+      body: pageBody(page.body),
+    };
+  }));
+  return [overview, ...pages];
+}
 
 /**
  * How to play: chapters are selected from the sidebar or with keyboard navigation.
  * The page is kept in this closure, so a rebuild (say, after a language switch) stays on the same page.
  */
-export function tutorialScreen(app: App): () => Screen {
+export function tutorialScreen(app: App, open?: { extension: string; page?: string }): () => Screen {
   let page = 0;
+  // Opened for an extension (`openExtensionHelp`): the first build puts the page on its help page, or on the list of what extensions bring.
+  let pending = open;
   let chapterNav: HTMLElement | null = null;
-  let selectedPowerUp: PowerUpKind = POWER_PAGES[0][0];
+  let selectedPowerUp: AnyPowerUp = POWER_PAGES[0][0];
   let selectedTrick: StyleKind = TRICKS[0];
   let selectedMark: MarkKind = MARK_KINDS[0];
-  let selectedAnomaly: Anomaly = ANOMALIES[0];
+  let selectedAnomaly: AnyAnomaly = allAnomalies()[0];
   let selectedMode: GameMode = MODE_PAGE[0];
   let preview: ReturnType<typeof mountTutorialPreview> | null = null;
   return (): Screen => {
     const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const lessons = TUTORIAL.map((lesson) => lesson(touch, app.settings.touchControls === 'stick', app.gamepadConnected));
+    // What extensions add stands in its own pages: their power-ups after the game's, their help pages and modes at the end.
+    const extras = allPowerUps().filter(isExtraPowerUp);
+    if (extras.length) lessons.splice(lessons.findIndex((lesson) => lesson.powerUps === POWER_PAGES[1]) + 1, 0, { title: t('tutorial.extPowerups.title'), demo: 'powerups', powerUps: extras, body: [para(t('tutorial.extPowerups.1'))] });
+    lessons.push(...extensionLessons());
+    if (pending) {
+      const found = lessons.findIndex((lesson) => (pending!.page ? lesson.key === `${pending!.extension}/${pending!.page}` : lesson.extensions?.some((section) => section.id === pending!.extension)));
+      if (found >= 0) page = found;
+      pending = undefined;
+    }
     const powerUps = lessons[page].powerUps ?? [];
     const tricks = lessons[page].tricks ?? [];
     const marks = lessons[page].marks ?? [];
@@ -372,10 +458,11 @@ export function tutorialScreen(app: App): () => Screen {
         const previewPanel = hasPreview && canvas && timeline ? h('section.tutorial__preview', { 'aria-label': t('tutorial.preview.aria') },
           h('div.tutorial__preview-head', null,
             h('span.tutorial__preview-label', null, t('tutorial.preview.label')),
-            powerUps.length ? h('span.tutorial__preview-choice', null, t(`powerup.${selectedPowerUp}`))
+            powerUps.length ? h('span.tutorial__preview-choice', null, powerUpName(selectedPowerUp))
               : tricks.length ? h('span.tutorial__preview-choice', null, styleLabel(selectedTrick))
-              : anomalies.length ? h('span.tutorial__preview-choice', null, t(`anomaly.${selectedAnomaly}`))
-              : modes.length ? h('span.tutorial__preview-choice', null, t(`mode.${selectedMode}`)) : '',
+              : anomalies.length ? h('span.tutorial__preview-choice', null, anomalyName(selectedAnomaly))
+              : modes.length ? h('span.tutorial__preview-choice', null, t(`mode.${selectedMode}`))
+              : lessons[page].scene?.caption ? h('span.tutorial__preview-choice', null, lessons[page].scene!.caption!) : '',
           ),
           canvas,
           h('div.tutorial__transport', null,
@@ -386,7 +473,7 @@ export function tutorialScreen(app: App): () => Screen {
         if (canvas && timeline) {
           preview = mountTutorialPreview(canvas, demo!, (progress) => {
             timeline.value = String(Math.round(progress * 1000));
-          }, powerUps.length ? selectedPowerUp : undefined, tricks.length ? selectedTrick : undefined, anomalies.length ? selectedAnomaly : undefined);
+          }, powerUps.length ? selectedPowerUp : lessons[page].scene?.powerUp as AnyPowerUp | undefined, tricks.length ? selectedTrick : undefined, anomalies.length ? selectedAnomaly : lessons[page].scene?.anomaly as AnyAnomaly | undefined, lessons[page].scene?.script);
         }
         const powerContent: (Node | string)[] = powerUps.length
           ? [
@@ -395,8 +482,8 @@ export function tutorialScreen(app: App): () => Screen {
               h('section.tutorial__selection-info', { 'aria-live': 'polite' },
                 h('div.tutorial__selection-icon', null, powerIcon(selectedPowerUp)),
                 h('div', null,
-                  h('h4', { style: `color: ${POWER_UP_COLORS[selectedPowerUp]}` }, t(`powerup.${selectedPowerUp}`)),
-                  h('p', null, t(`tutorial.powerups.${selectedPowerUp}`)),
+                  h('h4', { style: `color: ${powerUpColor(selectedPowerUp)}` }, powerUpName(selectedPowerUp)),
+                  ...powerUpInfo(selectedPowerUp),
                 ),
               ),
             ]
@@ -437,8 +524,8 @@ export function tutorialScreen(app: App): () => Screen {
               h('section.tutorial__selection-info', { 'aria-live': 'polite' },
                 h('div.tutorial__selection-icon', null, anomalyIcon(selectedAnomaly)),
                 h('div', null,
-                  h('h4', { style: `color: ${ANOMALY_COLORS[selectedAnomaly]}` }, t(`anomaly.${selectedAnomaly}`)),
-                  h('p', null, t(`anomaly.${selectedAnomaly}.hint`)),
+                  h('h4', { style: `color: ${anomalyColor(selectedAnomaly)}` }, anomalyName(selectedAnomaly)),
+                  ...anomalyInfo(selectedAnomaly),
                 ),
               ),
             ]
@@ -481,7 +568,7 @@ export function tutorialScreen(app: App): () => Screen {
           },
         })),
         ...powerUps.map((kind): MenuItem => ({
-          kind: 'action', section: 'powerups', label: t(`powerup.${kind}`),
+          kind: 'action', section: 'powerups', label: powerUpName(kind),
           icon: () => powerIcon(kind), selected: () => selectedPowerUp === kind,
           run: () => { selectedPowerUp = kind; app.menu.rebuild(); },
         })),
@@ -496,10 +583,17 @@ export function tutorialScreen(app: App): () => Screen {
           run: () => { selectedMark = kind; app.menu.rebuild(); },
         })),
         ...anomalies.map((kind): MenuItem => ({
-          kind: 'action', section: 'anomalies', label: t(`anomaly.${kind}`),
+          kind: 'action', section: 'anomalies', label: anomalyName(kind),
           icon: () => anomalyIcon(kind), selected: () => selectedAnomaly === kind,
           run: () => { selectedAnomaly = kind; app.menu.rebuild(); },
         })),
+        ...(lessons[page].extensions ?? []).flatMap((section): MenuItem[] => [
+          ...(section.mode ? [{ kind: 'action', section: `ext-play-${section.id}`, label: `${t('tutorial.ext.play')}: ${helpText(section.title)}`, primary: true, run: () => section.mode!.play() } satisfies MenuItem] : []),
+          ...section.pages.map((extensionPage): MenuItem => ({
+            kind: 'action', section: `ext-pages-${section.id}`, label: helpText(extensionPage.title),
+            run: () => { page = lessons.findIndex((lesson) => lesson.key === `${section.id}/${extensionPage.id}`); app.menu.rebuild(); },
+          })),
+        ]),
         ...modes.map((mode): MenuItem => ({
           kind: 'action', section: 'modes', label: t(`mode.${mode}`),
           icon: () => modeIcon(mode), selected: () => selectedMode === mode,
@@ -519,3 +613,10 @@ export function tutorialScreen(app: App): () => Screen {
     };
   };
 }
+
+/**
+ * The help screen opened on what an extension brings: its help page (`page` is the page's own id), or the list of the extensions' modes and pages
+ * when none is named. For the page of an extension's menu entry to link to: `app.menu.push(openExtensionHelp(app, 'my-extension', 'how'))`.
+ * An extension that has no help page of that name opens the help at its first page.
+ */
+export const openExtensionHelp = (app: App, extension: string, page?: string): (() => Screen) => tutorialScreen(app, { extension, page });

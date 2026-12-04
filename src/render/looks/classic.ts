@@ -3,7 +3,7 @@ import { drawEngravedSaucer } from './spectator-probes';
 import { drawEngravedPodCheer, drawEngravedShuttlePod, drawPodCall, drawPodLaunch } from './escape-pod';
 import { AIM, COLORS, HORIZON, PHYSICS, SUDDEN_DEATH, WORMHOLE } from '../../sim/config';
 import { aimDirection, isTrailBreak, type Wormhole } from '../../sim/physics';
-import type { PowerUpKind } from '../../sim/powerups';
+import type { AnyPowerUp } from '../../sim/powerups';
 import { drawPlotterFrame } from '../backdrop';
 import { drawBlackHole, drawDangerRing, strokeHoleFlare } from '../blackhole';
 import { drawInkFall } from './falls';
@@ -285,7 +285,7 @@ export function drawEngravedTarget(ctx: CanvasRenderingContext2D, x: number, y: 
   ctx.restore();
 }
 
-function drawEngravedHeldSymbol(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, x: number, y: number): void {
+function drawEngravedHeldSymbol(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, x: number, y: number): void {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -494,7 +494,7 @@ function drawEngravedSpotlightMark(ctx: CanvasRenderingContext2D, x: number, y: 
 }
 
 /** A power-up on the field: a plate with a glowing ring and its symbol. */
-function drawEngravedPickup(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, _time: number, pulse: number): void {
+function drawEngravedPickup(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, _time: number, pulse: number): void {
   ctx.shadowColor = color;
   ctx.shadowBlur = 14 + 8 * pulse;
   ctx.fillStyle = COLORS.plate;

@@ -1,5 +1,7 @@
 import { AIM, NEBULA, PHYSICS } from './config';
-import { aimDirection, portalFits, Shot, type ShotRules, type World } from './physics';
+import { registerMechanic, unregisterMechanic, type Mechanic } from './mechanics';
+import type { Aim, CpuLevel } from './ai';
+import { aimDirection, portalFits, Shot, type ShotOutcome, type ShotRules, type World } from './physics';
 import type { Rng } from './rng';
 import { freeOrbitLimit, orbitOf, orbitSector } from './world';
 
@@ -11,6 +13,15 @@ import { freeOrbitLimit, orbitOf, orbitSector } from './world';
 
 export type PowerUpKind = 'preview' | 'teleport' | 'splitter' | 'antigravity' | 'shield' | 'blackhole' | 'planetkiller' | 'nebula' | 'piercing' | 'wormhole' | 'defense' | 'plasma';
 
+/**
+ * A power-up that does not come with the game but from an extension: the extension's id, a colon, its own name (`mine:ghost`).
+ * Where the game's own kinds are a closed list, these are open: whatever has been registered (`registerPowerUp`) is a kind.
+ */
+export type ExtraPowerUp = `${string}:${string}`;
+
+/** Any power-up a ship can hold: one of the game's or one registered from outside. */
+export type AnyPowerUp = PowerUpKind | ExtraPowerUp;
+
 export const POWER_UP_KINDS: readonly PowerUpKind[] = ['preview', 'teleport', 'splitter', 'antigravity', 'shield', 'blackhole', 'planetkiller', 'nebula', 'piercing', 'wormhole', 'defense', 'plasma'];
 
 /**
@@ -20,12 +31,99 @@ export const POWER_UP_KINDS: readonly PowerUpKind[] = ['preview', 'teleport', 's
  */
 export const POWER_UP_WEIGHTS: Readonly<Record<PowerUpKind, number>> = { preview: 0.2, planetkiller: 0.3, blackhole: 0.3, splitter: 0.5, piercing: 0.5, antigravity: 0.6, nebula: 0.8, teleport: 0.8, shield: 0.8, wormhole: 0.3, defense: 0.5, plasma: 0.5 };
 
-/** The kind of a new pickup, drawn by weight from the kinds in play (all of them when the list is empty). */
-export function pickKind(rng: Rng, kinds: readonly PowerUpKind[] = POWER_UP_KINDS): PowerUpKind {
+/**
+ * What an extension says about a power-up of its own. It is a *rider*: the key arms it, the next shot carries it, and it is used up
+ * by that shot. What it does to the flight is a mechanic (`mechanic`, see [`mechanics.ts`](./mechanics.ts)) that acts in the shots that carry it.
+ */
+export interface PowerUpDefinition {
+  /** `extension:name`, lower case, digits and hyphens on both sides of the colon. */
+  id: ExtraPowerUp;
+  /** How often it turns up, relative to the game's own (they run from 0.2 to 0.8). */
+  weight: number;
+  /** A CPU leaves it lying instead of taking it. */
+  cpuIgnores?: boolean;
+  /** How a CPU that holds it uses it. Without this a CPU arms it the moment it picks it up and spends it on its next shot, plan or no plan. */
+  cpu?: PowerUpCpu;
+  /** What it does to the shot that carries it: the stages of a mechanic, without a name (it is the power-up's) and without `applies` (it acts in the shots that carry it). */
+  mechanic?: Omit<Mechanic, 'id' | 'applies' | 'source'>;
+}
+
+/**
+ * What a CPU knows when it decides whether to arm a power-up of an extension. It is asked once the CPU has planned its shot
+ * without it, so it holds the best plain shot found. Everything here is a plain value or a pure function of the world: no dice, no clock.
+ */
+export interface CpuPowerUpContext {
+  world: World;
+  /** The ship that holds the power-up. */
+  shooter: number;
+  /** How good this CPU is: a decision may be more careful for the better ones, so the levels still differ. */
+  level: CpuLevel;
+  /** The living ships this CPU is after (not itself, not a teammate) and its teammates, as seats. */
+  enemies: readonly number[];
+  friends: readonly number[];
+  rules: ShotRules;
+  /** Its best plain plan: the aim the search settled on, and whether no candidate it flew hit anybody (`blind`). */
+  plain: { aim: Aim; blind: boolean };
+  /** Flies one shot in the real physics, as the planner does: plain, or carrying this power-up as the rider. */
+  fly(aim: Aim, withRider: boolean): ShotOutcome;
+}
+
+/** How a CPU uses a power-up of an extension. */
+export interface PowerUpCpu {
+  /**
+   * Whether the CPU arms it for this shot. Asked once per plan, after the plain plan is made and only while the power-up is
+   * held and not yet armed. True: the CPU arms it and plans again with the rider flown in every candidate, and keeps that plan only
+   * if it does not turn out worse (a plan that finds no hit gives way to a plain one that does); the power-up is spent by that shot
+   * either way. False: it keeps the power-up for a later shot. Without this the CPU arms it when its plain plan found no hitting shot.
+   */
+  wantsToArm?(context: CpuPowerUpContext): boolean;
+}
+
+const definitions = new Map<string, PowerUpDefinition>();
+
+const WELL_FORMED = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * Adds a power-up. False when the id is not well formed or taken, or the weight is not a positive number. Its mechanic is
+ * registered with it and acts in every shot that carries it, in an online game as well: what may be in an online game is
+ * decided by the relay's list of power-ups it knows, never here.
+ */
+export function registerPowerUp(definition: PowerUpDefinition): boolean {
+  if (!WELL_FORMED.test(definition.id) || definitions.has(definition.id) || !(definition.weight > 0) || !Number.isFinite(definition.weight)) return false;
+  if (definition.mechanic && !registerMechanic({ ...definition.mechanic, id: definition.id, applies: (shot) => shot.rider === definition.id }, 'powerup')) return false;
+  definitions.set(definition.id, { ...definition });
+  return true;
+}
+
+/** Takes a power-up away again (a test's, mostly). */
+export function unregisterPowerUp(id: string): boolean {
+  if (!definitions.delete(id)) return false;
+  unregisterMechanic(id);
+  return true;
+}
+
+/** The registered power-ups, in the order they were added. */
+export const registeredPowerUps = (): ExtraPowerUp[] => [...definitions.keys()] as ExtraPowerUp[];
+
+/** Whether the build knows this kind: one of the game's or a registered one. What an online message may name. */
+export const isPowerUp = (kind: unknown): kind is AnyPowerUp =>
+  typeof kind === 'string' && ((POWER_UP_KINDS as readonly string[]).includes(kind) || definitions.has(kind));
+
+/** Whether this is a power-up of an extension (a rider: armed with the key, carried by the next shot). */
+export const isExtraPowerUp = (kind: AnyPowerUp | null): kind is ExtraPowerUp => kind !== null && definitions.has(kind);
+
+/** Every kind this build knows, the game's first. */
+export const allPowerUps = (): AnyPowerUp[] => [...POWER_UP_KINDS, ...registeredPowerUps()];
+
+/** The weight of a kind: the game's table, or what the extension gave. */
+export const weightOf = (kind: AnyPowerUp): number => (kind in POWER_UP_WEIGHTS ? POWER_UP_WEIGHTS[kind as PowerUpKind] : definitions.get(kind)?.weight ?? 0);
+
+/** The kind of a new pickup, drawn by weight from the kinds in play (the game's own when the list is empty). */
+export function pickKind(rng: Rng, kinds: readonly AnyPowerUp[] = POWER_UP_KINDS): AnyPowerUp {
   const pool = kinds.length ? kinds : POWER_UP_KINDS;
-  let roll = rng() * pool.reduce((sum, kind) => sum + POWER_UP_WEIGHTS[kind], 0);
+  let roll = rng() * pool.reduce((sum, kind) => sum + weightOf(kind), 0);
   for (const kind of pool) {
-    roll -= POWER_UP_WEIGHTS[kind];
+    roll -= weightOf(kind);
     if (roll <= 0) return kind;
   }
   return pool[pool.length - 1];
@@ -37,6 +135,12 @@ export function pickKind(rng: Rng, kinds: readonly PowerUpKind[] = POWER_UP_KIND
  * wormhole, antigravity) it does take, and lays it at a rough spot of its own.
  */
 export const CPU_IGNORES: Readonly<Partial<Record<PowerUpKind, true>>> = { preview: true };
+
+/** Whether a CPU leaves this kind lying. */
+export const cpuIgnores = (kind: AnyPowerUp): boolean => (kind in CPU_IGNORES ? true : definitions.get(kind)?.cpuIgnores === true);
+
+/** How a CPU uses this power-up of an extension: its own rules, or null when it has none (it arms it at once). */
+export const cpuPlanOf = (kind: AnyPowerUp | null): PowerUpCpu | null => (kind ? definitions.get(kind)?.cpu ?? null : null);
 
 export const POWER_UP = {
   /**
@@ -106,7 +210,7 @@ export const POWER_UP = {
 
 export interface Pickup {
   id: number;
-  kind: PowerUpKind;
+  kind: AnyPowerUp;
   x: number;
   y: number;
   /** The pass the pickup appeared in. */
@@ -174,7 +278,7 @@ export function spawnPickup(
   world: World,
   rng: Rng,
   pickups: readonly Pickup[],
-  kind: PowerUpKind,
+  kind: AnyPowerUp,
   id: number,
   pass: number,
   lane?: { rules: ShotRules; sources: readonly number[] },

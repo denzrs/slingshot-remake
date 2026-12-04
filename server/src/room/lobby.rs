@@ -8,7 +8,7 @@ use tracing::{debug, info, warn};
 
 use crate::auth::Hashed;
 use crate::command::{CreateRoom, JoinRoom, JoinTarget, Parsed};
-use crate::protocol::{default_room_name, NAME_TAKEN};
+use crate::protocol::{default_room_name, NAME_TAKEN, NO_GAME_MODE};
 
 use super::model::*;
 use super::RoomManager;
@@ -131,6 +131,11 @@ impl RoomManager {
         let Some(game_mode) = self.accept(conn, game_mode) else {
             return;
         };
+        // A mode is a room's identity: the host has to have it, or nobody could play it.
+        if !self.net.has_game_mode(conn, game_mode) {
+            self.error(conn, NO_GAME_MODE);
+            return;
+        }
         let Some(max_players) = self.accept(conn, max_players) else {
             return;
         };
@@ -189,6 +194,11 @@ impl RoomManager {
                 seat_change_lost: false,
                 tournament: None,
                 scores: Vec::new(),
+                extra_power_ups: Vec::new(),
+                extra_anomalies: Vec::new(),
+                extra_rules: Vec::new(),
+                extra_bonuses: Vec::new(),
+                extra_worlds: Default::default(),
             },
         );
         self.add_player(&id, conn, name, avatar);
@@ -203,6 +213,15 @@ impl RoomManager {
         }
         if self.is_match_room(join.room_id()) {
             self.error(conn, "Tournament matches are entered from the tournament");
+            return;
+        }
+        // A room of a mode this client does not have can neither be played in nor watched: it would not know the game.
+        if self
+            .rooms
+            .get(join.room_id())
+            .is_some_and(|room| !self.net.has_game_mode(conn, room.game_mode))
+        {
+            self.error(conn, NO_GAME_MODE);
             return;
         }
         // A game under way has no seat to take: whoever follows a link or code to it watches instead.

@@ -96,7 +96,8 @@ impl RoomManager {
         let Some(room) = self.rooms.get(room_id) else {
             return;
         };
-        let room_info = json!({
+        let table = self.table_cuts(room);
+        let mut room_info = json!({
             "id": room.id,
             "name": room.name,
             "mode": room.mode.as_str(),
@@ -123,6 +124,9 @@ impl RoomManager {
                 .map(|s| json!({ "id": s.id, "name": s.name }))
                 .collect::<Vec<_>>(),
         });
+        if let Some(table) = table {
+            room_info["table"] = table;
+        }
         let in_the_stands: Vec<(u64, usize)> =
             room.spectators.iter().map(|s| (s.conn, s.id)).collect();
         let recipients: Vec<(u64, usize, String)> = room

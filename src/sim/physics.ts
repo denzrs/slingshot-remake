@@ -1,9 +1,17 @@
+import { activeMechanics, type ActiveMechanics, type Contact } from './mechanics';
+import './builtin-mechanics';
+import { cloneObject, type WorldObject } from './objects';
 import { ANOMALY, DEFENSE, LOOP_MARGIN, PLASMA, NEBULA, PHYSICS, SOLAR_STORM, WORMHOLE, type EdgeMode } from './config';
 
 // Read once: Shot.step is the innermost loop of every CPU search and killcam, and an imported binding is slower to read than a local one.
 const { DT, G, SHIP_RADIUS, OUT_MARGIN } = PHYSICS;
 
 export type PlanetStyle = 'rocky' | 'gas' | 'ice' | 'lava' | 'ocean' | 'desert' | 'acid' | 'carbon' | 'crystal' | 'living' | 'machine' | 'iron' | 'eyeball' | 'hycean' | 'fungal' | 'volcanic' | 'star';
+
+/** A kind of world an extension added, named `<extension id>:<name>` (`src/sim/planet-styles.ts`). In a world it is only a string. */
+export type ExtraPlanetStyle = `${string}:${string}`;
+/** Every style a planet may have: the game's own and those of extensions. */
+export type AnyPlanetStyle = PlanetStyle | ExtraPlanetStyle;
 
 export interface Planet {
   x: number;
@@ -12,8 +20,10 @@ export interface Planet {
   mass: number;
   /** Purely visual — texture seed (also the planet's identity for render caches), look and tint. */
   seed: number;
-  style: PlanetStyle;
+  style: AnyPlanetStyle;
   tint: string;
+  /** A style of an extension: how many times as many hits the planet takes under Unstable as its size alone gives (set when the world is made, never otherwise). */
+  tough?: number;
   /** The antigravity power-up has turned this planet's gravity round: it pushes shots away instead of pulling them in. */
   reversed?: boolean;
   /** Unstable: impact angles retained as the round’s hit log; its length sets the damage. */
@@ -27,7 +37,8 @@ export interface Planet {
 }
 
 /** Unstable: small moons take two hits, larger worlds proportionally more. */
-export const planetDurability = (planet: Pick<Planet, 'radius'>): number => Math.max(2, Math.ceil(planet.radius / 12));
+export const planetDurability = (planet: Pick<Planet, 'radius' | 'tough'>): number =>
+  planet.tough === undefined ? Math.max(2, Math.ceil(planet.radius / 12)) : Math.max(2, Math.ceil((planet.radius / 12) * planet.tough));
 
 /** Where a shot came back out of the white hole: on the edge, the way out of the field there, when, and which hole it fell into. */
 export interface WhiteExit { x: number; y: number; out: number; at: number; hole: number }
@@ -205,6 +216,11 @@ export interface World {
   wormholes: Wormhole[];
   /** Every planetary defense the defense power-up has set. */
   defenses: Defense[];
+  /**
+   * What an extension put on the field (`objects.ts`): a mirror, a wall, a bumper. Plain data: absent in nearly every world, and then
+   * nothing here costs anything.
+   */
+  objects?: WorldObject[];
   /** Bumped whenever planets, the holes, the nebulae, the wormholes or the defenses change, so cached render layers know to rebuild. */
   version: number;
 }
@@ -224,8 +240,29 @@ export interface ShotRules {
   fusion?: boolean;
   whiteHole?: boolean;
   unstable?: boolean;
+  /**
+   * Mechanics added from outside the game (`registerForce`) act in this flight. Only a match that stays on this device
+   * sets it: a flight that guests, a replay or the daily challenge fly alike must never feel what only one of them has.
+   */
+  extra?: boolean;
+  /** The anomalies of extensions this flight plays by (`mine:wind`): their mechanics act in it. */
+  extraAnomalies?: readonly string[];
+  /** The values of the rules of extensions that differ from their default (`mine:wind` → 'strong'): the mechanics of those rules read them. */
+  extraRules?: Readonly<Record<string, ExtraRuleValue>>;
   /** Dark Matter: the field is dark to each player but where their own shots flew. Only a picture: the flight never reads it. */
   darkMatter?: boolean;
+}
+
+/** The value of a rule an extension added to the rules of a game: a switch, one of a few words or numbers, or several words. */
+export type ExtraRuleValue = boolean | number | string | readonly string[];
+
+/** What a mechanic told the display about a flight (`Shot.note`): where and when (shot time) it happened. */
+export interface ShotNote {
+  kind: string;
+  value: number;
+  x: number;
+  y: number;
+  time: number;
 }
 
 export type ShotEnd =
@@ -298,7 +335,12 @@ export function inNebula(nebulae: readonly Nebula[], x: number, y: number): bool
 
 /** Whether a point is inside a nebula power-up cloud, excluding solar-storm clouds. */
 export function inPowerUpNebula(nebulae: readonly Nebula[], x: number, y: number): boolean {
-  return nebulae.some((n) => !n.storm && contains(n, x, y));
+  // A plain loop: it runs in the hottest part of the step, and a callback made for every call is garbage.
+  for (let i = 0; i < nebulae.length; i++) {
+    const n = nebulae[i];
+    if (!n.storm && contains(n, x, y)) return true;
+  }
+  return false;
 }
 
 /** The solar-storm patch around a point, if there is one. */
@@ -320,6 +362,7 @@ export function cloneWorld(w: World): World {
     nebulae: w.nebulae.map((n) => ({ ...n })),
     wormholes: w.wormholes.map((o) => ({ ...o })),
     defenses: w.defenses.map((d) => ({ ...d, protects: [...d.protects] })),
+    ...(w.objects ? { objects: w.objects.map(cloneObject) } : {}),
   };
 }
 
@@ -353,6 +396,11 @@ export class Shot {
   readonly hits: { ship: number; x: number; y: number }[] = [];
   /** One per planet, then one per black hole. */
   private readonly encounters: Encounter[] | null;
+  /** The mechanics that act in this shot, found once when it was made; null when none does. */
+  private readonly mechanics: ActiveMechanics | null;
+  private readonly pull = { ax: 0, ay: 0 };
+  /** What the mechanics that act in this shot keep in it: plain data by the mechanic's name, copied when the shot is forked. */
+  private readonly kept = new Map<string, unknown>();
   /** The wormhole jumps this shot has made since the caller last cleared them: the volley puts both mouths in the trail, so a drawn trail can break between them. */
   readonly warps: { fromX: number; fromY: number; toX: number; toY: number }[] = [];
   /** Which defenses have fired at this shot already (an index into `world.defenses`): each fires once. */
@@ -404,6 +452,46 @@ export class Shot {
    */
   private broken: Planet[] | null = null;
 
+  /**
+   * Whether the display wants to hear what mechanics note (`note`). Off by default and in every flight the CPU plans, so a mechanic
+   * that notes costs nothing there; the display switches it on for the shots it has an effect handler for. Never read by the simulation.
+   */
+  noting = false;
+  private notes: ShotNote[] | null = null;
+
+  /**
+   * A mechanic tells the display something happened (a ghost went through a planet, a gust pushed): a plain record at the shot's place
+   * and time, left here and never read by the simulation, so the flight is the same with or without anyone listening. Ignored unless
+   * the display has switched `noting` on; at most 16 wait to be taken. `kind` is the mechanic's own word for it, `value` a number it
+   * may add (a strength, a count).
+   */
+  note(kind: string, value = 0): void {
+    if (!this.noting) return;
+    const notes = (this.notes ??= []);
+    if (notes.length < 16) notes.push({ kind, value, x: this.x, y: this.y, time: this.time });
+  }
+
+  /** The notes since the last call, oldest first; null when there are none. */
+  takeNotes(): ShotNote[] | null {
+    const notes = this.notes;
+    this.notes = null;
+    return notes;
+  }
+
+  /** The ids of the mechanics acting in this shot, in the order they act. */
+  get mechanicIds(): readonly string[] {
+    return this.mechanics?.ids ?? [];
+  }
+
+  /**
+   * What a mechanic keeps in this shot between steps, made by `create` the first time. It must be plain data (it is copied
+   * with `structuredClone` when the shot is forked) and may depend on nothing but the shot itself.
+   */
+  memory<T>(id: string, create: () => T): T {
+    if (!this.kept.has(id)) this.kept.set(id, create());
+    return this.kept.get(id) as T;
+  }
+
   /** A live volley has taken a planet out of the world: the shot reads the world again, and its encounter indices follow. */
   forgetPlanet(index: number): void {
     this.broken = null;
@@ -421,18 +509,20 @@ export class Shot {
   private strikeY: number | null = null;
 
   constructor(
-    private readonly world: World,
+    readonly world: World,
     readonly shooter: number,
     readonly angle: number,
     readonly power: number,
-    private readonly rules: ShotRules,
+    readonly rules: ShotRules,
     trackStyle: boolean | 'metrics' = false,
     /** Ships this shot flies straight through (the neighbour grace period). */
-    private readonly spare: readonly number[] = [],
+    readonly spare: readonly number[] = [],
     /** Armor piercing: the shot goes through ships — shields and all — instead of stopping on them. */
     private readonly pierce = false,
     /** Plasma: the shot is hard to bend, and the clouds leave it alone. */
-    private readonly plasma = false,
+    readonly plasma = false,
+    /** The extension power-up this shot carries (`mine:ghost`), if any: the mechanics of that power-up act in it. */
+    readonly rider: string | null = null,
   ) {
     const ship = world.ships[shooter];
     const dir = aimDirection(angle);
@@ -445,6 +535,7 @@ export class Shot {
     for (const n of [shooter, Math.round(angle * 1000), Math.round(power * 1000)]) seed = Math.imul(seed ^ (n | 0), 16777619);
     this.seed = seed >>> 0;
     this.armed = !rules.trickShots;
+    this.mechanics = activeMechanics(this);
     this.style = trackStyle === true ? [] : null;
     // Trick Shots Only needs the swing-bys of every flight, a CPU's samples included: one arms the shot.
     this.encounters = trackStyle || rules.trickShots
@@ -459,6 +550,17 @@ export class Shot {
 
   snapshotStormContacts(): StormContactSnapshot[] {
     return [...this.stormContacts].map(([seed, contact]) => ({ seed, ...contact }));
+  }
+
+  /** What the mechanics keep in this shot (`memory`), copied for a volley's snapshot; nothing for a shot none of them keeps anything in, which is every shot of the game's own. */
+  snapshotMemory(): Record<string, unknown> | undefined {
+    return this.kept.size ? Object.fromEntries([...this.kept].map(([id, value]) => [id, structuredClone(value)])) : undefined;
+  }
+
+  /** Puts back what `snapshotMemory` took: a guest that restores the host's volley goes on from the same memory. */
+  restoreMemory(memory: Readonly<Record<string, unknown>> | undefined): void {
+    this.kept.clear();
+    for (const [id, value] of Object.entries(memory ?? {})) this.kept.set(id, structuredClone(value));
   }
 
   restoreStormContacts(contacts: readonly StormContactSnapshot[] = []): void {
@@ -506,7 +608,7 @@ export class Shot {
    * how a splitter forks a shot in mid-flight. The original keeps flying as it was.
    */
   fork(turn: number): Shot {
-    const copy = new Shot(this.world, this.shooter, this.angle, this.power, this.rules, this.style !== null, this.spare, this.pierce, this.plasma);
+    const copy = new Shot(this.world, this.shooter, this.angle, this.power, this.rules, this.style !== null, this.spare, this.pierce, this.plasma, this.rider);
     copy.x = this.x;
     copy.y = this.y;
     copy.time = this.time;
@@ -523,6 +625,7 @@ export class Shot {
     copy.missiles.push(...this.missiles.map((m) => ({ ...m, trail: [...m.trail] })));
     copy.seed = Math.imul(this.seed ^ Math.round(turn * 1e6), 16777619) >>> 0;
     copy.restoreStormContacts(this.snapshotStormContacts());
+    for (const [id, value] of this.kept) copy.kept.set(id, structuredClone(value));
     const c = Math.cos(turn);
     const s = Math.sin(turn);
     copy.vx = this.vx * c - this.vy * s;
@@ -564,17 +667,15 @@ export class Shot {
       ax += (a * dx) / d;
       ay += (a * dy) / d;
     }
-    // Sudden death: the enemy ships pull the shot in. Not its own ship, not a teammate, not one it is spared from.
-    for (let i = 0; i < ships.length; i++) {
-      const s = ships[i];
-      if (!s.pull || !s.alive || i === this.shooter || (s.team != null && s.team === ships[this.shooter]?.team) || this.spare.includes(i)) continue;
-      const dx = s.x - this.x;
-      const dy = s.y - this.y;
-      const d2 = dx * dx + dy * dy;
-      const d = Math.sqrt(d2);
-      const a = (G * s.pull) / d2;
-      ax += (a * dx) / d;
-      ay += (a * dy) / d;
+    // Mechanics that pull on the shot (sudden death's ships among them): none acts in most flights.
+    const mechanics = this.mechanics;
+    if (mechanics?.forces) {
+      const pull = this.pull;
+      pull.ax = ax;
+      pull.ay = ay;
+      for (let i = 0; i < mechanics.forces.length; i++) mechanics.forces[i].force(this, pull);
+      ax = pull.ax;
+      ay = pull.ay;
     }
     // A plasma shot feels only a share of every pull, and a cloud neither deepens it nor drags on it.
     if (this.plasma) {
@@ -602,6 +703,7 @@ export class Shot {
         this.vy *= k;
       }
     }
+    if (mechanics?.drags) for (let i = 0; i < mechanics.drags.length; i++) mechanics.drags[i].drag(this);
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.time += dt;
@@ -625,6 +727,9 @@ export class Shot {
     if (bounced || wrapped) this.arm();
     if (this.encounters) this.trackStyle(hx, hy, bounced);
     if (this.world.wormholes.length) this.warp();
+    if (mechanics?.touches) {
+      for (let i = 0; i < mechanics.touches.length; i++) if (mechanics.touches[i].touch(this, fromX, fromY)) return this.finish({ kind: 'lost' });
+    }
 
     if (this.pierce) this.strikeCannons();
     const reach = this.fused ? SHIP_RADIUS + ANOMALY.FUSED_REACH : SHIP_RADIUS;
@@ -831,7 +936,7 @@ export class Shot {
         this.hits.push({ ship: i, x: s.x, y: s.y });
       }
     }
-    return this.finish({ kind: 'blast' });
+    return this.close({ kind: 'blast' });
   }
 
   /**
@@ -961,8 +1066,35 @@ export class Shot {
     this.arm();
   }
 
-  private finish(end: ShotEnd): ShotEnd {
+  /**
+   * Whether a mechanic lets the shot through the ship, planet or black hole it has come into. It is asked where the flight would
+   * end, so the loops of the step stay as they were: a shot let through flies on, and the step goes on next time round. A bounce
+   * (a shield, pinball, a white hole) is not an end and is not asked.
+   */
+  private passes(end: ShotEnd): boolean {
+    const hits = this.mechanics!.hits!;
+    const contact = end.kind === 'ship' ? { kind: 'ship', index: end.ship } : end.kind === 'planet' ? { kind: 'planet', index: end.planet } : end.kind === 'hole' ? { kind: 'hole', index: end.hole } : null;
+    if (contact === null) return false;
+    for (let i = 0; i < hits.length; i++) if (hits[i].hit(this, contact as Contact)) return true;
+    return false;
+  }
+
+  /** Whether a mechanic lets the shot through a thing that stopped it (an object's `touch` asks). False when none acts at that stage. */
+  letsThrough(contact: Contact): boolean {
+    const hits = this.mechanics?.hits;
+    if (!hits) return false;
+    for (let i = 0; i < hits.length; i++) if (hits[i].hit(this, contact)) return true;
+    return false;
+  }
+
+  private finish(end: ShotEnd): ShotEnd | null {
+    return this.mechanics?.hits && this.passes(end) ? null : this.close(end);
+  }
+
+  private close(end: ShotEnd): ShotEnd {
     this.end = end;
+    const ends = this.mechanics?.ends;
+    if (ends) for (let i = 0; i < ends.length; i++) ends[i].end(this, end);
     if (this.encounters && end.kind === 'ship') {
       // Encounters still open at impact count too — e.g. a target parked right next to a planet.
       this.encounters!.forEach((e, i) => e.inside && this.closeEncounter(i));
@@ -1064,8 +1196,9 @@ export function simulateShot(
   gates: readonly ShotGate[] = [],
   pierce = false,
   plasma = false,
+  rider: string | null = null,
 ): ShotOutcome {
-  const shot = new Shot(world, shooter, angle, power, rules, false, [], pierce, plasma);
+  const shot = new Shot(world, shooter, angle, power, rules, false, [], pierce, plasma, rider);
   const targets = world.ships.filter((s, i) => i !== shooter && s.alive && !friends.includes(i));
   const own = world.ships[shooter];
   const mates = friends.map((i) => world.ships[i]).filter((s) => s.alive);
@@ -1126,8 +1259,9 @@ export function* simulateStyledShot(
   friends: readonly number[] = [],
   pierce = false,
   plasma = false,
+  rider: string | null = null,
 ): Generator<void, StyledShotOutcome> {
-  const shot = new Shot(world, shooter, angle, power, rules, 'metrics', [], pierce, plasma);
+  const shot = new Shot(world, shooter, angle, power, rules, 'metrics', [], pierce, plasma, rider);
   const targets = world.ships.filter((s, i) => i !== shooter && s.alive && !friends.includes(i));
   const own = world.ships[shooter];
   const mates = friends.map((i) => world.ships[i]).filter((s) => s.alive);

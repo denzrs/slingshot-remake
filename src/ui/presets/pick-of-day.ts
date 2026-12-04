@@ -2,6 +2,7 @@ import { t, type Key } from '../../platform/i18n';
 import type { HandpickedId, HandpickedPreset } from './match-presets';
 import { nextSpaceArtId, spaceArt } from '../menu/space-art';
 import { ANOMALY_COLORS } from '../../render/anomaly-art';
+import type { AnyAnomaly } from '../../sim/anomalies';
 import type { Anomaly } from '../../sim/config';
 import './pick-of-day.css';
 
@@ -93,7 +94,7 @@ export function pickArt(pick: HandpickedPreset): SVGElement {
   const found = (x: number, y: number) => `<g fill="none" stroke="#ff5a6e"><circle cx="${x}" cy="${y}" r="12" stroke-width="1.6"/><circle cx="${x}" cy="${y}" r="19" stroke-opacity=".5"/><circle cx="${x}" cy="${y}" r="26" stroke-opacity=".22"/></g>`;
   const modeMark = pick.mode === 'solar' ? art.sun(267, 40, .48) : pick.mode === 'horizon' ? art.singularity(267, 40, 12) : '';
   /** A stroke for each anomaly in play, each in its own corner of the chart. */
-  const anomalyMarks = (anomalies: readonly Anomaly[]): string => {
+  const anomalyMarks = (anomalies: readonly AnyAnomaly[]): string => {
     const marks: Record<Anomaly, string> = {
       whiteHole: `<ellipse cx="160" cy="100" rx="12" ry="24" fill="none" stroke="#d9e6ff"/>`,
       unstable: unstablePlanet(88, 132, 17),
@@ -115,7 +116,7 @@ export function pickArt(pick: HandpickedPreset): SVGElement {
         ${trace('M232 64L270 104', 4, '', ANOMALY_COLORS.fusion)}
         <circle cx="270" cy="104" r="6" fill="${ANOMALY_COLORS.fusion}"/><circle cx="270" cy="104" r="10" fill="none" stroke="#ffad65" opacity=".7"/>`,
     };
-    return anomalies.map((anomaly) => marks[anomaly]).join('');
+    return anomalies.map((anomaly) => (marks as Record<string, string>)[anomaly] ?? '').join('');
   };
   const spark = (x: number, y: number, color = '#ffe4a7') => `<g transform="translate(${x} ${y})" stroke="${color}" stroke-width="1.5"><path d="M-7 0H7M0-7V7m-4-4 8 8m0-8-8 8"/><circle r="2.5" fill="${color}"/></g>`;
 

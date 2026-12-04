@@ -85,7 +85,14 @@ Bootstrap done. Next, on GitHub:
       RELAY_PORT, RELAY_ALLOWED_ORIGINS, RELAY_MAX_CONNECTIONS,
       RELAY_MAX_CONNECTIONS_PER_IP, RELAY_CONNECTIONS_PER_IP_PER_SECOND,
       RELAY_MAX_MESSAGES_PER_SECOND, RELAY_HEALTHCHECK_URL,
-      RELAY_STATS (optional: 0 switches the anonymous match statistics off, default on)
+      RELAY_STATS (optional: 0 switches the anonymous match statistics off, default on),
+      RELAY_EXTENSIONS (optional: what extensions may add to a room, as one JSON object of lists, see deploy/extensions.example.json; it replaces the RELAY_EXTRA_* lists below, and wins over them for a kind it names),
+      RELAY_EXTRA_POWER_UPS and RELAY_EXTRA_ANOMALIES (optional: extension power-ups / anomalies rooms may use, extension:name, comma separated), RELAY_EXTRA_CPU_LEVELS (the same for CPU levels of extensions),
+      RELAY_EXTRA_BONUSES (optional: extension extras a kill may pay, extension:name, comma separated),
+      RELAY_EXTRA_PLANET_STYLES and RELAY_EXTRA_SUN_KINDS (optional: extension planet styles / sun kinds a table may lay into its worlds, extension:name, comma separated),
+      RELAY_EXTRA_GAME_MODES (optional: extension game modes rooms may play, extension:name, comma separated),
+      RELAY_EXTRA_AVATARS, RELAY_EXTRA_EMBLEMS, RELAY_EXTRA_ROOM_SYMBOLS and RELAY_EXTRA_ROOM_COLORS (optional: extension avatars / tournament emblems / room symbols / room colours players may use, extension:name, comma separated),
+      RELAY_EXTRA_RULES (optional: extension rules rooms may have, extension:name=flag | =choice:a|b | =set:a|b, comma separated)
   - ionos-production environment secrets:
       IONOS_DEPLOY_SSH_KEY (private key), IONOS_DEPLOY_KNOWN_HOSTS
   - put the matching public key in /home/ops/.ssh/authorized_keys

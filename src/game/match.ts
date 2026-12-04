@@ -12,6 +12,7 @@ import { seatTeamsFor, startPower, type Settings } from '../data/settings';
 import { Volley, type VolleyAim, type VolleyEvent, type VolleyShot } from '../sim/volley';
 import { type Pickup } from '../sim/powerups';
 import { generateWorld } from '../sim/world';
+import { ruleObjectGenerators, type ObjectGenerator } from '../sim/objects';
 import { ShotLog } from './shotLog';
 import { NEAR_MISS_GAP, type BanterCue } from './banter';
 import { type ReplayTurn, type SeatChange, type SeatChangeKind, type SeatChangeWhen } from './replay';
@@ -23,6 +24,7 @@ import { PowerUpField } from './powerup-field';
 import { DARK_FOUND_RADIUS, DarkMatter } from './dark-matter';
 import type { Experiment } from './experiments';
 import { KillLedger } from './kill-ledger';
+import { extensionBonuses, hasExtraBonuses, isOwnBonus, type BonusContext, type BonusSeat } from './bonuses';
 import { CpuDesk } from './cpu-desk';
 import { ReplayDriver } from './replay-driver';
 import { HostPause, type PauseState } from './host-pause';
@@ -170,6 +172,7 @@ export abstract class Match {
     round: () => this.round,
   });
   private listeners: ((e: GameEvent) => void)[] = [];
+  private disposeListeners: (() => void)[] = [];
   private turnListeners: (() => void)[] = [];
   private seatListeners: ((change: SeatChange) => void)[] = [];
   private banterListeners: ((cue: BanterCue) => void)[] = [];
@@ -199,6 +202,7 @@ export abstract class Match {
   /** Power-ups: the pickups on the field, who holds what, and what each one does. */
   readonly power = new PowerUpField({
     enabled: () => this.powerUps,
+    laysPickups: () => this.laysPickups,
     world: () => this.world,
     players: () => this.players,
     rng: () => this.rng,
@@ -250,19 +254,46 @@ export abstract class Match {
   }
 
   /** Rebuilt only when what it is made from changes: the renderer asks for it every frame. */
-  private rulesMemo: { rules: ShotRules; edges: string; shotTime: number; powerCap: number; anomalies: readonly string[]; seed: number; world: World | undefined; version: number; sources: number } | null = null;
+  private rulesMemo: { rules: ShotRules; edges: string; shotTime: number; powerCap: number; anomalies: readonly string[]; extraRules: unknown; seed: number; world: World | undefined; version: number; sources: number } | null = null;
+
+  private extra = false;
+
+  /**
+   * What lays objects on the worlds of this match (`sim/objects.ts`): by default the rules of extensions the match's rules give a value that
+   * does (online they are on only when every client at the table has them, so the objects are in a world every client can fly). A mode of
+   * an extension overrides this to add its own. Called for every world, from the world's seed: nothing is drawn when it returns none.
+   */
+  protected worldObjects(): readonly ObjectGenerator[] {
+    return ruleObjectGenerators(this.settings.extra);
+  }
+
+  /**
+   * Whether mechanics from outside the game act in this match's flights. Only a match that stays on this device may set it:
+   * the host, the guests and a replay of an online game all have to fly the same flights.
+   */
+  get extraMechanics(): boolean {
+    return this.extra;
+  }
+
+  set extraMechanics(on: boolean) {
+    this.extra = on;
+    this.rulesMemo = null;
+  }
 
   /** What a flight plays by: the edges and shot time, with the anomalies on top. Trick Shots Only gives way to direct fire once the field offers nothing to arm a shot with. */
   get rules(): ShotRules {
-    const { edges, shotTime, anomalies } = this.settings;
+    const { edges, shotTime, anomalies, extra: extraRules } = this.settings;
     const powerCap = this.settings.fixedPower ? this.settings.fixedPowerLevel : this.settings.maxPower;
     const { world, worldSeed } = this;
     const sources = world ? world.planets.length + world.holes.length + world.wormholes.length : 0;
     const memo = this.rulesMemo;
-    if (memo && memo.edges === edges && memo.shotTime === shotTime && memo.powerCap === powerCap && memo.anomalies === anomalies && memo.seed === worldSeed && memo.world === world && memo.version === (world?.version ?? 0) && memo.sources === sources) return memo.rules;
+    if (memo && memo.edges === edges && memo.shotTime === shotTime && memo.powerCap === powerCap && memo.anomalies === anomalies && memo.extraRules === extraRules && memo.seed === worldSeed && memo.world === world && memo.version === (world?.version ?? 0) && memo.sources === sources) return memo.rules;
     const rules: ShotRules = { edges, timeLimit: shotTime, ...anomalyRules(anomalies, shotTime, worldSeed, powerCap) };
     if (rules.trickShots && world && !hasTrickShotSources(world, rules)) rules.trickShots = false;
-    this.rulesMemo = { rules, edges, shotTime, powerCap, anomalies, seed: worldSeed, world, version: world?.version ?? 0, sources };
+    if (this.extra) rules.extra = true;
+    // The rules of extensions that are not at their default: what the mechanics of those rules read.
+    if (extraRules && Object.keys(extraRules).length) rules.extraRules = extraRules;
+    this.rulesMemo = { rules, edges, shotTime, powerCap, anomalies, extraRules, seed: worldSeed, world, version: world?.version ?? 0, sources };
     return rules;
   }
   /** Enter / "ready": classic fires, Event Horizon locks the aim in. */
@@ -309,11 +340,18 @@ export abstract class Match {
     this.turnListeners.push(listener);
   }
 
+  /** Told once when this match is stopped for good, whatever the way out: for whatever was set up around it. */
+  onDispose(listener: () => void): void {
+    if (this.disposed) listener();
+    else this.disposeListeners.push(listener);
+  }
+
   /** Stop this match for good when it leaves the application. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.resetFlight();
+    for (const listener of this.disposeListeners.splice(0)) listener();
     this.listeners.length = 0;
     this.turnListeners.length = 0;
     this.seatListeners.length = 0;
@@ -789,6 +827,11 @@ export abstract class Match {
   // ————————————————————————————— Power-ups —————————————————————————————
 
   /** Power-ups are an offline experiment: Classic and Event Horizon, never on the attract screen, never online. */
+  /** Whether pickups lie on the field: a match that hands out its power-ups itself says no. */
+  protected get laysPickups(): boolean {
+    return true;
+  }
+
   get powerUps(): boolean {
     return this.settings.powerUps && this.mode !== 'challenge' && !this.attract;
   }
@@ -1045,6 +1088,8 @@ export abstract class Match {
       solar: this.mode === 'solar',
       exactPlanets: this.mayhem !== null && setsPlanets(this.mayhem),
       teams: this.teamMode ? this.players.map((p) => p.team!) : null,
+      worldStyles: this.options.worldStyles,
+      objects: this.worldObjects(),
     });
     this.hiddenPlanets = (this.mode === 'classic' || this.mode === 'solar') && this.settings.invisiblePlanets;
     this.trails = [];
@@ -1874,7 +1919,9 @@ export abstract class Match {
     }
     const enemyKill = !self && !friendly;
     const paysExtras = enemyKill && this.paysKillBonuses;
-    const bonuses = paysExtras ? this.ledger.killBonuses(killer, victim, !!vs.stray).map((b) => ({ ...b, points: Math.round(b.points * share) })) : [];
+    const own: Bonus[] = paysExtras ? this.ledger.killBonuses(killer, victim, !!vs.stray).map((b) => ({ ...b, points: Math.round(b.points * share) })) : [];
+    // The extras of extensions come after the game's own, asked before the kill is noted, as those are.
+    const bonuses: Bonus[] = paysExtras && hasExtraBonuses() ? [...own, ...this.extensionBonuses(vs, killer, victim, volley, share, own)] : own;
     if (enemyKill) {
       // A CPU hit by an enemy remembers it — level profiles with a grudge aim back.
       this.cpu.noteHit(victim, killer);
@@ -1919,6 +1966,51 @@ export abstract class Match {
     }
     if (bonuses.length) this.shotLog.bonus(vs, this.payBonuses(killer, bonuses, volley.world.ships[victim]));
     if (!echo) this.killcam.record(record, volley.shots.indexOf(vs), volley.steps);
+  }
+
+  /**
+   * The extras the extensions' bonuses find in an enemy kill (`game/bonuses.ts`): what each says of a plain, frozen record of the kill. Only
+   * called while some extension has registered one; `own` are the game's extras this kill pays already.
+   */
+  private extensionBonuses(vs: VolleyShot, killer: number, victim: number, volley: Volley, share: number, own: Bonus[]): Bonus[] {
+    const seat = (id: number, kills: number): BonusSeat => {
+      const p = this.players[id];
+      return { id, team: p.team, score: facts.launchScores[id] ?? p.score, shots: p.shots, kills, cpu: p.cpu !== null };
+    };
+    const facts = this.ledger.roundFacts();
+    const from = volley.world.ships[killer];
+    const target = volley.world.ships[victim];
+    const style = (vs.shot.style ?? []).map((e) => e.kind);
+    const context: BonusContext = {
+      mode: this.mode,
+      round: this.round,
+      rounds: this.totalRounds,
+      turn: this.shotLog.turn,
+      seconds: this.clock - this.roundStartedAt,
+      killer: seat(killer, facts.chain.get(killer) ?? 0),
+      victim: seat(victim, facts.chain.get(victim) ?? 0),
+      shot: {
+        power: vs.shot.power,
+        angle: vs.shot.angle,
+        rider: vs.shot.rider,
+        plasma: !!vs.plasma,
+        piercing: !!vs.pierce,
+        stray: !!vs.stray,
+        fused: !!vs.fused,
+        style,
+        swingbys: vs.shot.swingbys,
+        time: vs.shot.time,
+        length: pathLength(vs.trail),
+        distance: Math.hypot(target.x - from.x, target.y - from.y),
+      },
+      firstKill: facts.firstKill,
+      kills: facts.kills,
+      scores: this.players.map((p, i) => facts.launchScores[i] ?? p.score),
+      payFactor: this.payFactor,
+      paid: own.map((b) => b.kind).filter(isOwnBonus),
+      field: { width: FIELD.width, height: FIELD.height },
+    };
+    return extensionBonuses(context, share, this.options.bonuses);
   }
 
   /** Pays a player extras, notes them for the round's report and shows them at `at`; returns what they paid. */

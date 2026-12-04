@@ -1,13 +1,15 @@
-import { AVATARS } from '../../platform/avatars';
+import { AVATARS, ownedExtensionAvatars, type Avatar } from '../../data/avatars';
 import { t } from '../../platform/i18n';
 import type { NetworkCpuLevel, RoomInfo, RoomMode } from '../../net/net';
+import { cpuLevelChoices } from '../../sim/cpu-levels';
 import type { RoomLook } from '../../data/roomLook';
-import { AVATAR_LABEL, avatarSvg } from '../room/avatars';
+import { avatarLabel, avatarSvg } from '../room/avatars';
 import { h } from '../menu/menu';
 
 export const matchTypeName = (mode: RoomMode) => (mode === 'team' ? t('players.teams', { n: 2 }) : t('players.ffa'));
 /** The symbols a player can pick, as the choices of a picker. */
-export const avatarOptions = () => AVATARS.map((avatar) => ({ value: avatar, label: t(AVATAR_LABEL[avatar]), face: avatarSvg(avatar) }));
+/** The symbols a player can pick: the game's own, then those of the extensions this client has. */
+export const avatarOptions = () => [...AVATARS, ...ownedExtensionAvatars()].map((avatar) => ({ value: avatar as Avatar, label: avatarLabel(avatar), face: avatarSvg(avatar) }));
 export const lookOf = (room: RoomInfo): RoomLook => ({ visibility: room.visibility, symbol: room.symbol, color: room.color });
 
 export function button(label: string, primary = false): HTMLButtonElement {
@@ -34,8 +36,12 @@ const ICON_EYE_OFF = '<path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 
 export const ICON_COPY = '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>';
 export const ICON_CLOSE = '<path d="M6 6l12 12M18 6L6 18"/>';
 
-/** The levels a CPU seat can take online, in the order the offline game lists them. */
-export const CPU_LEVELS: NetworkCpuLevel[] = ['easy', 'medium', 'hard', 'hawking'];
+/** The levels a CPU seat can take online: the offline game's, then those of the extensions that are on (and the seat's own level, if this build lacks it). */
+export function levelChoices(current: NetworkCpuLevel): NetworkCpuLevel[] {
+  const levels = cpuLevelChoices();
+  // A seat set on another device may hold a level this build does not have: it stays on offer, so the row shows what it is.
+  return levels.includes(current) ? levels : [...levels, current];
+}
 
 /** A square button with one of the icons above. */
 export function iconButton(label: string, icon: string): HTMLButtonElement {

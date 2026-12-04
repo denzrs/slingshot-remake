@@ -1,12 +1,12 @@
 import { t } from '../../platform/i18n';
-import type { GameMode } from '../../sim/modes';
+import type { AnyGameMode } from '../../sim/modes';
 import { h } from '../menu/menu';
 import { modeName } from '../menu/mode-name';
 import { cap } from '../../platform/input-device';
 
 export type ModeTransition = 'next' | 'previous';
 
-export function modePagerHeader(current: GameMode, transition?: ModeTransition): HTMLElement {
+export function modePagerHeader(current: AnyGameMode, transition?: ModeTransition): HTMLElement {
   return pagePagerHeader(modeName(current), t('launcher.switchMode'), transition);
 }
 

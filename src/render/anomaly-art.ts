@@ -1,3 +1,5 @@
+import { pick, t, type Key, type LocalizedText } from '../platform/i18n';
+import type { AnyAnomaly, ExtraAnomaly } from '../sim/anomalies';
 import type { Anomaly } from '../sim/config';
 
 /** Each anomaly's colour, on its tile in the rules and wherever it is named. */
@@ -12,11 +14,47 @@ export const ANOMALY_COLORS: Record<Anomaly, string> = {
   darkMatter: '#8b6cf0',
 };
 
+/** How an anomaly of an extension looks and what it is called. */
+export interface AnomalyLook {
+  color: string;
+  /** Draws the symbol centred on (x, y), `r` across, in the current stroke and fill style; the path is the symbol's to begin. */
+  symbol(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void;
+  name: LocalizedText;
+  /** What it does, in a sentence. */
+  hint: LocalizedText;
+}
+
+const extraLooks = new Map<string, AnomalyLook>();
+
+export function registerAnomalyLook(id: ExtraAnomaly, look: AnomalyLook): void {
+  extraLooks.set(id, look);
+}
+
+export function unregisterAnomalyLook(id: string): void {
+  extraLooks.delete(id);
+}
+
+const isOwn = (anomaly: string): anomaly is Anomaly => anomaly in ANOMALY_COLORS;
+
+/** The colour of an anomaly, the game's own or an extension's (white for one that has no look). */
+export const anomalyColor = (anomaly: AnyAnomaly): string => (isOwn(anomaly) ? ANOMALY_COLORS[anomaly] : extraLooks.get(anomaly)?.color ?? '#ffffff');
+
+/** What an anomaly is called, in the language the game is in. */
+export const anomalyName = (anomaly: AnyAnomaly): string => (isOwn(anomaly) ? t(`anomaly.${anomaly}` as Key) : (extraLooks.get(anomaly) ? pick(extraLooks.get(anomaly)!.name) : anomaly));
+
+/** What an anomaly does, in a sentence. */
+export const anomalyHint = (anomaly: AnyAnomaly): string => (isOwn(anomaly) ? t(`anomaly.${anomaly}.hint` as Key) : (extraLooks.get(anomaly) ? pick(extraLooks.get(anomaly)!.hint) : ''));
+
 /**
  * An anomaly's symbol, centred on (x, y) and `r` across, in the stroke and fill the caller has set:
  * the long way round a wall to a flash, a ball off a bumper, a bomb with its fuse alight, two shots becoming one.
  */
-export function drawAnomalySymbol(ctx: CanvasRenderingContext2D, anomaly: Anomaly, x: number, y: number, r: number): void {
+export function drawAnomalySymbol(ctx: CanvasRenderingContext2D, anomaly: AnyAnomaly, x: number, y: number, r: number): void {
+  const extra = extraLooks.get(anomaly);
+  if (extra) {
+    extra.symbol(ctx, x, y, r);
+    return;
+  }
   ctx.beginPath();
   if (anomaly === 'trickShots') {
     // A shot flies up to a wall, comes off it and arms: a spark where it turned.

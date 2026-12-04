@@ -1,0 +1,11 @@
+{
+  "powerUps": ["example-lob:lob"],
+  "anomalies": ["example-updraft:updraft"],
+  "rules": ["example-headwind:on=flag"],
+  "gameModes": ["example-triple:triple"],
+  "cpuLevels": ["example-pilots:ace"],
+  "avatars": ["example-cosmetics:comet"],
+  "roomColors": ["example-cosmetics:ember"],
+  "planetStyles": ["example-worlds:ember"],
+  "bonuses": ["example-bonus:close"]
+}

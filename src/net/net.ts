@@ -1,8 +1,15 @@
+import { registeredRuleIds } from '../data/extraRules';
+import { registeredAnomalies } from '../sim/anomalies';
+import { registeredGameModes } from '../sim/modes';
+import { registeredBonuses } from '../game/bonuses';
+import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
+import { registeredPowerUps } from '../sim/powerups';
 import type { ReplayTurn, SeatChange } from '../game/replay';
-import type { Avatar } from '../platform/avatars';
-import type { Emblem } from '../platform/emblems';
+import type { Avatar } from '../data/avatars';
+import type { Emblem } from '../data/emblems';
 import type { DailyShot } from '../sim/challenge';
-import type { GameMode } from '../sim/modes';
+import type { CpuLevel } from '../sim/cpu-levels';
+import type { AnyGameMode, GameMode } from '../sim/modes';
 import type { GameEvent } from '../game';
 import type { StatePatch } from './netsync';
 import type { TournamentPatch } from './tournament-patch';
@@ -12,10 +19,11 @@ import type { RoomRules } from '../data/roomRules';
 import { packWireMessage, unpackWireMessage } from './messagepack';
 import { withBrowserId } from '../data/browserId';
 import { onlineAllowed } from '../data/online';
+import { cosmeticClaims } from './cosmetics';
 
 export type RoomMode = 'ffa' | 'team';
-/** The level of a CPU seat in an online room: the same CPUs as offline. */
-export type NetworkCpuLevel = 'easy' | 'medium' | 'hard' | 'hawking';
+/** The level of a CPU seat in an online room: the same CPUs as offline, and the levels of extensions the relay's operator named (`<extension id>:<id>`, `EXTRA_CPU_LEVELS`). */
+export type NetworkCpuLevel = CpuLevel;
 
 export type { RoomRules };
 
@@ -44,7 +52,7 @@ export type ClientInput =
 
 type ClientMessage =
   | { type: 'lobby' }
-  | ({ type: 'create_room'; name: string; roomName?: string; mode: RoomMode; gameMode: GameMode; rules: RoomRules; maxPlayers: number; password?: string; avatar?: Avatar } & Partial<RoomLook>)
+  | ({ type: 'create_room'; name: string; roomName?: string; mode: RoomMode; gameMode: AnyGameMode; rules: RoomRules; maxPlayers: number; password?: string; avatar?: Avatar } & Partial<RoomLook>)
   /** `spectate` takes a place in the stands instead of a seat: it works for a running game of a public room without a password, too. */
   | { type: 'join_room'; roomId: string; name: string; password?: string; avatar?: Avatar; spectate?: boolean }
   /** Your symbol in the game, while the room waits. */
@@ -53,7 +61,7 @@ type ClientMessage =
   | { type: 'set_name'; name: string }
   | { type: 'ready'; ready: boolean }
   /** `gameMode` changes the game the rules are for; without it the room keeps its own. */
-  | { type: 'set_rules'; rules: RoomRules; gameMode?: GameMode }
+  | { type: 'set_rules'; rules: RoomRules; gameMode?: AnyGameMode }
   /** Host only, while waiting: how the room shows up in the lobby. */
   | { type: 'set_room'; look: RoomLook }
   /** Host only, while waiting: free for all or teams; the players are dealt out to the teams and confirm again. */
@@ -178,12 +186,14 @@ export interface TournamentView {
 /** One finding of the statistics, for the menu: what it is about and the numbers its sentence is made of. */
 export interface StatsFact {
   id: string;
+  /** The power-up or anomaly of an extension the fact is about (`mine:ghost`), for the facts the relay makes once per name. */
+  name?: string;
   values: number[];
 }
 
 /** A rule set many games on the relay were played by: their length and a room's own rules left out. */
 export interface StatsFavorite {
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   rules: Partial<RoomRules>;
   games: number;
 }
@@ -222,7 +232,7 @@ export interface StatsGame {
   id: string;
   /** Unix seconds of its first reported round. */
   at: number;
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   mode: 'ffa' | 'team';
   humans: number;
   cpus: number;
@@ -236,7 +246,7 @@ export interface StatsGame {
 
 /** A game played on one device, as the relay is told of it when it is over. */
 export interface LocalGameReport {
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   mode: RoomMode;
   rules: RoomRules;
   /** Who sat where: a CPU's level, or null for a person; the team in team games. */
@@ -249,7 +259,7 @@ export interface LocalGameReport {
 
 /** A recorded game as the relay hands it over: what it takes to fly it again (see `game/replay.ts`). */
 export interface StatsReplay {
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   mode: RoomMode;
   rules: RoomRules;
   seed: number;
@@ -260,6 +270,10 @@ export interface StatsReplay {
   skipped?: number[];
   /** Who dropped out, came back or left, in the order it came; absent when nobody did. */
   seatChanges?: SeatChange[];
+  /** What the table had in common that the rules do not say (`game_start`'s `bonuses`, `planetStyles`, `sunKinds`); absent for a game of the game's own. */
+  bonuses?: string[];
+  planetStyles?: string[];
+  sunKinds?: string[];
 }
 
 /** One run on a daily leaderboard, as the relay ranks it. */
@@ -283,7 +297,7 @@ export interface LobbyRoom {
   symbol: RoomSymbol;
   color: RoomColor;
   mode: RoomMode;
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   /** The room's chaos strength: above 0 it is a Mayhem room, played in `gameMode`. */
   mayhem: number;
   /** Seats taken, CPUs included. */
@@ -313,13 +327,31 @@ interface RoomPlayer {
   cpu: NetworkCpuLevel | null;
 }
 
+/** A chosen power-up or anomaly of an extension that somebody in the room lacks, and who (by name). */
+export interface TableCut {
+  kind: string;
+  lacking: string[];
+}
+
+/** What the game would play without if it started now, as the relay works it out from the people in the room. Absent when nothing falls away. */
+export interface TableCuts {
+  powerUps?: TableCut[];
+  anomalies?: TableCut[];
+  /** The rules of extensions the host gave a value, by their names (`mine:drag`). */
+  rules?: TableCut[];
+  /** The extras of extensions a kill pays, the planet styles and the sun kinds: nothing the host chose, but each plays only when every client at the table has it. */
+  bonuses?: TableCut[];
+  planetStyles?: TableCut[];
+  sunKinds?: TableCut[];
+}
+
 export interface RoomInfo extends RoomLook {
   id: string;
   name: string;
   /** The room's number, as the lobby lists it. */
   number: number;
   mode: RoomMode;
-  gameMode: GameMode;
+  gameMode: AnyGameMode;
   rules: RoomRules;
   maxPlayers: number;
   status: 'waiting' | 'playing';
@@ -327,6 +359,8 @@ export interface RoomInfo extends RoomLook {
   players: RoomPlayer[];
   /** The people in the stands. */
   spectators: { id: number; name: string }[];
+  /** What of the host's choice the people here cannot play (only while the room waits): the lobby says so. */
+  table?: TableCuts;
   /** A tournament's match: its setup is the tournament's, and it is entered from the tournament. */
   tournament?: boolean;
   /** In a tournament's match: the two teams' own names, side 0 first, which the game shows in place of its team names. */
@@ -349,8 +383,13 @@ export type ServerMessage =
       type: 'game_start';
       roomId: string;
       mode: RoomMode;
-      gameMode: GameMode;
+      gameMode: AnyGameMode;
       rules?: RoomRules;
+      /** The extras of extensions the table pays: those the relay knows and every client at the table has. Missing: none. */
+      bonuses?: string[];
+      /** The planet styles and sun kinds of extensions the table's worlds may hold: those the relay knows and every client at the table has. Missing: none, the game's own. */
+      planetStyles?: string[];
+      sunKinds?: string[];
       hostId: 0;
       seed: number;
       players: Array<{ id: number; name: string; avatar: Avatar; team: 0 | 1; cpu: NetworkCpuLevel | null }>;
@@ -426,16 +465,44 @@ export type ServerMessage =
  */
 export const PROTOCOL_VERSION = 14;
 
-/** The address to open a socket on, with the protocol this client speaks added. */
+/**
+ * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)
+ * anomalies (`?a=`), rules (`?r=`) and bonuses (`?w=`), planet styles (`?p=`) and sun kinds (`?k=`) of its extensions. The relay keeps those it knows by name; a table that has them all lays them, otherwise the smallest set
+ * is played (see `docs/multiplayer.md`).
+ */
 export function withProtocol(url: string): string {
   try {
     const address = new URL(url);
     address.searchParams.set('v', String(PROTOCOL_VERSION));
+    const claims: [string, string[]][] = [
+      ['x', registeredPowerUps()],
+      ['a', registeredAnomalies()],
+      ['r', registeredRuleIds()],
+      ['g', registeredGameModes()],
+      ['w', registeredBonuses()],
+      ['p', registeredPlanetStyles()],
+      ['k', registeredSunKindIds()],
+      ...Object.entries(cosmeticClaims()),
+    ];
+    // A proxy in front of the relay turns away a request line of 8 KB or more, and nothing else bounds what extensions register. A claim
+    // is a claim of what this client has, so a client that says less is never wrong: it plays by a smaller set. The longest list gives first.
+    let names = claims.map(([, list]) => list.length);
+    const fits = (): boolean => claims.reduce((sum, [key, list], i) => sum + (names[i] ? key.length + 2 + encodeURIComponent(list.slice(0, names[i]).join(',')).length : 0), address.toString().length) <= ADDRESS_BUDGET;
+    while (!fits()) {
+      const longest = names.indexOf(Math.max(...names));
+      names = names.map((n, i) => (i === longest ? n - 1 : n));
+    }
+    claims.forEach(([key, list], i) => {
+      if (names[i]) address.searchParams.set(key, list.slice(0, names[i]).join(','));
+    });
     return address.toString();
   } catch {
     return url;
   }
 }
+
+/** The most characters a connection address may have: well under the 8 KB a reverse proxy takes for a request line, with room for the host and the browser id. */
+export const ADDRESS_BUDGET = 6000;
 
 /** Called when a relay turns this client away for being out of date, whichever connection it was. */
 const outdatedListeners = new Set<() => void>();

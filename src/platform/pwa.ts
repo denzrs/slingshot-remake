@@ -3,6 +3,8 @@
  * notice and the "install" hint. What to show and when is decided by plain functions; `Pwa` only wires them to the browser.
  */
 
+import { platform, type KeyValueStorage } from './ports';
+
 /** How long a closed install hint stays away before it asks again. */
 export const INSTALL_DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -39,7 +41,7 @@ export function updateNoticeVisible({ waiting, inMatch }: { waiting: boolean; in
   return waiting && !inMatch;
 }
 
-type Store = Pick<Storage, 'getItem' | 'setItem'>;
+type Store = Pick<KeyValueStorage, 'getItem' | 'setItem'>;
 
 export function loadInstallDismissed(store: Store | undefined = safeStorage()): number | null {
   try {
@@ -59,11 +61,7 @@ export function saveInstallDismissed(now: number, store: Store | undefined = saf
 }
 
 function safeStorage(): Store | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
+  return platform().storage;
 }
 
 export function isIos(nav: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'> = navigator): boolean {

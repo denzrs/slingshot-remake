@@ -1,5 +1,9 @@
-/** Tiny UI translation layer: German and English, switchable at runtime. */
+/** Tiny UI translation layer: German and English, switchable at runtime, and the languages an extension adds (`registerLanguage`). */
+import { checkPack, LANGUAGE_ID, missingKeys, packReport, useLanguageFonts, type CheckedPack, type LanguagePack, type PluralCategory } from './language-pack';
 
+export type { ExtraPluralKey, LanguageFont, LanguagePack, PluralCategory } from './language-pack';
+
+/** The two languages the game is written in. Any other language is a `LanguagePack`, named by a plain string (`getLangCode`). */
 export type Lang = 'de' | 'en';
 
 export const LANGS: readonly Lang[] = ['de', 'en'];
@@ -452,6 +456,15 @@ const en = {
   'multiplayer.asPlayer': 'Player',
   'multiplayer.asSpectator': 'Spectator',
   'multiplayer.inProgress': 'Playing',
+  'multiplayer.modeMissing': 'Needs an extension',
+  'multiplayer.modeMissing.hint': 'This game mode comes from an extension your version does not have.',
+  'relay.gameModeMissing': 'This game mode comes from an extension your version does not have.',
+  'relay.gameModeAtTable': 'Somebody in this room does not have the extension of that game mode.',
+  'relay.stands.extensions': 'This game uses extensions your version does not have, so you cannot watch it.',
+  'relay.rate.requests': 'Too many requests. Try again in a moment.',
+  'relay.room.alreadyIn': 'You are already in a room.',
+  'relay.start.started': 'The game has already started.',
+  'relay.cosmeticMissing': 'That symbol, emblem or colour comes from an extension your version does not have.',
   'multiplayer.standsFull': 'The stands are full',
   'multiplayer.standsList': 'In the stands ({n}/{max}): {names}',
   'multiplayer.watchNote': 'You watch from the stands. In the game you root for a ship from your UFO and cheer it on. If the room plays bets, you bet on the winner of each round too.',
@@ -778,6 +791,10 @@ const en = {
   'briefing.rulesChanged': 'Changed rules',
   'briefing.rulesStandard': 'Standard rules',
   'briefing.editRules': 'Adjust rules',
+  'table.cut.one': '{kinds} is left out: not available for {who}.',
+  'table.cut.many': '{kinds} are left out: not available for {who}.',
+  'table.cut.and': 'and',
+  'table.cut.more': '{n} more',
   'briefing.done': 'Done',
   'briefing.keys': '↑ ↓ navigate · ← → change · Esc back',
   'briefing.keys.pad': 'D-pad ↑ ↓ navigate · ← → change · B back',
@@ -857,6 +874,7 @@ const en = {
   'cpu.medium': 'Newton',
   'cpu.hard': 'Einstein',
   'cpu.hawking': 'Hawking',
+  'cpu.unknown': 'Extension CPU',
 
   'banter.easy.nearMiss.0': 'So close, {name}! Ubi materia, ibi geometria – and my geometry was off by a hair.',
   'banter.easy.nearMiss.1': 'Nature loves simplicity. My aim, apparently, does not.',
@@ -981,6 +999,7 @@ const en = {
   'bonus.domination': 'Domination',
   'bonus.opener': 'Opener',
   'bonus.comeback': 'Comeback',
+  'bonus.extras': 'Extras from extensions',
   'multiKill.2': 'DOUBLE KILL',
   'multiKill.3': 'MULTI KILL',
   'multiKill.4': 'MEGA KILL',
@@ -1166,6 +1185,16 @@ const en = {
   'tutorial.preview.clearPath': 'No cloud',
   'tutorial.preview.inCloud': 'In nebula',
   'tutorial.preview.plasma': 'Plasma',
+  'tutorial.preview.plainShot': 'Plain shot',
+  'tutorial.preview.withKind': 'With {name}',
+  'tutorial.extPowerups.title': 'Power-ups from extensions',
+  'tutorial.extPowerups.1': 'Extensions bring power-ups of their own. They lie on the field like the others, you hold one and activate it, and the next shot carries it.',
+  'tutorial.extPowerups.noHelp': 'This power-up has no description.',
+  'tutorial.ext.title': 'Extensions',
+  'tutorial.ext.1': 'These extensions are part of your game. Their modes start from here; the pages they bring stand as chapters in the list.',
+  'tutorial.ext.pages': 'Help pages',
+  'tutorial.ext.play': 'Play',
+  'tutorial.ext.from': 'From the extension {name}',
   'tutorial.powerups.choose': 'Choose a power-up to see its effect',
   'tutorial.welcome.title': 'Welcome aboard',
   'tutorial.welcome.1': 'Slingshot is a gravity duel. You pilot a spaceship and fire at the others. Planets pull every shot into a curve.',
@@ -1507,6 +1536,8 @@ const en = {
   'daily.hud.shotsUsed': '{used} of {budget} shots',
   'daily.hud.clearBonus': 'clear bonus +{n}',
   'daily.result.eyebrow': 'Daily Challenge',
+  'run.result.eyebrow': 'Run over',
+  'run.result.cleared': 'Sectors cleared: {n}',
   'daily.result.points': 'points',
   'daily.result.best': 'Best today',
   'daily.result.newBest': 'New best!',
@@ -1595,6 +1626,7 @@ const en = {
   'stats.modes.title': 'How it’s played',
   'stats.modes.note': 'share of rounds',
   'stats.share.team': 'In teams',
+  'stats.share.extensions': 'From extensions',
   'stats.share.anomaly': 'With anomalies',
   'stats.share.loop': 'With a loop edge',
   'stats.share.weekend': 'On weekends',
@@ -1654,6 +1686,7 @@ const en = {
   'fact.comeback': 'Whoever leads after the first turn still loses {a}% of rounds.',
   'fact.topPlacement': 'The most-placed power-up is the {a}, placed {b} times so far.',
   'fact.solarShare': 'The Solar System makes up {a}% of all rounds played.',
+  'fact.extensionShare': 'Modes from extensions make up {a}% of all rounds played.',
   'fact.todayPlayers': 'Today so far: {a} players, {b} rounds.',
   'fact.dailyChallenge': '{a} players have tried today\'s Daily Challenge. The best scored {b}.',
   'fact.planetCrash': '{a}% of all shots end on a planet.',
@@ -1723,6 +1756,10 @@ const en = {
   'fact.anomalyShare': '{a}% of all rounds are played with anomalies.',
   'fact.topAnomaly': 'The most-played anomaly is {a}: {b} rounds so far.',
   'fact.trickShotHits': 'With Trick Shots Only, {a}% of shots hit. Without anomalies, {b}%.',
+  'fact.extRiderShots': '{a}% of all shots fly with {name}, and {b}% of those hit.',
+  'fact.extPowerUpRounds': '{name} lies on the field in {a}% of the rounds with power-ups.',
+  'fact.extAnomalyRounds': '{name} has been played in {a} rounds, {b}% of all rounds with an anomaly.',
+  'fact.extAnomalyHits': 'With {name}, {a}% of shots hit. Without anomalies, {b}%.',
   'fact.anomalyShotsPerKill': 'With anomalies it takes {a} shots to destroy a ship, without them {b}.',
   'fact.pinballSelfHits': 'With Pinball, {a}% of rounds end with somebody shooting themselves. Without anomalies, {b}%.',
   'fact.anomalyRoundLength': 'A round with anomalies takes {a} on average, one without {b}.',
@@ -1737,6 +1774,7 @@ const en = {
   'replay.again': 'Watch again',
   'replay.back': 'Back to statistics',
   'replay.failed': 'The game could not be loaded',
+  'replay.needs': 'This game needs an extension that is off here: {names}',
   'replay.loading': 'Fetching the game…',
   'title.cleared': 'SECTOR CLEARED',
   'title.outOfShots': 'OUT OF SHOTS',
@@ -2209,6 +2247,15 @@ const de: Dict = {
   'multiplayer.asPlayer': 'Mitspieler',
   'multiplayer.asSpectator': 'Zuschauer',
   'multiplayer.inProgress': 'Läuft',
+  'multiplayer.modeMissing': 'Braucht eine Erweiterung',
+  'multiplayer.modeMissing.hint': 'Dieser Modus kommt aus einer Erweiterung, die deine Version nicht hat.',
+  'relay.gameModeMissing': 'Dieser Modus kommt aus einer Erweiterung, die deine Version nicht hat.',
+  'relay.cosmeticMissing': 'Dieses Symbol, Emblem oder diese Farbe kommt aus einer Erweiterung, die deine Version nicht hat.',
+  'relay.gameModeAtTable': 'Jemand im Raum hat die Erweiterung dieses Modus nicht.',
+  'relay.stands.extensions': 'Dieses Spiel nutzt Erweiterungen, die deine Version nicht hat. Du kannst nicht zusehen.',
+  'relay.rate.requests': 'Zu viele Anfragen. Versuch es gleich noch einmal.',
+  'relay.room.alreadyIn': 'Du bist schon in einem Raum.',
+  'relay.start.started': 'Das Spiel läuft schon.',
   'multiplayer.standsFull': 'Die Tribüne ist voll',
   'multiplayer.standsList': 'Auf der Tribüne ({n}/{max}): {names}',
   'multiplayer.watchNote': 'Du schaust von der Tribüne zu. Im Spiel feuerst du aus deinem UFO ein Schiff an und jubelst mit. Spielt der Raum mit Wetten, setzt du auch auf den Sieger jeder Runde.',
@@ -2534,6 +2581,10 @@ const de: Dict = {
   'briefing.rulesChanged': 'Abweichende Regeln',
   'briefing.rulesStandard': 'Standardregeln',
   'briefing.editRules': 'Regeln anpassen',
+  'table.cut.one': '{kinds} entfällt: fehlt bei {who}.',
+  'table.cut.many': '{kinds} entfallen: fehlen bei {who}.',
+  'table.cut.and': 'und',
+  'table.cut.more': '{n} weitere',
   'briefing.done': 'Fertig',
   'briefing.keys': '↑ ↓ navigieren · ← → ändern · Esc zurück',
   'briefing.keys.pad': 'D-Pad ↑ ↓ navigieren · ← → ändern · B zurück',
@@ -2611,6 +2662,7 @@ const de: Dict = {
   'cpu.medium': 'Newton',
   'cpu.hard': 'Einstein',
   'cpu.hawking': 'Hawking',
+  'cpu.unknown': 'Erweiterungs-CPU',
 
   'banter.easy.nearMiss.0': 'So knapp, {name}! Ubi materia, ibi geometria – nur meine Geometrie war ein Haar daneben.',
   'banter.easy.nearMiss.1': 'Die Natur liebt die Einfachheit. Mein Zielen offenbar nicht.',
@@ -2734,6 +2786,7 @@ const de: Dict = {
   'bonus.domination': 'Dominanz',
   'bonus.opener': 'Auftakt',
   'bonus.comeback': 'Comeback',
+  'bonus.extras': 'Extras aus Erweiterungen',
   'multiKill.2': 'DOPPELKILL',
   'multiKill.3': 'MULTIKILL',
   'multiKill.4': 'MEGAKILL',
@@ -2918,6 +2971,16 @@ const de: Dict = {
   'tutorial.preview.clearPath': 'Ohne Nebel',
   'tutorial.preview.inCloud': 'Im Nebel',
   'tutorial.preview.plasma': 'Plasma',
+  'tutorial.preview.plainShot': 'Normaler Schuss',
+  'tutorial.preview.withKind': 'Mit {name}',
+  'tutorial.extPowerups.title': 'Power-ups aus Erweiterungen',
+  'tutorial.extPowerups.1': 'Erweiterungen bringen eigene Power-ups mit. Sie liegen wie die anderen auf dem Feld, du hältst eines bereit und aktivierst es, dann trägt der nächste Schuss es.',
+  'tutorial.extPowerups.noHelp': 'Zu diesem Power-up gibt es keine Beschreibung.',
+  'tutorial.ext.title': 'Erweiterungen',
+  'tutorial.ext.1': 'Diese Erweiterungen sind in deinem Spiel eingebaut. Ihre Modi startest du von hier; die Seiten, die sie mitbringen, stehen als Kapitel in der Liste.',
+  'tutorial.ext.pages': 'Hilfeseiten',
+  'tutorial.ext.play': 'Spielen',
+  'tutorial.ext.from': 'Aus der Erweiterung {name}',
   'tutorial.powerups.choose': 'Wähle ein Power-up, um seine Wirkung zu sehen',
   'tutorial.welcome.title': 'Willkommen an Bord',
   'tutorial.welcome.1': 'Slingshot ist ein Gravitationsduell. Du steuerst ein Raumschiff und schießt auf die anderen. Planeten ziehen jeden Schuss in eine Kurve.',
@@ -3255,6 +3318,8 @@ const de: Dict = {
   'daily.hud.shotsUsed': '{used} von {budget} Schüssen',
   'daily.hud.clearBonus': 'Sektor-Bonus +{n}',
   'daily.result.eyebrow': 'Tägliche Herausforderung',
+  'run.result.eyebrow': 'Lauf beendet',
+  'run.result.cleared': 'Sektoren geräumt: {n}',
   'daily.result.points': 'Punkte',
   'daily.result.best': 'Bestwert heute',
   'daily.result.newBest': 'Neuer Bestwert!',
@@ -3343,6 +3408,7 @@ const de: Dict = {
   'stats.modes.title': 'So wird gespielt',
   'stats.modes.note': 'Anteil der Runden',
   'stats.share.team': 'Im Team',
+  'stats.share.extensions': 'Aus Erweiterungen',
   'stats.share.anomaly': 'Mit Anomalien',
   'stats.share.loop': 'Mit Loop-Rand',
   'stats.share.weekend': 'Am Wochenende',
@@ -3402,6 +3468,7 @@ const de: Dict = {
   'fact.comeback': 'Wer nach dem ersten Zug vorne liegt, verliert trotzdem {a} % der Runden.',
   'fact.topPlacement': 'Das beliebteste Power-up zum Platzieren: {a}, schon {b}-mal gesetzt.',
   'fact.solarShare': 'Das Sonnensystem macht {a} % aller Runden aus.',
+  'fact.extensionShare': 'Modi aus Erweiterungen machen {a} % aller Runden aus.',
   'fact.todayPlayers': 'Heute bisher: {a} Spieler, {b} Runden.',
   'fact.dailyChallenge': '{a} Spieler haben sich heute an der Täglichen Herausforderung versucht, Bestwert: {b} Punkte.',
   'fact.planetCrash': '{a} % aller Schüsse enden auf einem Planeten.',
@@ -3471,6 +3538,10 @@ const de: Dict = {
   'fact.anomalyShare': '{a} % aller Runden werden mit Anomalien gespielt.',
   'fact.topAnomaly': 'Die meistgespielte Anomalie ist {a}: bisher {b} Runden.',
   'fact.trickShotHits': 'Mit „Nur Trickschüsse“ treffen {a} % der Schüsse, ohne Anomalien {b} %.',
+  'fact.extRiderShots': '{a} % aller Schüsse fliegen mit {name}, {b} % davon treffen.',
+  'fact.extPowerUpRounds': '{name} liegt in {a} % der Runden mit Power-ups auf dem Feld.',
+  'fact.extAnomalyRounds': '{name} wurde bisher in {a} Runden gespielt, {b} % aller Runden mit Anomalie.',
+  'fact.extAnomalyHits': 'Mit {name} treffen {a} % der Schüsse, ohne Anomalien {b} %.',
   'fact.anomalyShotsPerKill': 'Mit Anomalien braucht es {a} Schüsse, um ein Schiff zu zerstören, ohne {b}.',
   'fact.pinballSelfHits': 'Mit Pinball enden {a} % der Runden damit, dass sich jemand selbst abschießt, ohne Anomalien {b} %.',
   'fact.anomalyRoundLength': 'Eine Runde mit Anomalien dauert im Schnitt {a}, eine ohne {b}.',
@@ -3485,6 +3556,7 @@ const de: Dict = {
   'replay.again': 'Nochmal ansehen',
   'replay.back': 'Zurück zur Statistik',
   'replay.failed': 'Das Spiel konnte nicht geladen werden',
+  'replay.needs': 'Dieses Spiel braucht eine Erweiterung, die hier aus ist: {names}',
   'replay.loading': 'Spiel wird geholt …',
   'title.cleared': 'SEKTOR GESICHERT',
   'title.outOfShots': 'KEINE SCHÜSSE MEHR',
@@ -3514,14 +3586,44 @@ const DICTS: Record<Lang, Dict> = { de, en };
 /** Keys that come in a `.one` / `.other` pair. */
 type PluralKey = 'gallery.presets.count' | 'lineup.human' | 'lineup.cpu' | 'over.after' | 'daily.targets' | 'daily.shots' | 'daily.days' | 'stats.rounds' | 'stats.players' | 'stats.points';
 
+/**
+ * The language in force, as plain variables so that `t()` stays one property read: `current` is the built-in language whose
+ * texts stand in for it (German, or English for every other language: what a pack lacks is English), `code` is the language
+ * itself, `dict` its complete table (a pack's is English with its own strings laid over), and the rest is what numbers and counts need.
+ */
 let current: Lang = 'de';
+let code = 'de';
+let dict: Dict = de;
+let locale = 'de-DE';
+let decimal = ',';
+let integer: ((n: number) => string) | null = null;
+let plural: ((n: number) => PluralCategory) | null = null;
+let extraPlurals: Readonly<Record<string, string>> | null = null;
+/** What was asked for last, which may be a language this build does not have (yet): see `setLang`. */
+let wanted = 'de';
 
+/** The built-in language whose texts stand in for the one in force: German, and English for English and for every pack. Use `getLangCode` for the language itself. */
 export function getLang(): Lang {
   return current;
 }
 
-export function setLang(lang: Lang): void {
-  current = lang;
+/** The language in force: `de`, `en` or the id of a pack. It is what the page's `lang` says and what a `LocalText` is read in. */
+export function getLangCode(): string {
+  return code;
+}
+
+/** The language last asked for, which is the one in force unless this build has no such language (a saved choice of a pack that is not there). */
+export function wantedLang(): string {
+  return wanted;
+}
+
+/**
+ * Switch to a language by its code. A code this build lacks (a saved choice whose extension is not on) keeps being asked for and
+ * the language of the browser is used until that pack is registered, when it takes effect (`registerLanguage`).
+ */
+export function setLang(lang: string): void {
+  wanted = lang;
+  apply(lang === 'de' || lang === 'en' || packs.has(lang) ? lang : detectLang());
 }
 
 /** First visit: follow the browser's language, German for German speakers and English for everyone else. */
@@ -3530,14 +3632,138 @@ export function detectLang(): Lang {
   return nav.toLowerCase().startsWith('de') ? 'de' : 'en';
 }
 
+/** Whether a value is one of the two built-in languages. */
 export function isLang(v: unknown): v is Lang {
   return v === 'de' || v === 'en';
 }
 
+/** Whether a value is a language code that can be kept in the settings: a built-in one or one shaped like a pack's id (the pack may come later). */
+export function isLangCode(v: unknown): v is string {
+  return v === 'de' || v === 'en' || (typeof v === 'string' && LANGUAGE_ID.test(v));
+}
+
 export function t(key: Key, params?: Params): string {
-  const text = DICTS[current][key];
+  const text = dict[key];
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name]) : m));
+}
+
+/** A text in several languages: German and English always, any other language by its code. */
+export interface LocalizedText {
+  de: string;
+  en: string;
+  [lang: string]: string | undefined;
+}
+
+/** The text in the language in force: its own where there is one, otherwise English, then German. */
+export function pick(text: { readonly de: string; readonly en: string }, lang: string = code): string {
+  return (Object.hasOwn(text, lang) ? (text as LocalizedText)[lang] : undefined) || text.en || text.de;
+}
+
+/** The locale for `Intl` (dates, relative times, compact numbers): a pack's own, `de-DE` or `en-US`. Always one `Intl` accepts. */
+export function intlLocale(): string {
+  return locale;
+}
+
+// — languages from extensions —
+
+interface PackEntry {
+  pack: LanguagePack;
+  checked: CheckedPack;
+  /** English with the pack's strings laid over; built when the language is first used. */
+  table: Dict | null;
+}
+
+const packs = new Map<string, PackEntry>();
+
+const validLocale = (value: string | undefined, fallback: string): string => {
+  if (!value) return fallback;
+  try {
+    Intl.getCanonicalLocales(value);
+    return value;
+  } catch {
+    return fallback;
+  }
+};
+
+function apply(next: string): void {
+  const entry = packs.get(next);
+  code = next;
+  if (!entry) {
+    current = next === 'de' ? 'de' : 'en';
+    dict = DICTS[current];
+    locale = current === 'de' ? 'de-DE' : 'en-US';
+    decimal = current === 'de' ? ',' : '.';
+    integer = null;
+    plural = null;
+    extraPlurals = null;
+    useLanguageFonts(null);
+    return;
+  }
+  entry.table ??= { ...en, ...entry.checked.strings } as Dict;
+  const { pack } = entry;
+  current = 'en';
+  dict = entry.table;
+  locale = validLocale(pack.locale ?? pack.id, 'en-US');
+  decimal = pack.format?.decimal ?? new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
+  integer = pack.format?.integer ?? null;
+  plural = pack.plural ?? ((rules) => (n: number) => rules.select(n) as PluralCategory)(new Intl.PluralRules(locale));
+  extraPlurals = entry.checked.extra;
+  useLanguageFonts(pack.id, pack.fonts);
+}
+
+/** What `registerLanguage` found: the pack is in unless it had a problem; the rest is told so that a translator can fix it. */
+export interface LanguageReport {
+  id: string;
+  /** What is wrong with the pack itself; when there is any, it was not registered. */
+  problems: string[];
+  /** Console lines about keys left out (unknown keys, other placeholders, empty texts). */
+  warnings: string[];
+  /** How many of the game's keys the pack has a text for, out of how many there are. */
+  translated: number;
+  total: number;
+}
+
+/**
+ * Adds a language. It is offered in the language pickers from now on; if it is the one the player saved (the settings are read before
+ * the extensions start) it is switched to at once, and the caller pushes the texts into the page (`applyStaticTexts`).
+ */
+export function registerLanguage(pack: LanguagePack): LanguageReport {
+  const checked = checkPack(pack, en, new Set(packs.keys()));
+  const total = Object.keys(en).length;
+  const report: LanguageReport = { id: pack?.id ?? '?', problems: checked.problems, warnings: packReport(pack?.id ?? '?', checked), translated: Object.keys(checked.strings).length, total };
+  if (checked.problems.length) return report;
+  packs.set(pack.id, { pack, checked, table: null });
+  if (wanted === pack.id && code !== pack.id) apply(pack.id);
+  return report;
+}
+
+/** What is wrong with a pack, without registering it: the problems that keep it out, and the lines the console is told about texts left out. */
+export function checkLanguage(pack: LanguagePack): { problems: string[]; warnings: string[]; untranslated: number } {
+  const checked = checkPack(pack, en, new Set(packs.keys()));
+  return { problems: checked.problems, warnings: packReport(pack?.id ?? '?', checked), untranslated: missingKeys(checked, en).length };
+}
+
+/** Takes a language away again (for tests). The language in force falls back to the browser's if it was this one. */
+export function unregisterLanguage(id: string): void {
+  if (!packs.delete(id)) return;
+  if (code === id) apply(detectLang());
+}
+
+/** Every language that can be chosen: German and English, then the packs in the order they were added. The names are each in their own language. */
+export function languages(): { id: string; name: string }[] {
+  return [...LANGS.map((id) => ({ id: id as string, name: LANG_NAMES[id] })), ...[...packs.values()].map(({ pack }) => ({ id: pack.id, name: pack.name }))];
+}
+
+/** Whether a language can be switched to now. */
+export function hasLanguage(id: string): boolean {
+  return id === 'de' || id === 'en' || packs.has(id);
+}
+
+/** The keys of the game a pack has no text for (English shows there), in the table's order; null when there is no such pack. For a translator, and a test. */
+export function untranslatedKeys(id: string): Key[] | null {
+  const entry = packs.get(id);
+  return entry ? (missingKeys(entry.checked, en) as Key[]) : null;
 }
 
 /** What the relay says is English text; the ones a player can run into are said in the player's language. */
@@ -3582,6 +3808,18 @@ const RELAY_MESSAGES: Record<string, Key> = {
   'The match is over': 'relay.tournament.matchOver',
   'A team needs a name': 'relay.tournament.teamName',
   'That level is already being played': 'relay.tournament.stageUnderWay',
+  'This game uses power-ups, anomalies or rules your version does not have': 'relay.stands.extensions',
+  'Too many requests – try again shortly': 'relay.rate.requests',
+  'You are already in a room': 'relay.room.alreadyIn',
+  'Leave your current room first': 'relay.room.alreadyIn',
+  'Game has already started': 'relay.start.started',
+  'Both teams need at least one person': 'relay.start.teams',
+  'This game mode needs an extension your version does not have': 'relay.gameModeMissing',
+  'Somebody in this room does not have the extension of that game mode': 'relay.gameModeAtTable',
+  'That symbol is not one your game has': 'relay.cosmeticMissing',
+  'That emblem is not one your game has': 'relay.cosmeticMissing',
+  'That room symbol is not one your game has': 'relay.cosmeticMissing',
+  'That colour is not one your game has': 'relay.cosmeticMissing',
 };
 
 export function relayText(message: string): string {
@@ -3591,29 +3829,34 @@ export function relayText(message: string): string {
 
 /** Pick the `.one` or `.other` variant of a key for a count. */
 export function tn(key: PluralKey, n: number, params?: Params): string {
-  return t(`${key}.${n === 1 ? 'one' : 'other'}` as Key, { n, ...params });
+  if (plural === null) return t(`${key}.${n === 1 ? 'one' : 'other'}` as Key, { n, ...params });
+  // A pack: its language's form of the count, from the pack's own extra forms (`.few`, `.many`) or the table's `.one` / `.other`.
+  const category = plural(n);
+  const own = category === 'one' || category === 'other' ? undefined : extraPlurals?.[`${key}.${category}`];
+  const text = own ?? dict[`${key}.${category === 'one' ? 'one' : 'other'}` as Key];
+  return text.replace(/\{(\w+)\}/g, (m, name: string) => (name === 'n' ? String(n) : params && name in params ? String(params[name]) : m));
 }
 
 /** Number with a fixed number of decimals in the current language: 12,50 / 12.50 */
 export function fmt(n: number, digits: number): string {
   const s = n.toFixed(digits);
-  return current === 'de' ? s.replace('.', ',') : s;
+  return decimal === '.' ? s : s.replace('.', decimal);
 }
 
 /** Whole number with thousands separators: 7.420 / 7,420 */
 export function fmtInt(n: number): string {
-  return n.toLocaleString(current === 'de' ? 'de-DE' : 'en-US');
+  return integer ? integer(n) : n.toLocaleString(locale);
 }
 
 /** Plain number without padding zeros: 1,25 / 1.25 */
 export function fmtNum(n: number): string {
   const s = String(n);
-  return current === 'de' ? s.replace('.', ',') : s;
+  return decimal === '.' ? s : s.replace('.', decimal);
 }
 
 /** Push the current language into the static HTML shell (index.html). */
 export function applyStaticTexts(): void {
-  document.documentElement.lang = current;
+  document.documentElement.lang = code;
   document.querySelector('meta[name="description"]')?.setAttribute('content', t('static.description'));
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n as Key);

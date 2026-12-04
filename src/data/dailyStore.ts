@@ -1,4 +1,5 @@
 import { shiftDate } from '../sim/challenge';
+import { platform } from '../platform/ports';
 
 /** What the browser remembers about the daily challenge: your best run per day, and how often you flew it. */
 interface DayRecord {
@@ -24,7 +25,7 @@ type Store = Record<string, DayRecord>;
 
 function read(): Store {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = platform().storage.getItem(KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return {};
@@ -45,7 +46,7 @@ function read(): Store {
 function write(store: Store): void {
   const days = Object.keys(store).sort().slice(-KEEP_DAYS);
   try {
-    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(days.map((d) => [d, store[d]]))));
+    platform().storage.setItem(KEY, JSON.stringify(Object.fromEntries(days.map((d) => [d, store[d]]))));
   } catch {
     // Not fatal: the run just won't be remembered.
   }

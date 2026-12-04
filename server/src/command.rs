@@ -121,6 +121,21 @@ pub struct CreateRoom {
 }
 
 impl CreateRoom {
+    /// The cosmetics of extensions this room is made with (see `RoomCommand::extension_cosmetics`).
+    pub fn extension_cosmetics(&self) -> Vec<(crate::cosmetics::Kind, &'static str)> {
+        let mut used: Vec<_> = self
+            .avatar
+            .ok()
+            .and_then(Avatar::extra)
+            .into_iter()
+            .collect();
+        if let Ok(look) = self.look {
+            used.extend(look.symbol.extra());
+            used.extend(look.color.extra());
+        }
+        used
+    }
+
     /// Whether every field is usable, so it is worth hashing the password for.
     pub fn is_valid(&self) -> bool {
         self.name.is_ok()
@@ -157,6 +172,15 @@ pub struct JoinTarget {
 }
 
 impl JoinRoom {
+    /// The cosmetics of extensions a player joins with.
+    pub fn extension_cosmetics(&self) -> Vec<(crate::cosmetics::Kind, &'static str)> {
+        self.avatar
+            .ok()
+            .and_then(Avatar::extra)
+            .into_iter()
+            .collect()
+    }
+
     /// Whether the room and name are usable, so it is worth looking at the password.
     pub fn is_valid(&self) -> bool {
         self.avatar.is_ok()
@@ -265,16 +289,18 @@ fn parse_team_name(value: Option<&Value>) -> Parsed<String> {
 
 /// What one level plays: `{gameMode, rules}`. A tournament match has to end, so an endless one
 /// (`rounds: 0`, legal in a room of its own) is refused.
-fn parse_stage(stage: &Value) -> Option<StageRules> {
+pub(crate) fn parse_stage(stage: &Value) -> Option<StageRules> {
     let rules = parse_rules(stage.get("rules")?)?;
     if rules.get("rounds").as_u64().is_none_or(|rounds| rounds < 1) {
         return None;
     }
     Some(StageRules {
+        // Every team plays every match: a mode that only some clients have cannot be a level's.
         game_mode: stage
             .get("gameMode")
             .and_then(Value::as_str)
-            .and_then(GameMode::parse)?,
+            .and_then(GameMode::parse)
+            .filter(|mode| !mode.is_extension())?,
         rules,
     })
 }
@@ -401,6 +427,33 @@ impl<'a> Command<'a> {
 }
 
 impl<'a> RoomCommand<'a> {
+    /// The cosmetics of extensions this command uses, by kind: what a client has to have announced to be let to use them.
+    pub fn extension_cosmetics(&self) -> Vec<(crate::cosmetics::Kind, &'static str)> {
+        let mut used = Vec::new();
+        let mut add = |extra: Option<(crate::cosmetics::Kind, &'static str)>| used.extend(extra);
+        match self {
+            RoomCommand::CreateRoom(create) => used.extend(create.extension_cosmetics()),
+            RoomCommand::JoinRoom(join) => used.extend(join.extension_cosmetics()),
+            RoomCommand::SetRoom(Ok(look)) => {
+                add(look.symbol.extra());
+                add(look.color.extra());
+            }
+            RoomCommand::SetAvatar(avatar) => add(avatar.ok().and_then(Avatar::extra)),
+            RoomCommand::Tournament(
+                TournamentCommand::Create { avatar, .. } | TournamentCommand::Join { avatar, .. },
+            )
+            | RoomCommand::Tournament(TournamentCommand::Enter(avatar)) => {
+                add(avatar.ok().and_then(Avatar::extra))
+            }
+            RoomCommand::Tournament(TournamentCommand::TeamLook { emblem, color, .. }) => {
+                add(emblem.ok().and_then(Emblem::extra));
+                add(color.ok().and_then(RoomColor::extra));
+            }
+            _ => {}
+        }
+        used
+    }
+
     pub fn parse(message: &'a Value) -> Self {
         let Some(kind) = message.get("type").and_then(Value::as_str) else {
             return RoomCommand::Malformed;
@@ -422,11 +475,9 @@ impl<'a> RoomCommand<'a> {
                     .ok_or("Malformed game rules"),
                 game_mode: match message.get("gameMode") {
                     None | Some(Value::Null) => Ok(None),
-                    Some(value) => value
-                        .as_str()
-                        .and_then(GameMode::parse)
-                        .map(Some)
-                        .ok_or("gameMode must be classic, solar or horizon"),
+                    Some(value) => value.as_str().and_then(GameMode::parse).map(Some).ok_or(
+                        "gameMode must be classic, solar, horizon or a mode the relay knows",
+                    ),
                 },
             },
             "set_room" => RoomCommand::SetRoom(
@@ -543,7 +594,7 @@ impl CreateRoom {
                 .get("gameMode")
                 .and_then(Value::as_str)
                 .and_then(GameMode::parse)
-                .ok_or("gameMode must be classic, solar or horizon"),
+                .ok_or("gameMode must be classic, solar, horizon or a mode the relay knows"),
             max_players: match max_players_num {
                 Some(count)
                     if max_players.is_some_and(is_safe_integer)

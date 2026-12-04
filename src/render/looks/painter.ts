@@ -2,7 +2,7 @@ import type { Look } from '../../data/look';
 import type { Falling } from '../../game';
 import type { EdgeMode } from '../../sim/config';
 import type { BlackHole, Planet } from '../../sim/physics';
-import type { PowerUpKind } from '../../sim/powerups';
+import type { AnyPowerUp } from '../../sim/powerups';
 import type { Wormhole } from '../../sim/physics';
 import type { BlackHoleStyle } from '../blackhole';
 import type { DefenseStyle, DefenseView, InterceptionStyle } from '../defense';
@@ -111,7 +111,7 @@ export interface LookPainter {
   /** The target of a daily challenge. */
   target(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, time: number): void;
   /** The symbol of the power-up a ship holds, small above it. */
-  heldSymbol(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, x: number, y: number): void;
+  heldSymbol(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, x: number, y: number): void;
   /** A shield: a bubble round the ship at (x, y). */
   shield(ctx: CanvasRenderingContext2D, x: number, y: number, pulse: number, time: number): void;
   /** The chevron on the field's edge pointing at a shot that has left it, at the frame's origin, turned by `angle`. */
@@ -134,7 +134,7 @@ export interface LookPainter {
   spotlightMark(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, pulse: number): void;
 
   /** A power-up lying on the field, in a frame centred on it. */
-  pickup(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, time: number, pulse: number): void;
+  pickup(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, time: number, pulse: number): void;
   /** The path of an armed preview: `last` segments of `points`, fading out over `span` of them. */
   previewPath(ctx: CanvasRenderingContext2D, points: number[], last: number, span: number, color: string): void;
   /** The ray of a planet killer or an antigravity, from (x0, y0) to (x1, y1), dashed and running; `locked` once it is on a planet. Draws with the stroke colour the caller has set. */

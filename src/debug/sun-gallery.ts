@@ -7,11 +7,11 @@ import './looks-gallery.css';
 import './planet-gallery.css';
 import './sun-gallery.css';
 import type { Match } from '../game';
-import { LOOKS, lookLabelKey, setLook, type Look } from '../data/look';
-import { t } from '../platform/i18n';
+import { allLooks, lookName, setLook, type Look } from '../data/look';
 import { Effects } from '../render/effects';
 import { Renderer } from '../render/renderer';
-import { SUN_KINDS, sunBeat, sunKind, type SunKindId } from '../render/sun-kinds';
+import { registeredSunKinds, SUN_KINDS, sunBeat, sunKind, type ExtraSunKind, type SunKindId } from '../render/sun-kinds';
+import { extraSunSeed } from '../sim/planet-styles';
 import { FIELD, SOLAR, SUDDEN_DEATH } from '../sim/config';
 import type { Planet } from '../sim/physics';
 import { createRng } from '../sim/rng';
@@ -27,6 +27,9 @@ import { aiming, GALLERY_OPTIONS } from './gallery-match';
 
 /** What the page calls each kind of sun. */
 const SUN_NAMES: Record<SunKindId, string> = { yellow: 'Gelb', orange: 'Orange', red: 'Roter Zwerg', blue: 'Blauweiß', pulsing: 'Pulsierend' };
+/** Every kind on show: the game's own, then those of the extensions the address asked for (`?ext=`). */
+const allKinds = (): (SunKindId | ExtraSunKind)[] => [...SUN_KINDS, ...registeredSunKinds().map(({ kind }) => kind.id as ExtraSunKind)];
+const nameOf = (id: SunKindId | ExtraSunKind): string => SUN_NAMES[id as SunKindId] ?? registeredSunKinds().find(({ kind }) => kind.id === id)?.name.de ?? id;
 const SUN_NOTES: Record<SunKindId, string> = {
   yellow: 'Die Sonne wie bisher',
   orange: 'Kühler, bernsteinfarben, einzelne Flecken',
@@ -39,15 +42,16 @@ const STORM_LIFE = 7;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
-let shown: Look | 'all' = (LOOKS as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
-let focus: SunKindId | 'all' = (SUN_KINDS as readonly string[]).includes(params.get('kind') ?? '') ? (params.get('kind') as SunKindId) : 'all';
+let shown: Look | 'all' = (allLooks() as readonly string[]).includes(params.get('look') ?? '') ? (params.get('look') as Look) : 'all';
+let focus: SunKindId | ExtraSunKind | 'all' = (allKinds() as readonly string[]).includes(params.get('kind') ?? '') ? (params.get('kind') as SunKindId) : 'all';
 let giant = Math.min(1, Math.max(0, Number(params.get('giant')) || 0));
 let nova = false;
 let stormAt = -Infinity;
 let clock = 0;
 
 /** A seed of `kind`, the first one `rng` finds. */
-function seedOf(kind: SunKindId, rng: () => number): number {
+function seedOf(kind: SunKindId | ExtraSunKind, rng: () => number): number {
+  if (!(SUN_KINDS as readonly string[]).includes(kind)) return extraSunSeed(kind, Math.floor(rng() * 2 ** 31));
   for (let tries = 0; tries < 5000; tries++) {
     const s = Math.floor(rng() * 2 ** 31);
     if (sunKind({ seed: s }).id === kind) return s;
@@ -66,7 +70,7 @@ function giantRadius(g: number): number {
 /** The suns on show: a row of every kind at the game's size, or one in the middle. */
 function suns(): Planet[] {
   const rng = createRng(seed);
-  const kinds = focus === 'all' ? SUN_KINDS : [focus];
+  const kinds = focus === 'all' ? allKinds() : [focus];
   const gap = FIELD.width / kinds.length;
   return kinds.map((kind, column) => {
     const close = focus !== 'all';
@@ -134,11 +138,11 @@ main.innerHTML = `
   <div class="tools">
     <div class="tabs" role="tablist" aria-label="Look">
       <button type="button" role="tab" data-look="all">Alle</button>
-      ${LOOKS.map((look) => `<button type="button" role="tab" data-look="${look}">${t(lookLabelKey(look))}</button>`).join('')}
+      ${allLooks().map((look) => `<button type="button" role="tab" data-look="${look}">${lookName(look)}</button>`).join('')}
     </div>
     <div class="tabs" role="tablist" aria-label="Art">
       <button type="button" role="tab" data-kind="all">Alle Arten</button>
-      ${SUN_KINDS.map((kind) => `<button type="button" role="tab" data-kind="${kind}">${SUN_NAMES[kind]}</button>`).join('')}
+      ${allKinds().map((kind) => `<button type="button" role="tab" data-kind="${kind}">${nameOf(kind)}</button>`).join('')}
     </div>
   </div>
   <div class="tools">
@@ -155,9 +159,9 @@ document.body.append(main);
 
 let match = field();
 const host = main.querySelector('#cards')!;
-const cards: Card[] = LOOKS.map((look) => {
+const cards: Card[] = allLooks().map((look) => {
   const figure = document.createElement('figure');
-  figure.innerHTML = `<div class="stage"><canvas aria-label="Sonnen, ${t(lookLabelKey(look))}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${t(lookLabelKey(look))}</b><span class="rows"></span></figcaption>`;
+  figure.innerHTML = `<div class="stage"><canvas aria-label="Sonnen, ${lookName(look)}"></canvas><div class="labels" aria-hidden="true"></div></div><figcaption><b>${lookName(look)}</b><span class="rows"></span></figcaption>`;
   host.append(figure);
   const stage = figure.querySelector<HTMLElement>('.stage')!;
   const renderer = new Renderer(stage.querySelector('canvas')!, () => ({ width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) }));
@@ -172,8 +176,8 @@ function placeLabels(card: Card): void {
     const top = card.renderer.project(sun.x, sun.y - reach, null, false);
     const under = card.renderer.project(sun.x, sun.y + reach, null, false);
     const beat = sunBeat(kind, sun.seed, clock);
-    const pulse = nova ? '' : kind.id === 'pulsing' ? `Helligkeit ${beat.glow.toFixed(2)}` : kind.id === 'red' ? `Flackern ${beat.flare.toFixed(2)}` : '';
-    return `<span class="size" style="left:${top.x}px;top:${top.y}px">${SUN_NAMES[kind.id]}</span>${pulse ? `<span class="beat" style="left:${under.x}px;top:${under.y}px">${pulse}</span>` : ''}`;
+    const pulse = nova ? '' : kind.id === 'pulsing' || kind.beat === 'pulsing' ? `Helligkeit ${beat.glow.toFixed(2)}` : kind.id === 'red' || kind.beat === 'flaring' ? `Flackern ${beat.flare.toFixed(2)}` : '';
+    return `<span class="size" style="left:${top.x}px;top:${top.y}px">${nameOf(kind.id)}</span>${pulse ? `<span class="beat" style="left:${under.x}px;top:${under.y}px">${pulse}</span>` : ''}`;
   });
   // The beat changes every frame; the rest only on a change.
   const html = marks.join('');
@@ -183,7 +187,7 @@ function placeLabels(card: Card): void {
 function show(): void {
   main.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.look === shown)));
   main.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.kind === focus)));
-  for (const card of cards) card.figure.querySelector('.rows')!.textContent = focus === 'all' ? 'Alle Arten in Spielgröße' : `${SUN_NAMES[focus]}, Radius ${Math.round(match.world.planets[0].radius)}`;
+  for (const card of cards) card.figure.querySelector('.rows')!.textContent = focus === 'all' ? 'Alle Arten in Spielgröße' : `${nameOf(focus)}, Radius ${Math.round(match.world.planets[0].radius)}`;
   host.classList.toggle('single', shown !== 'all');
   for (const card of cards) card.figure.hidden = shown !== 'all' && card.look !== shown;
   main.querySelector<HTMLInputElement>('#giant')!.value = String(giant);
@@ -196,7 +200,7 @@ function show(): void {
     ? 'Was die Supernova übrig lässt: ein Neutronenstern in seinem Nebel, gleich für jede Art.'
     : focus === 'all'
       ? 'Alle Arten in der Größe des Spiels; der Regler färbt sie zum Roten Riesen. Eine Art einzeln wächst auch, wie im Sudden Death.'
-      : SUN_NOTES[focus];
+      : SUN_NOTES[focus as SunKindId] ?? registeredSunKinds().find(({ kind }) => kind.id === focus)?.hint.de ?? '';
   const url = new URL(location.href);
   url.searchParams.set('seed', String(seed));
   for (const [key, value, quiet] of [['look', shown, 'all'], ['kind', focus, 'all'], ['giant', String(giant), '0']] as const) {
@@ -221,7 +225,7 @@ main.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((tab) =>
 );
 main.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((tab) =>
   tab.addEventListener('click', () => {
-    focus = tab.dataset.kind as SunKindId | 'all';
+    focus = tab.dataset.kind as SunKindId | ExtraSunKind | 'all';
     stormAt = -Infinity;
     rebuild();
   }),

@@ -15,6 +15,8 @@ export interface VolleyAim {
   pierce?: boolean;
   /** Plasma: the shot is hard to bend and flies through clouds (the plasma power-up). */
   plasma?: boolean;
+  /** The power-up of an extension this shot carries (`mine:ghost`). */
+  rider?: string;
   /** A defense's missile that lost its shot and flies on as a shot of its own: the index of the shot it left. Made by the volley, never aimed. */
   stray?: number;
   /** Fusion: a shot two others melted into. Made by the volley, never aimed. */
@@ -48,7 +50,7 @@ export interface VolleySnapshot {
   aims: VolleyAim[];
   steps: number;
   script?: VolleyScript[];
-  shots: { owner: number; trail: number[]; x: number; y: number; vx: number; vy: number; time: number; end: ShotEnd | null; style: StyleEvent[] | null; fired?: boolean[]; missiles?: Missile[]; seed?: number; stormContacts?: StormContactSnapshot[]; armed?: boolean; stormUntil?: number; whiteExit?: WhiteExit }[];
+  shots: { owner: number; trail: number[]; x: number; y: number; vx: number; vy: number; time: number; end: ShotEnd | null; style: StyleEvent[] | null; fired?: boolean[]; missiles?: Missile[]; seed?: number; stormContacts?: StormContactSnapshot[]; armed?: boolean; stormUntil?: number; whiteExit?: WhiteExit; memory?: Record<string, unknown> }[];
 }
 
 /** Something done to a flight after it started, so a replay can do it at the same step: a split, or a shield put on or taken off. */
@@ -126,7 +128,7 @@ export class Volley {
     this.script = script.map((entry) => ({ ...entry }));
     this.aims = aims.map((aim) => ({ ...aim }));
     this.shots = aims.map((a) => {
-      const shot = new Shot(world, a.player, a.angle, a.power, rules, trackStyle, a.spare, a.pierce, a.plasma);
+      const shot = new Shot(world, a.player, a.angle, a.power, rules, trackStyle, a.spare, a.pierce, a.plasma, a.rider);
       shot.fused = a.fused === true;
       return { shot, owner: a.player, trail: [shot.x, shot.y], fan: a.fan, pierce: a.pierce, plasma: a.plasma, stray: a.stray !== undefined, fused: a.fused, partner: a.partner };
     });
@@ -152,6 +154,8 @@ export class Volley {
         armed: shot.armed,
         stormUntil: shot.stormUntil,
         whiteExit: shot.whiteExit ? { ...shot.whiteExit } : undefined,
+        // What the mechanics of extensions keep in the shot, so a guest that joins or catches up goes on from the same memory.
+        memory: shot.snapshotMemory(),
       })),
     };
   }
@@ -173,6 +177,7 @@ export class Volley {
       current.shot.stormUntil = saved.stormUntil ?? 0;
       current.shot.whiteExit = saved.whiteExit ? { ...saved.whiteExit } : undefined;
       current.shot.restoreStormContacts(saved.stormContacts);
+      current.shot.restoreMemory(saved.memory);
     });
   }
 

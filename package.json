@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "protocol": "tsx scripts/protocol/record.ts",
+    "lang:missing": "LANG_MISSING=1 vitest run tests/extensions/language-missing.test.ts --reporter=verbose",
     "shot": "tsx scripts/shot.ts",
     "screens": "tsx scripts/screens.ts",
     "screens:quick": "tsx scripts/screens.ts --quick",
@@ -24,11 +25,13 @@
     "build:server": "cargo build --locked --release --manifest-path server/Cargo.toml",
     "bench:relay": "tsx benchmarks/relay-perf.ts",
     "bench:powerups": "tsx benchmarks/powerups.ts",
+    "bench:sim": "tsx benchmarks/sim-step.ts",
     "bench:multikill": "tsx benchmarks/multi-kill.ts",
     "bench:stats": "tsx benchmarks/stats-perf.ts",
     "bench:client": "tsx benchmarks/client-perf.ts",
     "bench:browser": "tsx benchmarks/browser-perf.ts",
-    "bench:explosion": "tsx benchmarks/explosion.ts"
+    "bench:explosion": "tsx benchmarks/explosion.ts",
+    "bench:i18n": "tsx benchmarks/i18n-t.ts"
   },
   "keywords": [],
   "author": "",

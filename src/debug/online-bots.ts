@@ -1,5 +1,6 @@
 import { t } from '../platform/i18n';
-import { AVATARS, type Avatar } from '../platform/avatars';
+import { BUILTIN_CPU_LEVELS, cpuLevelName, registeredCpuLevels } from '../sim/cpu-levels';
+import { AVATARS, type Avatar } from '../data/avatars';
 import { NetworkClient, type NetworkCpuLevel, type RoomInfo, type ServerMessage, type TournamentView } from '../net/net';
 import { botAddress, impersonationUrl } from './impersonate';
 
@@ -166,8 +167,6 @@ const SIMULATED_TEAMS = [4, 8, 16] as const;
 /** How long the bots may take to found their teams before the start is given up. */
 const SIMULATE_WAIT_MS = 15_000;
 
-const LEVELS: NetworkCpuLevel[] = ['easy', 'medium', 'hard', 'hawking'];
-
 /** The bots' part of the dev panel: a level, what to add, and the bots there are, each with a way out. */
 export function mountOnlineBots(panel: HTMLElement, host: OnlineBotsHost): void {
   const bots: OnlineBot[] = [];
@@ -178,7 +177,8 @@ export function mountOnlineBots(panel: HTMLElement, host: OnlineBotsHost): void 
   title.className = 'dev-bots__title';
   title.textContent = t('dev.bots.title');
   const level = document.createElement('select');
-  for (const name of LEVELS) level.append(new Option(t(`cpu.${name}`), name, name === 'medium', name === 'medium'));
+  // The game's four levels and the ones extensions added: a bot plays any of them, as a CPU seat does.
+  for (const name of [...BUILTIN_CPU_LEVELS, ...registeredCpuLevels()]) level.append(new Option(cpuLevelName(name), name, name === 'medium', name === 'medium'));
   const actions = document.createElement('div');
   actions.className = 'dev-bots__actions';
   const list = document.createElement('ul');
@@ -258,7 +258,7 @@ export function mountOnlineBots(panel: HTMLElement, host: OnlineBotsHost): void 
     list.replaceChildren(...bots.map((bot) => {
       const row = document.createElement('li');
       const text = document.createElement('span');
-      text.textContent = `${bot.name} (${t(`cpu.${bot.level}`)}) · ${bot.where()}${bot.notice ? ` – ${bot.notice}` : ''}`;
+      text.textContent = `${bot.name} (${cpuLevelName(bot.level)}) · ${bot.where()}${bot.notice ? ` – ${bot.notice}` : ''}`;
       const look = document.createElement('button');
       look.type = 'button';
       look.textContent = t('dev.bots.view');

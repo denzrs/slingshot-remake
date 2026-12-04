@@ -284,6 +284,10 @@ export type KillSource = (typeof KILL_SOURCES)[number];
  */
 export const BONUS_KINDS = ['firstBlood', 'bounty', 'revenge', 'shutdown', 'underdog', 'avenger', 'posthumous', 'domination', 'opener', 'comeback'] as const;
 export type BonusKind = (typeof BONUS_KINDS)[number];
+/** An extra that does not come with the game but from an extension: the extension's id, a colon, its own name (`mine:far-shot`). */
+export type ExtraBonus = `${string}:${string}`;
+/** Any extra a kill can pay: one of the game's or one an extension registered (`game/bonuses.ts`). */
+export type AnyBonus = BonusKind | ExtraBonus;
 
 /** The ways sudden death pushes a round to its end: enemy ships pull shots in (Classic), or the sun turns red giant (Solar System). */
 export const SUDDEN_DEATH_KINDS = ['gravity', 'redGiant'] as const;

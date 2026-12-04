@@ -1,28 +1,42 @@
 import { getLang, t } from '../../platform/i18n';
-import type { GameMode } from '../../sim/modes';
-import { dailyMenuHint, dailyScreen } from '../daily/daily';
 import { menuTicker } from '../stats/facts';
-import { statsAvailable, statsScreen } from '../stats/stats';
 import { h, type MenuItem, type Screen } from '../menu/menu';
-import { modeArt } from '../menu/mode-icons';
-import { modeName } from '../menu/mode-name';
 import type { App } from './app';
 import { coffeeButton, creditsBadge } from './credits';
 import { languageItem, openSettings } from './settings';
-import { prepareModeScreen } from './setup';
-import { pickQuickGame, prepareQuickGame, quickHint } from '../presets/quick-game';
+import { pickQuickGame, prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
 import { hintText } from '../../platform/input-device';
-import { onlineItem } from './online';
-
-type LauncherSection = 'local' | 'online';
+import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
+import { launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 
 let launcherSection: LauncherSection = 'local';
 /** While a quick game waits for the favourites: across a rebuild of the page, so that a second press is not a second game. */
 let quickWaiting = false;
 
-/** The modes live on the title screen: choose here, prepare the match next. */
+export type TitleScreenFactory = (app: App) => Screen;
+
+let replacement: TitleScreenFactory | null = null;
+
+/**
+ * Lets a build that embeds the game show a title screen of its own in place of the game's (`gameTitleScreen` stays
+ * available to build on). It reaches the game only through `App`, as the game's own does.
+ */
+export function setTitleScreen(factory: TitleScreenFactory): void {
+  replacement = factory;
+}
+
+export function resetTitleScreen(): void {
+  replacement = null;
+}
+
+/** The screen the game opens on, and returns to: the build's own if it set one, else the game's. */
 export function titleScreen(app: App): Screen {
+  return replacement ? replacement(app) : gameTitleScreen(app);
+}
+
+/** The modes live on the title screen: choose here, prepare the match next. */
+export function gameTitleScreen(app: App): Screen {
   const sectionTitle = h('h2', null);
   const modesWrap = h('div.items.items--row.launcher__modes', { 'data-section': 'modes', role: 'group', 'aria-label': t('launcher.choose') });
   const dailyWrap = h('div.items.launcher__daily', { 'data-section': 'daily' });
@@ -50,7 +64,21 @@ export function titleScreen(app: App): Screen {
       for (const item of wrap.children) (item as HTMLElement).hidden = !visible;
     }
   };
+  /** The mode cards fill their rows evenly however many there are; a second row also gets smaller pictures. */
+  const layoutModes = (): void => {
+    const spans = cardSpans(modesWrap.children.length);
+    spans.forEach((span, i) => {
+      const card = modesWrap.children[i] as HTMLElement;
+      card.style.setProperty('--span', String(span));
+      // A card wider than the usual third lies down: the picture on the left, the words beside it.
+      card.classList.toggle('item--wide', span > GRID_COLUMNS / CARDS_PER_ROW);
+    });
+    const dense = spans.length > CARDS_PER_ROW;
+    modesWrap.classList.toggle('launcher__modes--dense', dense);
+    modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
+  };
   const update = (): void => {
+    layoutModes();
     // Measure both sections at the current width and reserve the taller one. This keeps the
     // footer anchored even on short viewports where the content itself cannot fill the shell.
     // Retain fractional pixels so repeated measurements cannot grow the shell.
@@ -73,12 +101,6 @@ export function titleScreen(app: App): Screen {
     app.menu.refresh();
     app.menu.focusSection(section === 'local' ? 'modes' : 'online');
   };
-  const modeCard = (mode: GameMode): MenuItem => ({
-    kind: 'action', section: 'modes', label: modeName(mode), hint: t(`mode.${mode}.hint`),
-    icon: () => modeArt(mode),
-    hidden: () => launcherSection !== 'local',
-    run: () => app.menu.push(prepareModeScreen(app, mode)),
-  });
   // A resize fires many times per frame while a window is dragged; measuring both sections once per frame is enough.
   let resizeFrame = 0;
   const onResize = (): void => {
@@ -105,28 +127,18 @@ export function titleScreen(app: App): Screen {
         app.menu.refresh();
       });
   };
-  // The statistics page has two doors: a line in the menu, and on a phone an icon up by the wordmark.
-  // Offline it stays, greyed: the player sees what online would add. A build without a relay has no statistics at all.
-  const stats = (section: string, className: string): MenuItem => onlineItem(app, { kind: 'action', section, className, hidden: () => !statsAvailable(), label: t('stats.title'), run: () => app.menu.push(() => statsScreen(app)) });
+  const context: LauncherContext = { app, section: () => launcherSection, choose: chooseSection, quickGame, quickWaiting: () => quickWaiting };
+  const entries = (slot: LauncherSlot): MenuItem[] => launcherItems(slot, context, app.extraEntries);
   const items: MenuItem[] = [
-    { kind: 'action', section: 'navigation', label: t('launcher.local'), selected: () => launcherSection === 'local', run: () => chooseSection('local') },
-    { kind: 'action', section: 'navigation', label: t('launcher.online'), selected: () => launcherSection === 'online', run: () => chooseSection('online') },
-    stats('navigation', 'launcher__stats-nav'),
-    { kind: 'action', section: 'navigation', className: 'launcher__tutorial-nav', label: t('common.help'), run: () => app.menu.push(tutorialScreen(app)) },
-    { kind: 'action', section: 'navigation', className: 'launcher__settings-nav', label: t('common.settings'), run: () => openSettings(app) },
+    ...entries('navigation'),
     // The phone's icons, in the order they stand beside the wordmark.
-    stats('stats-mobile', 'launcher__stats-button'),
+    statsItem(app, 'stats-mobile', 'launcher__stats-button'),
     { kind: 'action', section: 'tutorial-mobile', className: 'launcher__tutorial-button', label: t('common.help'), run: () => app.menu.push(tutorialScreen(app)) },
     { kind: 'action', section: 'settings-mobile', className: 'launcher__settings-button', label: t('common.settings'), run: () => openSettings(app) },
-    modeCard('classic'),
-    modeCard('horizon'),
-    modeCard('solar'),
-    { kind: 'action', section: 'daily', hidden: () => launcherSection !== 'local', label: t('mode.quick'), hint: quickHint(), status: () => (quickWaiting ? t('mode.quick.waiting') : ''), icon: () => modeArt('quick'), run: quickGame },
-    { kind: 'action', section: 'daily', hidden: () => launcherSection !== 'local', label: t('mode.daily'), hint: dailyMenuHint(app.today()), icon: () => modeArt('daily'), run: () => app.menu.push(() => dailyScreen(app)) },
-    onlineItem(app, { kind: 'action', section: 'online', hidden: () => launcherSection !== 'online', label: t('flow.find'), hint: t('flow.findHint'), icon: () => modeArt('rooms'), run: () => app.openLobby('rooms') }),
-    onlineItem(app, { kind: 'action', section: 'online', hidden: () => launcherSection !== 'online', label: t('flow.create'), hint: t('flow.createHint'), icon: () => modeArt('create'), run: () => app.openLobby('create') }),
-    onlineItem(app, { kind: 'action', section: 'online', hidden: () => launcherSection !== 'online', label: t('flow.code'), hint: t('flow.codeHint'), icon: () => modeArt('code'), run: () => app.openLobby('code') }),
-    onlineItem(app, { kind: 'action', section: 'tournament', hidden: () => launcherSection !== 'online', label: t('tournament.title'), hint: app.tournamentHint(), icon: () => modeArt('tournament'), run: () => app.openTournament() }),
+    ...entries('modes'),
+    ...entries('daily'),
+    ...entries('online'),
+    ...entries('tournament'),
     { ...languageItem(app), section: 'language' },
   ];
   return {

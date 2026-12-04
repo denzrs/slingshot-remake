@@ -2,7 +2,7 @@ import { cloneSettings, type Seat, type Settings } from '../../data/settings';
 import { roomRulesFrom } from '../../data/roomRules';
 import type { StatsFavorite } from '../../net/net';
 import { StatsBoard } from '../../net/statsBoard';
-import { CLASSIC_FAMILY, GAME_MODES, isGameMode, type GameMode } from '../../sim/modes';
+import { baseMode, CLASSIC_FAMILY, GAME_MODES, isGameMode, type GameMode } from '../../sim/modes';
 import type { CpuLevel } from '../../sim/ai';
 import { MAX_PLAYERS } from '../../sim/config';
 import { t } from '../../platform/i18n';
@@ -31,12 +31,12 @@ const builtInChoices = (): StatsFavorite[] =>
 
 /** How many rules a favourite changes from its mode's standard. */
 const changesOf = (favorite: StatsFavorite): number =>
-  presetChangeCount(roomRulesFrom(favorite.rules), presetRules('standard', favorite.gameMode), favorite.gameMode);
+  presetChangeCount(roomRulesFrom(favorite.rules), presetRules('standard', baseMode(favorite.gameMode)), baseMode(favorite.gameMode));
 
 /** Whether a choice has the ships fire one after another: Classic or Solar without salvos (Fusion always flies as one). */
 function takesTurns(favorite: StatsFavorite): boolean {
   const rules = roomRulesFrom(favorite.rules);
-  return CLASSIC_FAMILY.includes(favorite.gameMode) && !rules.simultaneousShots && !rules.anomalies.includes('fusion');
+  return CLASSIC_FAMILY.includes(baseMode(favorite.gameMode)) && !rules.simultaneousShots && !rules.anomalies.includes('fusion');
 }
 
 /**
@@ -49,7 +49,7 @@ export function quickChoices(favorites: readonly StatsFavorite[]): StatsFavorite
   for (const favorite of [...builtInChoices(), ...favorites.filter((favorite) => isGameMode(favorite.gameMode))]) {
     if (takesTurns(favorite)) continue;
     const same = (other: StatsFavorite) => other.gameMode === favorite.gameMode
-      && presetChangeCount(roomRulesFrom(favorite.rules), roomRulesFrom(other.rules), favorite.gameMode) === 0;
+      && presetChangeCount(roomRulesFrom(favorite.rules), roomRulesFrom(other.rules), baseMode(favorite.gameMode)) === 0;
     if (!choices.some(same)) choices.push(favorite);
   }
   return choices.map((choice) => ({ choice, changes: changesOf(choice) })).sort((a, b) => a.changes - b.changes).map(({ choice }) => choice);
@@ -66,7 +66,7 @@ export function quickGame(base: Settings, favorite: StatsFavorite): QuickGame {
   const level = (base.seats.find((seat) => seat !== 'human' && seat !== 'off') ?? 'medium') as CpuLevel;
   const seats: Seat[] = Array.from({ length: MAX_PLAYERS }, (_, i) => (i === 0 ? 'human' : i <= QUICK_CPUS ? level : 'off'));
   return {
-    mode: favorite.gameMode,
+    mode: baseMode(favorite.gameMode),
     settings: { ...cloneSettings(base), ...roomRulesFrom(favorite.rules), rounds: QUICK_ROUNDS, seats, teamMode: 0 },
   };
 }

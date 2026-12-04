@@ -5,6 +5,7 @@ typechecks them, so a change to `src/` can break them.
 
 | Command | Source | What it does |
 | --- | --- | --- |
+| `npm run bench:sim` | `sim-step.ts` | What a step of the simulation costs, on a plain and a crowded field (`Shot.step`), what a CPU's planning costs (`simulateShot`), and what an extension point in a loop of that shape costs: no hook, an empty list, one hook, four and eight different ones, a switch on a tag (`SHOTS`, `ROUNDS`, `BENCH_JSON`) |
 | `npm run bench:powerups` | `powerups.ts` | The power-ups: pickups laid, taken and used by CPUs per round, and how easy a pickup is to reach compared with a ship (`--matches`, `--rounds`, `--worlds`) |
 | `npm run bench:multikill` | `multi-kill.ts` | How often the multi-kill chain fires in six-CPU rounds: awards per tier, per round and per match, and whether a piercer or a splitter did it (`--matches`, `--rounds`, `--level`, `--amount`) |
 | `npm run bench:relay -- ws://localhost:8080` | `relay-perf.ts` | Rust relay latency, fan-out, real 30 Hz snapshots and synthetic large payloads |

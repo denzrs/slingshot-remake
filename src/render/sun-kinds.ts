@@ -1,17 +1,20 @@
 import type { Planet } from '../sim/physics';
+import { EXTRA_SUN_SEED, registerSunGeneration, sunGenerationProblems, sunKindOfSeed, unregisterSunGeneration } from '../sim/planet-styles';
 
 type Rgb = readonly [number, number, number];
 
 /** The kinds of star a Solar System's sun may be. Only how it looks: its size, mass and storms are the same for each. */
 export const SUN_KINDS = ['yellow', 'orange', 'red', 'blue', 'pulsing'] as const;
 export type SunKindId = (typeof SUN_KINDS)[number];
+/** A kind of sun an extension added, named `<extension id>:<name>`. Its place in a world is a sun's seed (`sim/planet-styles.ts`). */
+export type ExtraSunKind = `${string}:${string}`;
 
 /**
  * How one kind of sun is coloured and how it behaves on screen. The plasma's ramp runs from the coolest seams to the
  * hottest middle of a fold, at the same five steps for every kind (0, 0.3, 0.58, 0.82, 1).
  */
 export interface SunKind {
-  id: SunKindId;
+  id: SunKindId | ExtraSunKind;
   ramp: readonly [Rgb, Rgb, Rgb, Rgb, Rgb];
   /** The corona at the surface and far out. */
   corona: readonly [Rgb, Rgb];
@@ -35,6 +38,8 @@ export interface SunKind {
   grain: number;
   /** How fast the gas churns, against a yellow sun's. */
   churn: number;
+  /** How it breathes: a pulsing star brightens and dims on a slow beat, a flaring one (a red dwarf) flares now and then. The game's own kinds are what their names say; one that is left out is steady. */
+  beat?: 'steady' | 'pulsing' | 'flaring';
 }
 
 const YELLOW: SunKind = {
@@ -126,6 +131,12 @@ const SHARES: readonly [SunKindId, number][] = [['yellow', 96], ['orange', 48], 
 
 /** What kind of star a sun is, from its seed, so every look and every screen agree. */
 export function sunKind(sun: Pick<Planet, 'seed'>): SunKind {
+  // A sun of an extension's kind has a seed from 2^31 up; the game's own never do. One this build does not have reads as a kind of the game's, from the seed's low bits.
+  if (sun.seed >= EXTRA_SUN_SEED) {
+    const id = sunKindOfSeed(sun.seed);
+    const own = id === undefined ? undefined : extraKinds.get(id);
+    if (own) return own;
+  }
   let byte = (Math.imul(sun.seed ^ 0x5bd1e995, 0x2c1b3c6d) >>> 12) & 255;
   for (const [id, share] of SHARES) {
     if (byte < share) return KINDS[id];
@@ -145,14 +156,15 @@ const slot = (seed: number, k: number): number => {
  * then, a sharp rise and a slower fall, every 7–13 s; the others stay steady.
  */
 export function sunBeat(kind: SunKind, seed: number, time: number): { glow: number; flare: number } {
-  if (kind.id === 'pulsing') {
+  const pattern = kind.beat ?? (kind.id === 'pulsing' ? 'pulsing' : kind.id === 'red' ? 'flaring' : 'steady');
+  if (pattern === 'pulsing') {
     const period = 4.5 + slot(seed, 3) * 2;
     // A Cepheid brightens fast and dims slowly.
     const phase = (time / period + slot(seed, 5)) % 1;
     const wave = phase < 0.3 ? Math.sin((phase / 0.3) * (Math.PI / 2)) : Math.cos(((phase - 0.3) / 0.7) * (Math.PI / 2));
     return { glow: 0.7 + 0.55 * wave, flare: 0 };
   }
-  if (kind.id === 'red') {
+  if (pattern === 'flaring') {
     const period = 7 + slot(seed, 7) * 6;
     const age = ((time / period + slot(seed, 9)) % 1) * period;
     const burst = age < 0.25 ? age / 0.25 : Math.exp(-(age - 0.25) * 1.6);
@@ -191,4 +203,62 @@ export function towardsGiant(kind: SunKind, giant: number): SunKind {
     // Its glows, rim and loops change over at once halfway: blended, a blue star's would pass through violet.
     ...(k >= 0.5 ? { glows: YELLOW.glows, chromosphere: YELLOW.chromosphere, core: YELLOW.core, loops: YELLOW.loops, wash: YELLOW.wash } : {}),
   };
+}
+
+// --- Kinds of extensions ----------------------------------------------------------------------------------------------------
+
+const extraKinds = new Map<string, SunKind>();
+
+/** What an extension hands over to add a kind of sun: how it is coloured (the parts of `SunKind` it changes) and where it turns up. */
+export interface SunKindRegistration extends Partial<Omit<SunKind, 'id'>> {
+  /** `<extension id>:<name>`. */
+  id: ExtraSunKind;
+  name: { de: string; en: string };
+  hint: { de: string; en: string };
+  /** The game's own kind it is built on: whatever is left out is that kind's. A yellow sun by default. */
+  from?: SunKindId;
+  /** The share of the Solar System's suns that are of this kind, from 0 to 1; 0, the default, never by itself. It acts only in a match that asks for the kind. */
+  weight?: number;
+}
+
+/** The names the lexicon and the galleries show for the kinds of extensions, in the order they were added. */
+export const registeredSunKinds = (): { kind: SunKind; name: { de: string; en: string }; hint: { de: string; en: string } }[] => [...texts.values()];
+const texts = new Map<string, { kind: SunKind; name: { de: string; en: string }; hint: { de: string; en: string } }>();
+
+const RGB = (c: unknown): boolean => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 255);
+const COLOUR = (c: unknown): boolean => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c);
+
+/**
+ * Adds a kind of sun from outside the game's files. Returns what is wrong with it, as sentences; empty when it was added. The game's own
+ * kinds are not touched, and a sun of one costs nothing more.
+ */
+export function registerSunKind(registration: SunKindRegistration): string[] {
+  const { id, name, hint, from, weight = 0, ...changes } = registration;
+  const problems = sunGenerationProblems({ id, weight });
+  if (!name?.de?.trim() || !name?.en?.trim()) problems.push('it needs a name in both languages');
+  if (!hint?.de?.trim() || !hint?.en?.trim()) problems.push('it needs a hint in both languages');
+  if (from !== undefined && !(SUN_KINDS as readonly string[]).includes(from)) problems.push(`from is none of the game's own kinds: ${SUN_KINDS.join(', ')}`);
+  if (changes.ramp && !(changes.ramp.length === 5 && changes.ramp.every(RGB))) problems.push('ramp is five colours as [r, g, b], coolest first');
+  if (changes.corona && !(changes.corona.length === 2 && changes.corona.every(RGB))) problems.push('corona is two colours as [r, g, b]: at the surface, far out');
+  if (changes.glows && !(changes.glows.length === 3 && changes.glows.every((g) => g.length === 2 && g.every(COLOUR)))) problems.push('glows are three pairs of colours as #rrggbb');
+  if (changes.core && !(changes.core.length === 3 && changes.core.every(COLOUR))) problems.push('core is three colours as #rrggbb');
+  if (changes.loops && !(changes.loops.length === 3 && changes.loops.every(COLOUR))) problems.push('loops are three colours as #rrggbb');
+  if (changes.chromosphere !== undefined && !COLOUR(changes.chromosphere)) problems.push('chromosphere is a colour as #rrggbb');
+  if (changes.holo !== undefined && !COLOUR(changes.holo)) problems.push('the projected star\'s colour is a colour as #rrggbb');
+  if (changes.wash !== undefined && !/^\d{1,3},\d{1,3},\d{1,3}$/.test(changes.wash)) problems.push('wash is a colour as "r,g,b"');
+  for (const key of ['spots', 'reach', 'grain', 'churn'] as const) if (changes[key] !== undefined && !Number.isFinite(changes[key])) problems.push(`${key} is a number`);
+  if (changes.beat !== undefined && !['steady', 'pulsing', 'flaring'].includes(changes.beat)) problems.push('beat is steady, pulsing or flaring');
+  if (problems.length) return problems;
+  if (!registerSunGeneration({ id, weight })) return ['its name is taken or not well formed'];
+  const kind: SunKind = { ...KINDS[from ?? 'yellow'], ...changes, id };
+  extraKinds.set(id, kind);
+  texts.set(id, { kind, name, hint });
+  return [];
+}
+
+/** Takes a kind away again (a test's, mostly). */
+export function unregisterSunKind(id: string): void {
+  extraKinds.delete(id);
+  texts.delete(id);
+  unregisterSunGeneration(id);
 }

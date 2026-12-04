@@ -1,6 +1,6 @@
 import { DEBRIS, type Debris } from '../../sim/config';
-import { LANGS, LANG_NAMES, t, type Lang } from '../../platform/i18n';
-import { isLook, LOOKS, lookLabelKey } from '../../data/look';
+import { getLangCode, languages, t } from '../../platform/i18n';
+import { allLooks, FALLBACK_LOOK, isLook, lookName, resolveLook } from '../../data/look';
 import type { Settings } from '../../data/settings';
 import { painterFor } from '../../render/looks';
 import { h, type MenuItem, type Screen } from '../menu/menu';
@@ -8,6 +8,7 @@ import { menuPage } from '../menu/menu-page';
 import { mobileSheet, type SheetSelection } from '../menu/mobile-sheet';
 import type { App } from './app';
 import { hintText } from '../../platform/input-device';
+import { platform } from '../../platform/ports';
 import { onlineAllowed, setOnline } from '../../data/online';
 import { openPrivacyPage } from './online';
 
@@ -18,17 +19,18 @@ export function languageItem(app: App): MenuItem {
   return {
     kind: 'choice',
     label: t('common.language'),
-    options: LANGS.map((value) => ({ value, label: LANG_NAMES[value] })),
-    get: () => app.settings.language,
+    options: languages().map(({ id, name }) => ({ value: id, label: name })),
+    // The language in force: the saved one is kept when this build lacks it, and then it is not what the page speaks.
+    get: () => getLangCode(),
     set: (v) => {
-      app.settings.language = v as Lang;
+      app.settings.language = v as string;
       app.settingsChanged();
     },
   };
 }
 
 /** The settings that are plain on/off switches. */
-type BooleanSetting = { [P in keyof Settings]: Settings[P] extends boolean ? P : never }[keyof Settings];
+type BooleanSetting = { [P in keyof Settings]-?: Settings[P] extends boolean ? P : never }[keyof Settings];
 
 /** A switch for one on/off setting. */
 function settingToggle(app: App, label: string, key: BooleanSetting, show: { hidden?: () => boolean; reserve?: () => boolean } = {}): MenuItem {
@@ -78,10 +80,11 @@ function settingsScreen(app: App, selection: SettingsSelection): Screen {
       inGroup({
         kind: 'segmented',
         label: t('settings.look'),
-        options: LOOKS.map((look) => ({ value: look, label: t(lookLabelKey(look)) })),
-        get: () => app.settings.look,
+        options: allLooks().map((look) => ({ value: look, label: lookName(look) })),
+        // A saved look this build does not have is drawn as the fallback, and the picker shows that.
+        get: () => resolveLook(app.settings.look),
         set: (v: unknown) => {
-          app.settings.look = isLook(v) ? v : 'classic';
+          app.settings.look = isLook(v) ? v : FALLBACK_LOOK;
           app.settingsChanged();
         },
       }, 'display'),
@@ -162,7 +165,7 @@ function settingsScreen(app: App, selection: SettingsSelection): Screen {
           return;
         }
         try {
-          localStorage.clear();
+          platform().storage.clear();
         } catch {
           // Blocked storage holds nothing of the game's to delete.
         }

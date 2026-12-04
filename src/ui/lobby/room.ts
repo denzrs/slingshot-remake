@@ -1,4 +1,5 @@
 import { GALLERY } from '../../sim/config';
+import { cpuLevelHint, cpuLevelName } from '../../sim/cpu-levels';
 import { seatColor, teamColor } from '../../data/palette';
 import { t } from '../../platform/i18n';
 import { canCopyInvite, inviteLink } from '../../net/invite';
@@ -12,7 +13,7 @@ import { lookDialog, roomIcon, type LookDialog } from '../room/roomLook';
 import type { App } from '../screens';
 import { teamRoster, type RosterCard } from '../room/team-roster';
 import type { Briefing } from './briefing';
-import { button, CPU_LEVELS, ICON_CLOSE, ICON_COPY, ICON_KEY, ICON_LINK, iconButton, lockIcon, lookOf, matchTypeName } from './widgets';
+import { button, levelChoices, ICON_CLOSE, ICON_COPY, ICON_KEY, ICON_LINK, iconButton, lockIcon, lookOf, matchTypeName } from './widgets';
 
 /** What the room needs of the lobby around it. */
 export interface RoomContext {
@@ -188,8 +189,8 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
         // A CPU seat is the host's to change; the others only see what it is.
         const cpuTag = cpu === null ? [] : [h('span.lobby__tag', null, t('multiplayer.cpuTag'))];
         const levelPick = cpu === null ? [] : cpuEdits
-          ? [optionSelector(`${player.name} · ${t('multiplayer.cpuLevel')}`, CPU_LEVELS.map((level) => ({ value: level, label: t(`cpu.${level}`) })), () => cpu, (level) => session.setCpu(player.id, { level })).el]
-          : [h('span.lobby__tag', null, t(`cpu.${cpu}`))];
+          ? [optionSelector(`${player.name} · ${t('multiplayer.cpuLevel')}`, levelChoices(cpu).map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })), () => cpu, (level) => session.setCpu(player.id, { level })).el]
+          : [h('span.lobby__tag', null, cpuLevelName(cpu))];
         const removeButton = cpu === null || !cpuEdits ? null : iconButton(t('multiplayer.removeCpu'), ICON_CLOSE);
         removeButton?.addEventListener('click', () => session.removeCpu(player.id));
         const card = h('li.slot-card.player-slot', { 'aria-label': t('players.player', { n: player.id + 1 }) },
@@ -264,6 +265,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
 
     // The host edits the game and its rules in the briefing; everybody else sees the same page, locked, and it follows the host.
     if (!edits) briefing.follow(room);
+    briefing.showTable(room.table);
     briefing.setRulesLabel(t(edits ? 'briefing.editRules' : 'shell.roomRules'));
     ready.textContent = self?.ready ? t('multiplayer.unready') : t('multiplayer.ready');
     ready.classList.toggle('lobby__button--primary', !you.host && !watching && !self?.ready);

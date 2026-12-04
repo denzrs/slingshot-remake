@@ -76,6 +76,26 @@ describe('ScreenWake', () => {
     expect(wake.held).toBe(true);
   });
 
+  it('hears the app come back from the platform\'s lifecycle when it is given one, not from the page', async () => {
+    const f = fakes();
+    let resume: () => void = () => {};
+    const lifecycle = { onResume: (listener: () => void) => ((resume = listener), () => {}) };
+    const wake = new ScreenWake(f.nav, f.page, lifecycle);
+    wake.set(true);
+    await tick();
+    f.state.hidden = true;
+    f.sentinels[0].fire();
+    expect(wake.held).toBe(false);
+    f.state.hidden = false;
+    // The page's own visibility change is not listened to: the host says when.
+    f.show();
+    await tick();
+    expect(wake.held).toBe(false);
+    resume();
+    await tick();
+    expect(wake.held).toBe(true);
+  });
+
   it('gives a lock back that arrives after it was no longer wanted', async () => {
     const f = fakes();
     const wake = new ScreenWake(f.nav, f.page);

@@ -1,7 +1,9 @@
 import type { StatsFact } from '../../net/net';
 import { StatsBoard, type StatsMenu } from '../../net/statsBoard';
 import { factLines, type FactPart } from '../../net/statsFacts';
+import { FACT_NAMES } from './fact-names';
 import { t } from '../../platform/i18n';
+import { platform } from '../../platform/ports';
 import { h } from '../dom';
 import { leaderboardAvailable } from '../daily/leaderboard';
 import { onlineAllowed } from '../../data/online';
@@ -16,7 +18,7 @@ let loading: Promise<StatsMenu> | null = null;
 
 function recall(): ({ at: number } & StatsMenu) | null {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? 'null');
+    const saved = JSON.parse(platform().tabStorage.getItem(STORE_KEY) ?? 'null');
     return saved && typeof saved.at === 'number' && Array.isArray(saved.facts) && Array.isArray(saved.favorites) ? saved : null;
   } catch {
     return null;
@@ -25,7 +27,7 @@ function recall(): ({ at: number } & StatsMenu) | null {
 
 function remember(): void {
   try {
-    if (kept?.facts.length || kept?.favorites.length) sessionStorage.setItem(STORE_KEY, JSON.stringify(kept));
+    if (kept?.facts.length || kept?.favorites.length) platform().tabStorage.setItem(STORE_KEY, JSON.stringify(kept));
   } catch {
     // Storage may be blocked; the numbers are then asked for again on the next load.
   }
@@ -163,7 +165,7 @@ export function menuTicker(showStats = true, board = new StatsBoard()): HTMLElem
     return ticker;
   }
   loadFacts(board).then((facts) => {
-    const numbers = factLines(facts).slice(0, MIXED_FACTS);
+    const numbers = factLines(facts, Math.random, FACT_NAMES).slice(0, MIXED_FACTS);
     if (!numbers.length) return tipsOnly();
     run(interleave(numbers, tipLines(MIXED_TIPS)));
   }, tipsOnly);

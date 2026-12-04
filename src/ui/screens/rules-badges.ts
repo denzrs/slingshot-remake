@@ -1,4 +1,4 @@
-import { ANOMALY_COLORS, drawAnomalySymbol } from '../../render/anomaly-art';
+import { anomalyColor, anomalyHint, anomalyName, drawAnomalySymbol } from '../../render/anomaly-art';
 import { MAYHEM } from '../../sim/config';
 import { t } from '../../platform/i18n';
 import type { Match } from '../../game';
@@ -6,7 +6,7 @@ import { twistName } from '../../game/mayhem';
 import { h } from '../menu/menu';
 import { groupTitle } from '../menu/rules';
 import { attachTooltip } from '../menu/tooltip';
-import type { Anomaly } from '../../sim/config';
+import type { AnyAnomaly } from '../../sim/anomalies';
 
 /**
  * The pause menu's reminder of what bends the rules right now: the anomalies in play and, in Mayhem, the twists of this round.
@@ -41,20 +41,20 @@ function badge(name: string, info: string, ...before: Node[]): HTMLElement {
   return item;
 }
 
-function anomalyBadge(anomaly: Anomaly): HTMLElement {
+function anomalyBadge(anomaly: AnyAnomaly): HTMLElement {
   const size = 18;
   const dpr = typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1;
   const canvas = h('canvas.pause-rules__icon', { width: String(Math.round(size * dpr)), height: String(Math.round(size * dpr)), 'aria-hidden': 'true' }) as HTMLCanvasElement;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.scale(dpr, dpr);
-    ctx.strokeStyle = ctx.fillStyle = ANOMALY_COLORS[anomaly];
+    ctx.strokeStyle = ctx.fillStyle = anomalyColor(anomaly);
     ctx.lineWidth = 1.7;
     ctx.lineCap = ctx.lineJoin = 'round';
     drawAnomalySymbol(ctx, anomaly, size / 2, size / 2, 7);
   }
-  const item = badge(t(`anomaly.${anomaly}`), t(`anomaly.${anomaly}.hint`), canvas);
+  const item = badge(anomalyName(anomaly), anomalyHint(anomaly), canvas);
   item.classList.add('pause-rules__badge--anomaly');
-  item.style.setProperty('--badge-tone', ANOMALY_COLORS[anomaly]);
+  item.style.setProperty('--badge-tone', anomalyColor(anomaly));
   return item;
 }

@@ -3,7 +3,9 @@
 use crate::command::Parsed;
 use std::time::Instant;
 
-use crate::protocol::{default_room_name, RoomLook, RoomRules, NAME_TAKEN, RENAME_TOO_FAST};
+use crate::protocol::{
+    default_room_name, RoomLook, RoomRules, NAME_TAKEN, NO_GAME_MODE_AT_TABLE, RENAME_TOO_FAST,
+};
 use crate::wire::{Avatar, GameMode, RoomMode};
 
 use super::model::*;
@@ -59,6 +61,20 @@ impl RoomManager {
         let Some(game_mode) = self.accept(conn, game_mode) else {
             return;
         };
+        // A mode of an extension is for the clients that have it: the room cannot change to one somebody in it (or on the stands) lacks.
+        if let Some(mode) = game_mode {
+            let room = &self.rooms[&room_id];
+            let lacking = room
+                .players
+                .iter()
+                .filter_map(|player| player.conn)
+                .chain(room.spectators.iter().map(|spectator| spectator.conn))
+                .any(|member| !self.net.has_game_mode(member, mode));
+            if lacking {
+                self.error(conn, NO_GAME_MODE_AT_TABLE);
+                return;
+            }
+        }
         let room = self.rooms.get_mut(&room_id).unwrap();
         room.rules = rules;
         if let Some(game_mode) = game_mode {

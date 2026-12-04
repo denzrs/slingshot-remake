@@ -138,6 +138,20 @@ pub(super) struct Room {
     pub(super) tournament: Option<MatchRef>,
     /// Every seat's score as the host last reported it, so a match result can be held to it.
     pub(super) scores: Vec<i64>,
+    /// The power-ups of extensions every client at the table has (the smallest set), fixed when the game starts; the game lays
+    /// those of them the room chose (`rules_for_table`). Empty in a waiting room.
+    pub(super) extra_power_ups: Vec<&'static str>,
+    /// The same for the anomalies of extensions.
+    pub(super) extra_anomalies: Vec<&'static str>,
+    /// The same for the rules of extensions: those every client at the table has. A rule of the room's outside this list is at its
+    /// default in the game's rules.
+    pub(super) extra_rules: Vec<&'static str>,
+    /// The extras of extensions the running game pays: those every client at the table has (the smallest set), fixed when the game
+    /// starts. They are no choice of the host's, so the game's rules do not carry them: `game_start` names them next to the rules.
+    pub(super) extra_bonuses: Vec<&'static str>,
+    /// The planet styles and sun kinds of extensions the running game's worlds may hold: those every client at the table has, fixed when
+    /// the game starts and named in `game_start` next to the rules (`worlds::Kind::field`).
+    pub(super) extra_worlds: crate::worlds::Lists,
 }
 
 /// A match of a tournament, by the tournament's code.
@@ -246,8 +260,8 @@ pub(super) fn unready_humans(room: &mut Room) {
 pub(super) fn free_cpu_name(room: &Room, level: CpuLevel) -> String {
     let base = level.name();
     let taken = |name: &str| room.players.iter().any(|p| p.name == name);
-    if !taken(base) {
-        return base.to_owned();
+    if !taken(&base) {
+        return base;
     }
     (2..)
         .map(|n| format!("{base} {n}"))

@@ -1,0 +1,56 @@
+/**
+ * A small stand-in for the document, for tests of code that builds elements with `h()` and reads them back. The project has no
+ * jsdom: a page that needs real layout is checked in a browser, and what a test needs is the tree, the classes, the attributes and
+ * the text. Install it with `installFakeDom()` and take it down again with `removeFakeDom()`.
+ */
+import { vi } from 'vitest';
+
+export class FakeElement {
+  tagName: string;
+  className = '';
+  hidden = false;
+  parent: FakeElement | null = null;
+  children: (FakeElement | string)[] = [];
+  attributes = new Map<string, string>();
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+
+  append(...nodes: (FakeElement | string)[]): void {
+    for (const node of nodes) if (typeof node !== 'string') node.parent = this;
+    this.children.push(...nodes);
+  }
+
+  replaceChildren(...nodes: (FakeElement | string)[]): void {
+    this.children = [];
+    this.append(...nodes);
+  }
+
+  setAttribute(name: string, value: string): void {
+    // `hidden=""` is the attribute for the property, as in a browser.
+    if (name === 'hidden') this.hidden = true;
+    this.attributes.set(name, value);
+  }
+
+  get textContent(): string {
+    return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');
+  }
+
+  set textContent(text: string) {
+    this.children = [text];
+  }
+
+  /** The descendants, depth first, that have the class. */
+  all(className: string): FakeElement[] {
+    return this.children.flatMap((child) => (typeof child === 'string' ? [] : [...(child.className.split(' ').includes(className) ? [child] : []), ...child.all(className)]));
+  }
+}
+
+export function installFakeDom(): void {
+  vi.stubGlobal('document', { createElement: (tag: string) => new FakeElement(tag) });
+}
+
+export function removeFakeDom(): void {
+  vi.unstubAllGlobals();
+}

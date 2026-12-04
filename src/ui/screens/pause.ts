@@ -93,7 +93,7 @@ export function pauseScreen(app: App, match: Match | null): Screen {
   ];
   return {
     build: () => menuPage({
-      title: t('pause.title'), eyebrow: app.mode === 'challenge' ? t('mode.daily') : `${modeName(app.mode === 'horizon' || app.mode === 'solar' ? app.mode : 'classic')}${app.mayhem ? ` · ${t('mode.mayhem')}` : ''}`,
+      title: t('pause.title'), eyebrow: app.mode === 'challenge' ? (match instanceof ChallengeMatch && !match.reportsAsDaily ? match.heading().title : t('mode.daily')) : `${modeName(app.mode === 'horizon' || app.mode === 'solar' ? app.mode : 'classic')}${app.mayhem ? ` · ${t('mode.mayhem')}` : ''}`,
       className: 'menu-page--pause',
       // Over the standings, in the room they leave free, what bends the rules right now; beside them, what the symbols on the cards mean.
       body: match ? pauseBody(match, app.online) : [],

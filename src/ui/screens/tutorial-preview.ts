@@ -1,22 +1,24 @@
-import { ANOMALY, COLORS, FIELD, HORIZON, NEBULA, SOLAR, WORMHOLE, type Anomaly } from '../../sim/config';
+import { ANOMALY, COLORS, FIELD, HORIZON, isAnomaly, NEBULA, SOLAR, WORMHOLE, type Anomaly } from '../../sim/config';
 import { seatColor } from '../../data/palette';
 import { t } from '../../platform/i18n';
 import { cloneWorld, Shot, type ShotEnd, type ShotRules, type StyleEvent, type StyleKind, type World } from '../../sim/physics';
-import type { PowerUpKind } from '../../sim/powerups';
+import { isExtraPowerUp, type AnyPowerUp, type PowerUpKind } from '../../sim/powerups';
+import type { AnyAnomaly } from '../../sim/anomalies';
 import { drawBlackHole } from '../../render/blackhole';
 import { drawDefense } from '../../render/defense';
 import { drawNebula } from '../../render/nebula';
 import { drawStormCloud } from '../../render/storm';
 import { drawSun } from '../../render/sun';
-import { drawPowerUpSymbol, POWER_UP_COLORS } from '../../render/powerup-art';
-import { ANOMALY_COLORS } from '../../render/anomaly-art';
+import { drawPowerUpSymbol, POWER_UP_COLORS, powerUpColor, powerUpName } from '../../render/powerup-art';
+import { ANOMALY_COLORS, anomalyColor, anomalyName } from '../../render/anomaly-art';
+import { kindHelp, type PreviewHook, type PreviewScene, type SceneShot } from './extension-help';
 import { DarkView } from '../../render/dark-view';
 import { classic } from '../../render/looks';
 import { DarkMatter } from '../../game/dark-matter';
 import type { PlanetSprite } from '../../render/planet-common';
 import { renderPlanet } from '../../render/planets';
 
-export type TutorialPreviewKind = 'welcome' | 'aim' | 'gravity' | 'horizon' | 'solar' | 'powerups' | 'powerupsField' | 'tricks' | 'daily' | 'keys' | 'anomalies';
+export type TutorialPreviewKind = 'welcome' | 'aim' | 'gravity' | 'horizon' | 'solar' | 'powerups' | 'powerupsField' | 'tricks' | 'daily' | 'keys' | 'anomalies' | 'extension';
 
 interface Point {
   x: number;
@@ -60,6 +62,8 @@ interface Demo {
   duration: number;
   unstablePlanet?: { planet: World['planets'][number]; crackTime: number; shatterTime: number };
   fusionPoint?: { point: Point; time: number };
+  /** The legend under the scene of an extension's power-up or anomaly. */
+  labels?: { color: string; label: string }[];
 }
 
 export interface TutorialPreviewController {
@@ -153,6 +157,8 @@ interface TraceOptions {
   dashed?: boolean;
   thick?: boolean;
   rules?: Partial<ShotRules>;
+  /** The power-up of an extension the shot carries. */
+  rider?: string;
 }
 
 function startFlight(shot: Shot, shooter: number, options: TraceOptions = {}): Flight {
@@ -242,7 +248,7 @@ function trace(world: World, shooter: number, angle: number, power: number, ghos
     timeLimit: options.timeLimit ?? SHOT_RULES.timeLimit,
     ...options.rules,
   };
-  const shot = new Shot(world, shooter, angle, power, rules, true, options.spare ?? [], options.pierce, options.plasma);
+  const shot = new Shot(world, shooter, angle, power, rules, true, options.spare ?? [], options.pierce, options.plasma, options.rider ?? null);
   const flight = startFlight(shot, shooter, options);
   const counts = { hits: 0, reflects: 0, warps: 0, style: 0, arms: 0, warnings: 0, bumps: 0 };
   for (let step = 0; step < Math.ceil(rules.timeLimit * 240) + 4; step++) {
@@ -443,10 +449,78 @@ function buildAnomalyDemo(anomaly: Anomaly): Demo {
   });
 }
 
-function buildDemo(kind: TutorialPreviewKind, powerUp?: PowerUpKind, trick?: StyleKind, anomaly?: Anomaly): Demo {
+const SCENE_TINTS = { rocky: '#c78f6d', gas: '#b99cff', ice: '#8fb3b0' } as const;
+const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, Number.isFinite(value) ? value : low));
+
+/** What a scene shows when an extension scripts none (or its script fails): a plain shot and one with the effect, over a planet. */
+const defaultScene: PreviewHook = (scene) => {
+  scene.ships({ x: 130, y: 400 }, { x: 1150, y: 400 });
+  scene.planet(640, 500, 64, 'gas');
+  scene.shot({ angle: 0, power: 50, plain: true });
+  scene.shot({ angle: 0, power: 50 });
+};
+
+/**
+ * The scene of a power-up or anomaly of an extension: the extension's script (`PreviewHook`) sets ships and planets and says which shots
+ * to fly; they are flown in the game's own physics, the plain ones as they are and the others carrying the power-up or under the anomaly.
+ */
+function buildExtensionDemo(owner: { powerUp?: AnyPowerUp; anomaly?: AnyAnomaly }, script?: PreviewHook): Demo {
+  const color = owner.powerUp ? powerUpColor(owner.powerUp) : owner.anomaly ? anomalyColor(owner.anomaly) : seatColor(0);
+  const name = owner.powerUp ? powerUpName(owner.powerUp) : owner.anomaly ? anomalyName(owner.anomaly) : '';
+  const compose = (hook: PreviewHook): Demo | null => {
+    const world = createWorld('anomalies');
+    duel(world, [ship(130, 400), ship(1150, 400)]);
+    const shots: SceneShot[] = [];
+    const scene: PreviewScene = {
+      width: FIELD.width,
+      height: FIELD.height,
+      ships: (...at) => {
+        if (at.length >= 2) world.ships = at.slice(0, 4).map((point) => ship(clamp(point.x, 20, FIELD.width - 20), clamp(point.y, 20, FIELD.height - 20)));
+      },
+      planet: (x, y, radius, style = 'rocky') => {
+        if (world.planets.length < 6) world.planets.push(planet(clamp(x, 0, FIELD.width), clamp(y, 0, FIELD.height), clamp(radius, 8, 120), style, SCENE_TINTS[style] ?? SCENE_TINTS.rocky, 700 + world.planets.length));
+      },
+      shot: (spec) => {
+        if (shots.length < 6) shots.push(spec);
+      },
+    };
+    try {
+      hook(scene);
+    } catch (error) {
+      console.error('A help preview of an extension failed:', error);
+      return null;
+    }
+    if (!shots.length) return null;
+    const flown = shots.some((spec) => spec.plain);
+    const flights = shots.map((spec): Flight => {
+      const from = world.ships[spec.from ?? 0] ? spec.from ?? 0 : 0;
+      const options: TraceOptions = spec.plain
+        ? { color: '#b8c7dc', dashed: true }
+        : { color, rider: owner.powerUp, rules: owner.anomaly ? { extraAnomalies: [owner.anomaly] } : undefined };
+      const flight = trace(world, from, clamp(spec.angle, -360, 360), clamp(spec.power, 1, 100), false, options);
+      flight.startTime = clamp(spec.at ?? (!spec.plain && flown ? 0.35 : 0), 0, 3);
+      // The plain shot only shows where a shot would go: it must not take the ship it passes out of the picture before the other arrives.
+      if (spec.plain) flight.hits = [];
+      return flight;
+    });
+    const plain = shots.some((spec) => spec.plain);
+    const labels = !name ? undefined : plain && shots.some((spec) => !spec.plain)
+      ? [{ color: '#b8c7dc', label: t('tutorial.preview.plainShot') }, { color, label: t('tutorial.preview.withKind', { name }) }]
+      : [{ color, label: name }];
+    return completedDemo({ kind: 'extension', world, flights, pickups: [], labels });
+  };
+  return (script ? compose(script) : null) ?? compose(defaultScene)!;
+}
+
+/** The scene a page shows, built and flown but not drawn (the preview mounts it; tests read its flights). */
+export function buildDemo(kind: TutorialPreviewKind, powerUp?: AnyPowerUp, trick?: StyleKind, anomaly?: AnyAnomaly, script?: PreviewHook): Demo {
+  // A page of an extension that names a power-up or an anomaly shows it as its own page does: with its script, unless the page brings another.
+  if (kind === 'extension') return buildExtensionDemo({ powerUp, anomaly }, script ?? (powerUp ? kindHelp('powerUp', powerUp)?.preview : anomaly ? kindHelp('anomaly', anomaly)?.preview : undefined));
+  if ((kind === 'powerups' || kind === 'powerupsField') && powerUp && isExtraPowerUp(powerUp)) return buildExtensionDemo({ powerUp }, kindHelp('powerUp', powerUp)?.preview);
+  if (kind === 'anomalies' && anomaly && !isAnomaly(anomaly)) return buildExtensionDemo({ anomaly }, kindHelp('anomaly', anomaly)?.preview);
   if (kind === 'tricks' && trick) return buildTrickDemo(trick);
-  if (kind === 'anomalies') return buildAnomalyDemo(anomaly ?? 'trickShots');
-  const world = createWorld(kind, powerUp);
+  if (kind === 'anomalies') return buildAnomalyDemo((anomaly ?? 'trickShots') as Anomaly);
+  const world = createWorld(kind, powerUp as PowerUpKind | undefined);
   const flights: Flight[] = [];
   const pickups: Demo['pickups'] = [];
   let teleport: Demo['teleport'];
@@ -603,7 +677,7 @@ function buildDemo(kind: TutorialPreviewKind, powerUp?: PowerUpKind, trick?: Sty
   return completedDemo({
     kind, world, flights, pickups,
     target: kind === 'daily' ? world.ships[1] : undefined,
-    powerUp, trick, teleport, removedPlanet, split,
+    powerUp: powerUp as PowerUpKind | undefined, trick, teleport, removedPlanet, split,
   });
 }
 
@@ -1326,25 +1400,19 @@ function drawWorld(ctx: CanvasRenderingContext2D, demo: Demo, progress: number, 
     ctx.fillText(key, canvasWidth - 13, 20);
     ctx.textAlign = 'left';
   }
+  let labels = demo.labels;
   if (demo.powerUp === 'antigravity' || demo.powerUp === 'plasma' || demo.powerUp === 'nebula') {
-    const labels = demo.powerUp === 'antigravity'
+    labels = demo.powerUp === 'antigravity'
       ? [{ color: '#b8c7dc', label: t('tutorial.preview.gravityPull') }, { color: POWER_UP_COLORS.antigravity, label: t('tutorial.preview.gravityPush') }]
       : [{ color: '#b8c7dc', label: t('tutorial.preview.clearPath') }, { color: demo.powerUp === 'plasma' ? POWER_UP_COLORS.plasma : POWER_UP_COLORS.nebula, label: demo.powerUp === 'plasma' ? t('tutorial.preview.plasma') : t('tutorial.preview.inCloud') }];
-    ctx.font = '8px "B612 Mono", monospace';
-    let x = 13;
-    for (const item of labels) {
-      ctx.fillStyle = item.color;
-      ctx.fillRect(x, canvasHeight - 17, 15, 2);
-      ctx.fillStyle = COLORS.boneDim;
-      ctx.fillText(item.label.toUpperCase(), x + 20, canvasHeight - 13);
-      x += 26 + ctx.measureText(item.label.toUpperCase()).width;
-    }
   } else if (demo.anomaly === 'trickShots' || demo.anomaly === 'pinball' || demo.anomaly === 'fusion') {
-    const labels = demo.anomaly === 'trickShots'
+    labels = demo.anomaly === 'trickShots'
       ? [{ color: '#b8c7dc', label: t('tutorial.preview.unarmed') }, { color: ANOMALY_COLORS.trickShots, label: t('tutorial.preview.armedShot') }]
       : demo.anomaly === 'pinball'
       ? [{ color: '#b8c7dc', label: t('tutorial.preview.normalShot') }, { color: ANOMALY_COLORS.pinball, label: t('tutorial.preview.bouncedShot') }]
       : [{ color: seatColor(0), label: t('tutorial.preview.shot1') }, { color: seatColor(2), label: t('tutorial.preview.shot2') }, { color: ANOMALY_COLORS.fusion, label: t('tutorial.preview.fused') }];
+  }
+  if (labels) {
     ctx.font = '8px "B612 Mono", monospace';
     let x = 13;
     for (const item of labels) {
@@ -1358,8 +1426,8 @@ function drawWorld(ctx: CanvasRenderingContext2D, demo: Demo, progress: number, 
 }
 
 /** Mounts a deterministic miniature scene that uses the same projectile physics as a match. */
-export function mountTutorialPreview(canvas: HTMLCanvasElement, kind: TutorialPreviewKind, onProgress: (progress: number) => void, powerUp?: PowerUpKind, trick?: StyleKind, anomaly?: Anomaly): TutorialPreviewController {
-  const demo = buildDemo(kind, powerUp, trick, anomaly);
+export function mountTutorialPreview(canvas: HTMLCanvasElement, kind: TutorialPreviewKind, onProgress: (progress: number) => void, powerUp?: AnyPowerUp, trick?: StyleKind, anomaly?: AnyAnomaly, script?: PreviewHook): TutorialPreviewController {
+  const demo = buildDemo(kind, powerUp, trick, anomaly, script);
   const sprites = new Map<number, PlanetSprite>();
   const ctx = canvas.getContext('2d');
   let observer: ResizeObserver | null = null;

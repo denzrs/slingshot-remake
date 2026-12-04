@@ -1,13 +1,15 @@
-import { AVATAR_PATHS, type Avatar } from '../platform/avatars';
+import { avatarPaths, drawnAvatar, type Avatar } from '../data/avatars';
 
-const paths = new Map<Avatar, Path2D>();
+const paths = new Map<string, Path2D>();
 
 /** A symbol as a canvas path, built once per symbol. Its cut-outs are holes (even-odd). */
 function pathOf(avatar: Avatar): Path2D {
-  let path = paths.get(avatar);
+  // A name this client does not have is drawn as the avatar that stands in for it (and shares its path).
+  const drawn = drawnAvatar(avatar);
+  let path = paths.get(drawn);
   if (!path) {
-    path = new Path2D(AVATAR_PATHS[avatar].join(' '));
-    paths.set(avatar, path);
+    path = new Path2D(avatarPaths(drawn).join(' '));
+    paths.set(drawn, path);
   }
   return path;
 }

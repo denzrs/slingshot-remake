@@ -1,3 +1,4 @@
+import { anomalyHint, anomalyName } from '../../render/anomaly-art';
 import '@fontsource/big-shoulders-stencil-display/800';
 import '@fontsource/b612/400';
 import '@fontsource/b612/700';
@@ -78,7 +79,7 @@ function render(): void {
     details.open = state.expanded;
     const id = `${mode}-${entry.id}`;
     const badges = h('div.preset-gallery__badges', null, ...rules.anomalies.map((anomaly) =>
-      h('span', { title: t(`anomaly.${anomaly}.hint`) }, t(`anomaly.${anomaly}`)),
+      h('span', { title: anomalyHint(anomaly) }, anomalyName(anomaly)),
     ));
     return h(`article.preset-gallery__card${rules.anomalies.length ? '.has-anomalies' : ''}`, { id, 'data-mode': mode, 'data-kind': entry.kind, 'data-preset': entry.id },
       h('div.preset-gallery__art', null, entry.art()),

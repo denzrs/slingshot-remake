@@ -5,16 +5,20 @@ import { ClassicMatch } from './classic';
 import { HorizonMatch } from './horizon';
 import { SolarMatch } from './solar';
 import type { Match, MatchOptions } from './match';
-import type { GameMode } from '../sim/modes';
+import { isGameMode, type AnyGameMode } from '../sim/modes';
+import { createExtensionMatch } from './extension-modes';
 
 export { ChallengeMatch, ShotReplay, type ChallengeResult, type SectorResult, type ShotLog } from './challenge';
 export { ClassicMatch } from './classic';
 export { HorizonMatch } from './horizon';
 export { SolarMatch } from './solar';
 export * from './match';
+export { registerGameMode, unregisterGameMode, type GameModeDefinition, type RoomMatch } from './extension-modes';
 
-export function createMatch(mode: GameMode, settings: Settings, options: MatchOptions = {}): Match {
-  const match = mode === 'horizon' ? new HorizonMatch(settings, options) : mode === 'solar' ? new SolarMatch(settings, options) : new ClassicMatch(settings, options);
+/** A match of a mode: the game's own, or one an extension added (Classic's, when this build does not have that one). */
+export function createMatch(mode: AnyGameMode, settings: Settings, options: MatchOptions = {}): Match {
+  const match = !isGameMode(mode) ? (createExtensionMatch(mode, settings, options) ?? new ClassicMatch(settings, options))
+    : mode === 'horizon' ? new HorizonMatch(settings, options) : mode === 'solar' ? new SolarMatch(settings, options) : new ClassicMatch(settings, options);
   match.newMatch();
   return match;
 }

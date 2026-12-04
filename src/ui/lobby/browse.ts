@@ -9,6 +9,7 @@ import { eyeIcon } from '../dom';
 import { h } from '../menu/menu';
 import { modeArt } from '../menu/mode-icons';
 import { modeName } from '../menu/mode-name';
+import { isAnyGameMode } from '../../sim/modes';
 import { roomIcon } from '../room/roomLook';
 import type { App } from '../screens';
 import { button, field, lockIcon, matchTypeName, passwordInput, pips, secretField, textInput } from './widgets';
@@ -133,12 +134,15 @@ export function createBrowse({ app, session, prefs, invited, takeName, onOpenCre
     const full = room.players >= room.maxPlayers && room.cpus === 0;
     // A game under way has no seat to take, but anybody may watch it from the stands.
     const running = room.status === 'playing';
+    // A mode of an extension this build does not have: the room can neither be joined nor watched (the relay would turn the attempt away).
+    const lacksMode = !isAnyGameMode(room.gameMode);
     const join = button(full ? t('multiplayer.full') : t('multiplayer.join'), true);
-    join.disabled = full;
+    join.disabled = full || lacksMode;
     const watch = button(t('multiplayer.watch'), running);
     const standsFull = room.spectators >= GALLERY.MAX_SPECTATORS;
-    watch.disabled = standsFull;
+    watch.disabled = standsFull || lacksMode;
     if (standsFull) watch.title = t('multiplayer.standsFull');
+    if (lacksMode) join.title = watch.title = t('multiplayer.modeMissing.hint');
     const pass = passwordInput(t('multiplayer.password'));
     pass.value = joinPasswords.get(room.id) ?? '';
     const passError = fieldError();
@@ -167,7 +171,7 @@ export function createBrowse({ app, session, prefs, invited, takeName, onOpenCre
         null,
         h('strong', null, roomIcon(room.symbol, room.color), ...(room.locked ? [lockIcon()] : []), room.name),
         h('span.lobby-room__host', null, t('multiplayer.hostedBy', { name: room.host })),
-        h('span.lobby-room__tags', null, h('span.lobby__tag', null, modeName(room.gameMode, room.mayhem > 0)), h('span.lobby__tag', null, matchTypeName(room.mode)), pips(room.players, room.maxPlayers), ...(running ? [h('span.lobby__tag.lobby__tag--live', null, t('multiplayer.inProgress'))] : []), ...(room.spectators ? [h('span.lobby__tag.lobby__tag--watchers', null, eyeIcon(), String(room.spectators))] : [])),
+        h('span.lobby-room__tags', null, h('span.lobby__tag', null, modeName(room.gameMode, room.mayhem > 0)), ...(lacksMode ? [h('span.lobby__tag.lobby__tag--missing', { title: t('multiplayer.modeMissing.hint') }, t('multiplayer.modeMissing'))] : []), h('span.lobby__tag', null, matchTypeName(room.mode)), pips(room.players, room.maxPlayers), ...(running ? [h('span.lobby__tag.lobby__tag--live', null, t('multiplayer.inProgress'))] : []), ...(room.spectators ? [h('span.lobby__tag.lobby__tag--watchers', null, eyeIcon(), String(room.spectators))] : [])),
       ),
       ...(room.locked ? [secretField(pass), passError] : []),
       h('div.lobby-room__actions', null, ...(running ? [] : [join]), watch),

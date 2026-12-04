@@ -1,5 +1,5 @@
 import { nextWormholeId, portalFits, type ShotRules, type World } from '../sim/physics';
-import { aimedPlanet, blackHoleFits, aimedSpot, aimedSurface, cpuWormholeSpots, CPU_IGNORES, nebulaSpot, pickKind, POWER_UP, previewPath, SPLIT_TURNS, spawnPickup, teleportLanding, teleportSpot, touchedPickups, type Pickup, type PowerUpKind } from '../sim/powerups';
+import { aimedPlanet, blackHoleFits, aimedSpot, aimedSurface, cpuPlanOf, cpuWormholeSpots, cpuIgnores, isExtraPowerUp, nebulaSpot, pickKind, POWER_UP, previewPath, SPLIT_TURNS, spawnPickup, teleportLanding, teleportSpot, touchedPickups, type AnyPowerUp, type Pickup } from '../sim/powerups';
 import { NEBULA, WORMHOLE } from '../sim/config';
 import type { Rng } from '../sim/rng';
 import { bump, type StatBook } from '../data/stats';
@@ -11,6 +11,8 @@ import type { ReplayPlacement } from './replay';
 export interface PowerUpHost {
   /** Power-ups are on for this match at all. */
   enabled(): boolean;
+  /** Whether pickups are laid on the field. A match that hands its power-ups out itself says no. */
+  laysPickups(): boolean;
   world(): World;
   players(): PlayerState[];
   rng(): Rng;
@@ -28,7 +30,7 @@ export interface PowerUpHost {
   /** Volleys that make up one pass. */
   volleysPerPass(): number;
   /** The kinds of power-up in play, and how many pickups lie on the field (the settings). */
-  kinds(): readonly PowerUpKind[];
+  kinds(): readonly AnyPowerUp[];
   amount(): number;
   emit(event: GameEvent): void;
   /** A placement has been made: for the match's log of what was done. */
@@ -42,7 +44,7 @@ export interface PowerUpHost {
 export type PlacementKind = 'teleport' | 'blackhole' | 'planetkiller' | 'nebula' | 'wormhole' | 'defense' | 'antigravity';
 
 /** Whether this power-up is aimed at a spot and then confirmed, instead of armed and spent by a shot. */
-export const isPlacement = (kind: PowerUpKind | null): kind is PlacementKind => kind === 'teleport' || kind === 'blackhole' || kind === 'planetkiller' || kind === 'nebula' || kind === 'wormhole' || kind === 'defense' || kind === 'antigravity';
+export const isPlacement = (kind: AnyPowerUp | null): kind is PlacementKind => kind === 'teleport' || kind === 'blackhole' || kind === 'planetkiller' || kind === 'nebula' || kind === 'wormhole' || kind === 'defense' || kind === 'antigravity';
 
 /** Where an aimed power-up would land or be planted, as the renderer sees it. */
 export interface PlacementAim {
@@ -124,7 +126,7 @@ export class PowerUpField {
    * Round start and refills are silent; the caller announces the others.
    */
   private spawn(): Pickup | null {
-    if (this.pickups.length >= this.amount) return null;
+    if (!this.host.laysPickups() || this.pickups.length >= this.amount) return null;
     const host = this.host;
     const alive = host.players().filter((p) => p.alive);
     if (!alive.length) return null;
@@ -196,14 +198,15 @@ export class PowerUpField {
       if (vs.stray) continue;
       const p = players[vs.owner];
       // A CPU has no use for a preview, so it leaves that lying.
-      const hit = touchedPickups(this.pickups, vs.shot.x, vs.shot.y).find((i) => !(p.cpu && CPU_IGNORES[this.pickups[i].kind]));
+      const hit = touchedPickups(this.pickups, vs.shot.x, vs.shot.y).find((i) => !(p.cpu && cpuIgnores(this.pickups[i].kind)));
       if (hit === undefined) continue;
       const [pickup] = this.pickups.splice(hit, 1);
       const dropped = p.powerUp;
       p.powerUp = pickup.kind;
       // A splitter and a shield need no key: they are ready from the start. A CPU holds everything armed, but a
-      // plasma shot, which it keeps back until a plain one finds nothing to hit.
-      p.armed = (p.cpu !== null && pickup.kind !== 'plasma') || pickup.kind === 'splitter' || pickup.kind === 'shield';
+      // plasma shot, which it keeps back until a plain one finds nothing to hit, and a power-up of an extension that
+      // has a plan of its own for the CPU (`cpu`), which the CPU arms when that plan says so.
+      p.armed = (p.cpu !== null && pickup.kind !== 'plasma' && !cpuPlanOf(pickup.kind)) || pickup.kind === 'splitter' || pickup.kind === 'shield';
       // The shield is on the ship itself, so every shot in the volley meets it. Swapping it away takes it off.
       volley.setShield(p.id, pickup.kind === 'shield');
       this.host.emit({ type: 'pickup', player: p.id, kind: pickup.kind, x: pickup.x, y: pickup.y, dropped });
@@ -224,7 +227,7 @@ export class PowerUpField {
     if (!this.enabled || !host.canAim(id)) return;
     const p = host.players()[id];
     if (!p.powerUp || p.powerUp === 'splitter' || p.powerUp === 'shield') return;
-    if (p.powerUp === 'preview' || p.powerUp === 'piercing' || p.powerUp === 'plasma') {
+    if (p.powerUp === 'preview' || p.powerUp === 'piercing' || p.powerUp === 'plasma' || isExtraPowerUp(p.powerUp)) {
       p.armed = !p.armed;
       this.previewKey = '';
       return;
@@ -634,6 +637,12 @@ export class PowerUpField {
     }
     if (p.powerUp === 'plasma') {
       aim.plasma = true;
+      p.powerUp = null;
+      p.armed = false;
+      return [aim];
+    }
+    if (isExtraPowerUp(p.powerUp)) {
+      aim.rider = p.powerUp;
       p.powerUp = null;
       p.armed = false;
       return [aim];

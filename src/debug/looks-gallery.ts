@@ -7,8 +7,7 @@ import './looks-gallery.css';
 import { createMatch, type Match, type Scene as FieldScene } from '../game';
 import { newPlayer } from '../game/match';
 import type { Seat } from '../data/settings';
-import { LOOKS as LOOK_IDS, lookLabelKey, setLook, type Look } from '../data/look';
-import { t } from '../platform/i18n';
+import { allLooks, lookName, setLook, type Look } from '../data/look';
 import { FIELD, NEBULA, SUDDEN_DEATH, WORMHOLE } from '../sim/config';
 import type { Missile } from '../sim/physics';
 import type { VolleyShot } from '../sim/volley';
@@ -31,8 +30,8 @@ import { aiming, GALLERY_OPTIONS, gallerySettings, STYLE_NAMES } from './gallery
  * the pixels of every scene in every look, change the code, compare.
  */
 
-/** Every look, named as in the settings and described by its own painter: a new look shows up here without a change. */
-const LOOKS: { look: Look; name: string; note: string }[] = LOOK_IDS.map((look) => ({ look, name: t(lookLabelKey(look)), note: painterFor(look).note }));
+/** Every look, named as in the settings and described by its own painter: a new look shows up here without a change, those of an extension (`?ext=name`) too. */
+const LOOKS: { look: Look; name: string; note: string }[] = allLooks().map((look) => ({ look, name: lookName(look), note: painterFor(look).note }));
 
 /** The seconds a scene's card has run, handed to the scene override of that match. */
 const shotClock = new WeakMap<Match, { t: number }>();

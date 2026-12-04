@@ -1,5 +1,5 @@
 import { COLORS } from '../../sim/config';
-import type { PowerUpKind } from '../../sim/powerups';
+import type { AnyPowerUp } from '../../sim/powerups';
 import { isTrailBreak } from '../../sim/physics';
 import { createRng } from '../../sim/rng';
 import { rgba } from '../color';
@@ -13,7 +13,7 @@ import { drawEngineFlame, hullPath } from '../ship';
  */
 
 /** A power-up lying on the field: a glowing ring with a pulsing halo, a dot circling it and the symbol lit from within. */
-export function drawLightPickup(ctx: CanvasRenderingContext2D, kind: PowerUpKind, color: string, time: number, pulse: number, coin: CanvasImageSource | null = null, coinSpan = 0): void {
+export function drawLightPickup(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, time: number, pulse: number, coin: CanvasImageSource | null = null, coinSpan = 0): void {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);

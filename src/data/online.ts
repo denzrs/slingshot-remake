@@ -3,6 +3,9 @@
  * menu's facts and the report of a local game. The player decides it in the introduction and can change it in the settings;
  * until they have, nothing is sent. The game itself needs none of it: it is an installed web app and runs offline.
  */
+
+import { platform } from '../platform/ports';
+
 export const ONLINE_KEY = 'slingshot.online.v1';
 
 type Choice = 'on' | 'off';
@@ -13,7 +16,7 @@ const listeners = new Set<(on: boolean) => void>();
 
 function saved(): Choice | null {
   try {
-    const value = localStorage.getItem(ONLINE_KEY);
+    const value = platform().storage.getItem(ONLINE_KEY);
     return value === 'on' || value === 'off' ? value : null;
   } catch {
     return null;
@@ -35,7 +38,7 @@ export function onlineAllowed(): boolean {
 export function setOnline(on: boolean): void {
   const before = onlineAllowed();
   try {
-    localStorage.setItem(ONLINE_KEY, on ? 'on' : 'off');
+    platform().storage.setItem(ONLINE_KEY, on ? 'on' : 'off');
   } catch {
     // Storage blocked: the choice still holds for this visit.
     visitAllows = on;

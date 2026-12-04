@@ -1,10 +1,12 @@
 import { buildSector, rankOf, sectorRules, type Challenge, type DailyShot, type Sector, type SectorSpec, type ThemeId } from '../sim/challenge';
 import { AIM, CHALLENGE, FIELD, MAYHEM } from '../sim/config';
 import { cloneWorld, normalizeAngle, planetDurability, type ShotRules, type StyleKind } from '../sim/physics';
-import { scoreChallengeHit } from '../sim/scoring';
 import type { Settings } from '../data/settings';
 import { thinTrail } from '../data/stats';
+import { t } from '../platform/i18n';
+import type { AnyPowerUp } from '../sim/powerups';
 import type { VolleyAim, VolleyShot } from '../sim/volley';
+import { CLEAR_TARGETS, type Objective } from './objective';
 import { Match, newPlayer, type KillRecord, type MatchOptions, type RoundTitle } from './match';
 import type { ReplayTurn } from './replay';
 
@@ -54,6 +56,18 @@ export class ChallengeMatch extends Match {
   /** The shot of this run that paid the most: it goes along when the run is posted. Null until something is hit. */
   bestShot: DailyShot | null = null;
 
+  /** What the sectors ask of the player; a run of another kind sets its own. */
+  protected objective: Objective = CLEAR_TARGETS;
+  /**
+   * Whether this run is a result of the daily challenge: the end screen is the daily's card, the score is recorded as
+   * the day's run and may go up to its board. A run of another kind sets it to false.
+   */
+  reportsAsDaily = true;
+  /** The objective ended the run before the sectors did. */
+  private runOver = false;
+  /** The power-ups the pilot has yet to be handed in this sector, in order. */
+  private stock: AnyPowerUp[] = [];
+
   private user: Settings;
   private readonly sectors = new Map<number, Sector>();
   /** Shots spent since the last target went down — the shot factor of the next hit. */
@@ -73,7 +87,10 @@ export class ChallengeMatch extends Match {
   }
 
   get rules(): ShotRules {
-    return sectorRules(this.spec);
+    const rules = sectorRules(this.spec);
+    // The daily is flown by everybody under the same physics: it never feels a mechanic from outside the game.
+    if (this.extraMechanics && !this.reportsAsDaily) rules.extra = true;
+    return rules;
   }
 
   protected get survivorBonus(): number {
@@ -119,7 +136,10 @@ export class ChallengeMatch extends Match {
     this.killFeed = [];
     this.results = [];
     this.bestShot = null;
-    this.totalRounds = this.challenge.sectors.length;
+    this.totalRounds = this.sectorCount();
+    this.runOver = false;
+    // A daily is flown again on the same sectors; any other run asks for its worlds anew.
+    if (!this.reportsAsDaily) this.sectors.clear();
     this.teamMode = 0;
     this.startRound();
   }
@@ -146,6 +166,11 @@ export class ChallengeMatch extends Match {
     this.shotsLeft = this.spec.shots;
     this.attempt = 0;
     this.log = [];
+    if (this.powerUps) {
+      this.power.startRound();
+      this.stock = [...this.loadout(this.spec)];
+      this.restock();
+    }
     const ship = this.world.ships[0];
     this.pilot.angle = normalizeAngle(Math.round((Math.atan2(ship.y - FIELD.height / 2, FIELD.width / 2 - ship.x) * 180) / Math.PI));
     this.pilot.power = this.settings.fixedPower ? AIM.FIXED_POWER : AIM.DEFAULT_POWER;
@@ -172,10 +197,63 @@ export class ChallengeMatch extends Match {
     return { ...this.user, maxPower: AIM.MAX_POWER, fixedPower: this.spec.fixedPower, edges: this.spec.loop ? 'loop' : this.spec.bounce ? 'wall' : 'void', invisiblePlanets: this.spec.invisible, anomalies: [...(this.spec.anomalies ?? [])] };
   }
 
+  /**
+   * Whether the pilot holds power-ups in this run. They are not found on the field but handed out by `loadout`: one at
+   * a time, the next as soon as the pilot's hands are empty. A run that is off (the default) is as it was.
+   */
+  protected get usesPowerUps(): boolean {
+    return false;
+  }
+
+  get powerUps(): boolean {
+    return this.usesPowerUps;
+  }
+
+  /** The pilot's power-ups come from `loadout`, never from the field. */
+  protected get laysPickups(): boolean {
+    return false;
+  }
+
+  /** The power-ups a sector hands the pilot, in the order they are used. Only asked when the run uses power-ups. */
+  protected loadout(_spec: SectorSpec): AnyPowerUp[] {
+    return [];
+  }
+
+  /** Puts the next power-up of the stock in the pilot's hand, when it holds none. */
+  private restock(): void {
+    const p = this.pilot;
+    if (!this.powerUps || p.powerUp || !this.stock.length) return;
+    p.powerUp = this.stock.shift()!;
+    // A splitter needs no key: its fire press comes mid-flight.
+    p.armed = p.powerUp === 'splitter';
+  }
+
+  /** How many sectors the run has; 0 for one that goes on until the objective ends it. */
+  protected sectorCount(): number {
+    return this.challenge.sectors.length;
+  }
+
+  get isLastRound(): boolean {
+    return this.runOver || super.isLastRound;
+  }
+
+  /** What the field's heading and the pause menu call this run: its title, and a line under it. */
+  heading(): { title: string; subtitle: string } {
+    return { title: t('daily.hud.label', { n: this.challenge.number }), subtitle: t(`daily.theme.${this.challenge.theme}`) };
+  }
+
+  /**
+   * Where the sectors' worlds come from. A run of another kind overrides this: endless waves, fixed levels, a world
+   * somebody laid out by hand. By default a world is built from the challenge's description of the sector.
+   */
+  protected makeSector(index: number): Sector {
+    return buildSector(this.challenge.sectors[index]);
+  }
+
   private sector(index: number): Sector {
     let sector = this.sectors.get(index);
     if (!sector) {
-      sector = buildSector(this.challenge.sectors[index]);
+      sector = this.makeSector(index);
       this.sectors.set(index, sector);
     }
     return sector;
@@ -189,6 +267,18 @@ export class ChallengeMatch extends Match {
 
   commit(): void {
     if (this.skipReveal()) return;
+    if (this.powerUps) {
+      // The fire key during a flight forks an armed splitter's shot.
+      if (this.phase === 'flying') {
+        this.splitInFlight(0);
+        return;
+      }
+      // While the pilot aims a placement, fire lays it: it costs no shot, and the next power-up is handed out.
+      if (this.placingFor(0)) {
+        if (this.confirmPlacement(0)) this.restock();
+        return;
+      }
+    }
     if (this.isHumanTurn) this.fire();
   }
 
@@ -211,15 +301,18 @@ export class ChallengeMatch extends Match {
       }) } : {}),
     };
     // The sector's ammo: plasma bends little and ignores clouds.
-    const aim: VolleyAim = { player: 0, angle: p.angle, power: p.power, ...(this.spec.ammo === 'plasma' ? { plasma: true } : {}) };
-    this.launch([aim], true);
+    const ammo = this.spec.ammo === 'plasma' ? { plasma: true } : {};
+    const aims: VolleyAim[] = this.powerUps
+      ? this.aimsFor(p).map((aim) => ({ ...aim, ...ammo }))
+      : [{ player: 0, angle: p.angle, power: p.power, ...ammo }];
+    this.launch(aims, true);
   }
 
   protected updatePhase(_dt: number): void {}
 
   protected killPoints(vs: VolleyShot): { points: number; combo: StyleKind[]; multiplier: number } {
     const kinds = (vs.shot.style ?? []).map((e) => e.kind);
-    const { points, multiplier } = scoreChallengeHit(this.attempt, vs.shot.power, this.settings.fixedPower, kinds);
+    const { points, multiplier } = this.objective.points({ attempt: this.attempt, power: vs.shot.power, fixedPower: this.settings.fixedPower, kinds });
     return { points, combo: kinds, multiplier };
   }
 
@@ -241,9 +334,9 @@ export class ChallengeMatch extends Match {
       if (kill.points > (this.bestShot?.points ?? 0)) this.noteBest(kill.points);
     }
 
-    if (kill?.self) return this.finishSector('selfHit');
-    if (this.targetsLeft === 0) return this.finishSector('cleared');
-    if (this.shotsLeft <= 0) return this.finishSector('outOfShots');
+    const verdict = this.objective.verdict({ targetsLeft: this.targetsLeft, shotsLeft: this.shotsLeft, selfHit: !!kill?.self });
+    if (verdict) return this.finishSector(verdict);
+    this.restock();
     this.beginRound();
   }
 
@@ -256,8 +349,9 @@ export class ChallengeMatch extends Match {
   }
 
   private finishSector(title: RoundTitle): void {
+    if (this.objective.endsRun(title)) this.runOver = true;
     const cleared = title === 'cleared';
-    const bonus = cleared ? CHALLENGE.CLEAR_BONUS : 0;
+    const bonus = this.objective.bonus(title);
     this.pilot.score += bonus;
     this.results.push({
       index: this.spec.index,

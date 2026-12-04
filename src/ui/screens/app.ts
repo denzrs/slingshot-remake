@@ -1,13 +1,16 @@
-import type { Mode } from '../../game';
-import type { GameMode } from '../../sim/modes';
+import type { Match, Mode } from '../../game';
+import type { AnyGameMode } from '../../sim/modes';
 import type { ShotOfDay, StatsReplay } from '../../net/net';
 import type { Settings } from '../../data/settings';
 import type { LobbyEntry } from '../lobby';
 import type { Menu } from '../menu/menu';
 import type { Pwa } from '../../platform/pwa';
+import type { LauncherEntry } from './launcher-entries';
 
 export interface App {
   menu: Menu;
+  /** The entries the extensions in this build add to the title screen, beside the game's own (`LAUNCHER_ENTRIES`). */
+  readonly extraEntries: readonly LauncherEntry[];
   /** The installed-app side of the game: the browser's install offer and a waiting new version. */
   readonly pwa: Pwa;
   settings: Settings;
@@ -19,7 +22,9 @@ export interface App {
   /** Today's date key — the real one, unless the URL asks for another day. */
   today(): string;
   /** Play a mode by the settings, or as a quick game by settings of its own, which leave the player's setup as it is. */
-  start(mode: GameMode, quick?: Settings): void;
+  start(mode: AnyGameMode, quick?: Settings): void;
+  /** Play a match the caller builds from the player's settings (an extension's own). A new game asks `make` again; nothing is reported to the statistics. */
+  startMatch(make: (settings: Settings) => Match): void;
   startDaily(): void;
   /** True while an online match is on screen. */
   readonly online: boolean;

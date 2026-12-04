@@ -1,4 +1,5 @@
 import type { Volley } from '../sim/volley';
+import { isExtraPowerUp } from '../sim/powerups';
 import { replayKey, RIDERS, type ReplayPlacement, type ReplayScript, type ReplayTurn, type SeatChange, type SeatChangeWhen } from './replay';
 import type { Phase, PlayerState } from './match-types';
 
@@ -157,7 +158,7 @@ export class ReplayDriver {
       if (!shot) continue;
       p.angle = shot.angle;
       p.power = shot.power;
-      const rides = RIDERS.some((rider) => rider === p.powerUp);
+      const rides = RIDERS.some((rider) => rider === p.powerUp) || isExtraPowerUp(p.powerUp);
       if (rides) p.armed = shot.rider === p.powerUp;
       else if (shot.rider) faithful = false;
     }

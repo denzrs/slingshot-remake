@@ -3,7 +3,8 @@ import type { CpuLevel } from '../../src/sim/ai';
 import { AIM } from '../../src/sim/config';
 import { POWER_UP, POWER_UP_KINDS } from '../../src/sim/powerups';
 import { rulesOf } from '../../src/data/roomRules';
-import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, loadSettings, saveSettings, startPower } from '../../src/data/settings';
+import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, startPower } from '../../src/data/settings';
+import { loadSettings, saveSettings } from '../../src/data/settings-store';
 
 const CPU_LEVELS: CpuLevel[] = ['easy', 'medium', 'hard', 'hawking'];
 
@@ -268,6 +269,13 @@ describe('Graphics look', () => {
 
   it('falls back to the classic look for a value it does not know', () => {
     storage({ look: 'sepia' });
+    expect(loadSettings().look).toBe('classic');
+  });
+
+  it('keeps the name of an extension\'s look that this build does not have, so a visit without the extension does not wipe the choice', () => {
+    storage({ look: 'away-ext:scope' });
+    expect(loadSettings().look).toBe('away-ext:scope');
+    storage({ look: 'Away Ext:scope' });
     expect(loadSettings().look).toBe('classic');
   });
 });

@@ -1,7 +1,8 @@
 import './onboarding.css';
-import { LOOKS, lookLabelKey, RECOMMENDED_LOOK, type Look } from '../../data/look';
-import { saveSettings, type Settings } from '../../data/settings';
-import { applyStaticTexts, getLang, LANGS, LANG_NAMES, setLang, t, type Lang } from '../../platform/i18n';
+import { LOOKS, lookLabelKey, RECOMMENDED_LOOK, type BuiltInLook } from '../../data/look';
+import { type Settings } from '../../data/settings';
+import { saveSettings } from '../../data/settings-store';
+import { applyStaticTexts, getLangCode, languages, setLang, t } from '../../platform/i18n';
 import { hintText } from '../../platform/input-device';
 import type { Sound } from '../../platform/audio';
 import { h } from '../dom';
@@ -20,10 +21,10 @@ interface Options {
   settings: Settings;
   sound?: Sound;
   /** The look selected at first: the recommended one on a new device, the saved one where the player chose before. */
-  initialLook?: Look;
-  startTraining(look: Look): void;
+  initialLook?: BuiltInLook;
+  startTraining(look: BuiltInLook): void;
   /** Skipping keeps the look on screen: the player saw it selected. Online stays as it was, which is off if never chosen. */
-  skip(look: Look): void;
+  skip(look: BuiltInLook): void;
   /** What was answered before (a visit that left the introduction half-way), or null: nothing is chosen for the player. */
   online?: boolean | null;
   /** The answer of the second step, as soon as it is given (it can still be changed there before going on). */
@@ -65,8 +66,8 @@ export function openOnboarding(options: Options): { dispose(): void } {
   const stepHeader = h('h2.onboarding__step', { id: 'onboarding-title' }, h('span', null, t('onboarding.step')), ' ', t('onboarding.choose'));
   const footerText = h('p.keys', null, hintText('flow.tabKeys'));
 
-  const changeLanguage = (lang: Lang): void => {
-    if (getLang() === lang) return;
+  const changeLanguage = (lang: string): void => {
+    if (getLangCode() === lang) return;
     options.settings.language = lang;
     saveSettings(options.settings);
     setLang(lang);
@@ -78,9 +79,9 @@ export function openOnboarding(options: Options): { dispose(): void } {
     {
       kind: 'choice',
       get label() { return t('common.language'); },
-      options: LANGS.map((value) => ({ value, label: LANG_NAMES[value] })),
-      get: () => getLang(),
-      set: (v) => changeLanguage(v as Lang),
+      options: languages().map(({ id, name }) => ({ value: id, label: name })),
+      get: () => getLangCode(),
+      set: (v) => changeLanguage(v as string),
     },
     {
       sound: options.sound,
@@ -93,7 +94,7 @@ export function openOnboarding(options: Options): { dispose(): void } {
     overline,
     h('div.onboarding__profile-title', null, title, recommendation), facts,
     settingsNote);
-  const thumbnails: { look: Look; canvas: HTMLCanvasElement; preview?: ReturnType<typeof lookPreview> }[] = [];
+  const thumbnails: { look: BuiltInLook; canvas: HTMLCanvasElement; preview?: ReturnType<typeof lookPreview> }[] = [];
   let preview: ReturnType<typeof lookPreview>;
 
   const updateThumbnails = (): void => {
@@ -106,7 +107,7 @@ export function openOnboarding(options: Options): { dispose(): void } {
     }
   };
 
-  const select = (look: Look, force = false): void => {
+  const select = (look: BuiltInLook, force = false): void => {
     if (selected === look && !force && choices.querySelector('[aria-pressed="true"]')) return;
     selected = look;
     const profile = PROFILES[LOOKS.indexOf(look)];

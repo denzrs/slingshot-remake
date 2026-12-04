@@ -1160,6 +1160,24 @@ fn only_the_host_seats_and_changes_cpus_and_a_change_makes_the_humans_confirm_ag
 }
 
 #[test]
+fn a_cpu_seat_can_take_a_level_of_an_extension_the_operator_named_and_no_other() {
+    crate::protocol::allow_test_power_ups();
+    let (mut rooms, mut host_rx, _room_id) = host_room("ffa", 4);
+    rooms.handle(1, &add_cpu("mine:careful"));
+    let update = take_type(&drain_json(&mut host_rx), "room_update");
+    assert_eq!(update["room"]["players"][1]["cpu"], "mine:careful");
+    assert_eq!(update["room"]["players"][1]["name"], "Careful");
+    rooms.handle(1, &add_cpu("mine:unnamed"));
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        "Malformed CPU level"
+    );
+    rooms.handle(1, &json!({"type":"set_cpu","playerId":1,"level":"hard"}));
+    let update = take_type(&drain_json(&mut host_rx), "room_update");
+    assert_eq!(update["room"]["players"][1]["cpu"], "hard");
+}
+
+#[test]
 fn cpu_seat_changes_refuse_malformed_levels_seats_and_teams() {
     let (mut rooms, mut host_rx, _room_id) = host_room("ffa", 2);
     rooms.handle(1, &json!({"type":"add_cpu"}));
@@ -2992,4 +3010,912 @@ fn a_public_relay_ignores_a_connection_that_says_it_is_a_pretend_player() {
     rooms.handle(1, &json!({"type":"start_game"}));
     let start = take_type(&drain_json(&mut host_rx), "game_start");
     assert!(start["players"][1]["cpu"].is_null());
+}
+
+/// A room of two clients, the host choosing these power-ups, each saying which of the extensions' it has; returns the manager and
+/// what each was sent at the start.
+fn table_with_power_ups(
+    chosen: Value,
+    host_has: &[&str],
+    guest_has: &[&str],
+) -> (RoomManager, String, Value, Value) {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_power_ups(1, &names(host_has));
+    drain_json(&mut host_rx);
+    let mut create = create("Host", None);
+    create["rules"] = json!({ "powerUps": true, "powerUpKinds": chosen });
+    rooms.handle(1, &create);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_power_ups(2, &names(guest_has));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let host_start = take_type(&drain_json(&mut host_rx), "game_start");
+    let guest_start = take_type(&drain_json(&mut guest_rx), "game_start");
+    (rooms, room_id, host_start, guest_start)
+}
+
+#[test]
+fn a_table_of_clients_that_all_have_a_power_up_lays_it() {
+    let (_, _, host, guest) = table_with_power_ups(
+        json!(["teleport", "mine:ghost"]),
+        &["mine:ghost"],
+        &["mine:ghost", "pro:armour"],
+    );
+    assert_eq!(
+        host["rules"]["powerUpKinds"],
+        json!(["teleport", "mine:ghost"])
+    );
+    assert_eq!(guest["rules"], host["rules"]);
+}
+
+#[test]
+fn a_table_with_one_client_that_lacks_it_plays_with_the_smallest_set() {
+    let (_, _, host, guest) = table_with_power_ups(
+        json!(["teleport", "mine:ghost", "pro:armour"]),
+        &["mine:ghost", "pro:armour"],
+        &["pro:armour"],
+    );
+    // Both are sent the same rules: what the host would otherwise lay and the guest could not read is left out.
+    assert_eq!(
+        host["rules"]["powerUpKinds"],
+        json!(["teleport", "pro:armour"])
+    );
+    assert_eq!(guest["rules"], host["rules"]);
+}
+
+#[test]
+fn a_table_that_has_nothing_in_common_plays_without_the_choice_and_without_power_ups_if_none_of_the_games_own_was_chosen(
+) {
+    let (_, _, host, _) = table_with_power_ups(json!(["mine:ghost"]), &["mine:ghost"], &[]);
+    assert_eq!(host["rules"]["powerUps"], json!(false));
+    let (_, _, host, _) =
+        table_with_power_ups(json!(["teleport", "mine:ghost"]), &["mine:ghost"], &[]);
+    assert_eq!(host["rules"]["powerUps"], json!(true));
+    assert_eq!(host["rules"]["powerUpKinds"], json!(["teleport"]));
+}
+
+#[test]
+fn a_client_that_says_nothing_has_only_the_games_own_and_names_the_relay_does_not_know_are_dropped()
+{
+    let (rooms, _, host, _) =
+        table_with_power_ups(json!(["teleport", "mine:ghost"]), &["mine:ghost"], &[]);
+    assert_eq!(host["rules"]["powerUpKinds"], json!(["teleport"]));
+    assert_eq!(rooms.net.power_ups(1), ["mine:ghost"]);
+    let mut rooms = RoomManager::new();
+    connect(&mut rooms, 5);
+    rooms.set_power_ups(
+        5,
+        &[
+            "mine:ghost".to_string(),
+            "made:up".to_string(),
+            "preview".to_string(),
+        ],
+    );
+    assert_eq!(rooms.net.power_ups(5), ["mine:ghost"]);
+}
+
+#[test]
+fn somebody_who_comes_into_a_running_game_needs_the_power_ups_it_lays() {
+    let (mut rooms, room_id, _, _) = table_with_power_ups(
+        json!(["teleport", "mine:ghost"]),
+        &["mine:ghost"],
+        &["mine:ghost"],
+    );
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let said = drain_json(&mut plain_rx);
+    assert_eq!(
+        take_type(&said, "error")["message"],
+        "This game uses power-ups, anomalies or rules your version does not have"
+    );
+    assert!(!said.iter().any(|m| m["type"] == "game_start"));
+
+    // One that has them walks in, and is sent the rules the table plays by.
+    let mut fan_rx = connect(&mut rooms, 4);
+    rooms.set_power_ups(4, &["mine:ghost".to_string()]);
+    drain_json(&mut fan_rx);
+    rooms.handle(
+        4,
+        &json!({"type":"join_room","roomId":room_id,"name":"Fan","spectate":true}),
+    );
+    let start = take_type(&drain_json(&mut fan_rx), "game_start");
+    assert_eq!(
+        start["rules"]["powerUpKinds"],
+        json!(["teleport", "mine:ghost"])
+    );
+}
+
+/// Like `table_with_power_ups`, for the anomalies the host chose and each client has.
+fn table_with_anomalies(
+    chosen: Value,
+    host_has: &[&str],
+    guest_has: &[&str],
+) -> (RoomManager, String, Value, Value) {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_anomalies(1, &names(host_has));
+    drain_json(&mut host_rx);
+    let mut create = create("Host", None);
+    create["rules"] = json!({ "anomalies": chosen });
+    rooms.handle(1, &create);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_anomalies(2, &names(guest_has));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let host_start = take_type(&drain_json(&mut host_rx), "game_start");
+    let guest_start = take_type(&drain_json(&mut guest_rx), "game_start");
+    (rooms, room_id, host_start, guest_start)
+}
+
+#[test]
+fn a_table_plays_by_the_anomalies_every_client_has_and_the_games_own() {
+    let (_, _, host, guest) = table_with_anomalies(
+        json!(["pinball", "mine:wind"]),
+        &["mine:wind"],
+        &["mine:wind"],
+    );
+    assert_eq!(host["rules"]["anomalies"], json!(["pinball", "mine:wind"]));
+    assert_eq!(guest["rules"], host["rules"]);
+
+    // One client without it: the anomaly is left out for everybody, the game's own stay.
+    let (_, _, host, guest) = table_with_anomalies(
+        json!(["pinball", "mine:wind", "pro:mirror"]),
+        &["mine:wind", "pro:mirror"],
+        &["pro:mirror"],
+    );
+    assert_eq!(host["rules"]["anomalies"], json!(["pinball", "pro:mirror"]));
+    assert_eq!(guest["rules"], host["rules"]);
+
+    // Nothing in common: none of the extensions', and the match plays on without them.
+    let (_, _, host, _) = table_with_anomalies(json!(["mine:wind"]), &["mine:wind"], &[]);
+    assert_eq!(host["rules"]["anomalies"], json!([]));
+}
+
+#[test]
+fn anomalies_and_power_ups_the_relay_was_not_told_about_are_refused_and_dropped() {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    let mut bad = create("Host", None);
+    bad["rules"] = json!({ "anomalies": ["made:up"] });
+    rooms.handle(1, &bad);
+    assert!(drain_json(&mut rx).iter().any(|m| m["type"] == "error"));
+    rooms.set_anomalies(
+        1,
+        &[
+            "mine:wind".to_string(),
+            "made:up".to_string(),
+            "pinball".to_string(),
+        ],
+    );
+    assert_eq!(rooms.net.anomalies(1), ["mine:wind"]);
+}
+
+#[test]
+fn somebody_who_comes_into_a_running_game_needs_the_anomalies_it_plays_by() {
+    let (mut rooms, room_id, _, _) =
+        table_with_anomalies(json!(["mine:wind"]), &["mine:wind"], &["mine:wind"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    assert_eq!(
+        take_type(&drain_json(&mut plain_rx), "error")["message"],
+        "This game uses power-ups, anomalies or rules your version does not have"
+    );
+}
+
+#[test]
+fn a_plain_game_at_a_table_of_extensions_lets_a_plain_client_watch() {
+    // Both at the table have the extension's power-up and anomaly; the host chose only the game's own.
+    let (mut rooms, room_id, _, _) =
+        table_with_power_ups(json!(["teleport"]), &["mine:ghost"], &["mine:ghost"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let said = drain_json(&mut plain_rx);
+    assert!(!said.iter().any(|m| m["type"] == "error"), "{said:?}");
+    assert!(said.iter().any(|m| m["type"] == "game_start"));
+
+    let (mut rooms, room_id, _, _) =
+        table_with_anomalies(json!(["pinball"]), &["mine:wind"], &["mine:wind"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let said = drain_json(&mut plain_rx);
+    assert!(!said.iter().any(|m| m["type"] == "error"), "{said:?}");
+    assert!(said.iter().any(|m| m["type"] == "game_start"));
+}
+
+/// Like `table_with_anomalies`, for the extras of extensions (bonuses on a kill): no choice of the host's, only what each client has.
+fn table_with_bonuses(
+    host_has: &[&str],
+    guest_has: &[&str],
+) -> (RoomManager, String, Value, Value) {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_bonuses(1, &names(host_has));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &create("Host", None));
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_bonuses(2, &names(guest_has));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let host_start = take_type(&drain_json(&mut host_rx), "game_start");
+    let guest_start = take_type(&drain_json(&mut guest_rx), "game_start");
+    (rooms, room_id, host_start, guest_start)
+}
+
+#[test]
+fn a_table_pays_the_extras_every_client_has() {
+    let (_, _, host, guest) =
+        table_with_bonuses(&["mine:far-hit", "pro:ace"], &["mine:far-hit", "pro:ace"]);
+    assert_eq!(host["bonuses"], json!(["mine:far-hit", "pro:ace"]));
+    assert_eq!(guest["bonuses"], host["bonuses"]);
+
+    // One client without one of them: it falls away for everybody.
+    let (_, _, host, guest) = table_with_bonuses(&["mine:far-hit", "pro:ace"], &["pro:ace"]);
+    assert_eq!(host["bonuses"], json!(["pro:ace"]));
+    assert_eq!(guest["bonuses"], host["bonuses"]);
+
+    // Nothing in common, or nothing at all: the field is not there, and the game pays its own only.
+    let (_, _, host, guest) = table_with_bonuses(&["mine:far-hit"], &[]);
+    assert!(host.get("bonuses").is_none() && guest.get("bonuses").is_none());
+}
+
+#[test]
+fn the_lobby_is_told_which_bonuses_fall_away_for_whom_once_somebody_has_them() {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_bonuses(1, &names(&["mine:far-hit", "pro:ace"]));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &create("Host", None));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    // Alone, the host has all of it.
+    assert!(room.get("table").is_none());
+    let room_id = room["id"].as_str().unwrap().to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_bonuses(2, &names(&["pro:ace"]));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Anna"}),
+    );
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(
+        room["table"],
+        json!({ "bonuses": [{ "kind": "mine:far-hit", "lacking": ["Anna"] }] })
+    );
+    // Nobody at the table has a bonus the operator listed: no news.
+    let mut plain = RoomManager::new();
+    let mut rx = connect(&mut plain, 1);
+    drain_json(&mut rx);
+    plain.handle(1, &create("Host", None));
+    assert!(take_type(&drain_json(&mut rx), "room_update")["room"]
+        .get("table")
+        .is_none());
+}
+
+#[test]
+fn an_extra_the_relay_was_not_told_about_is_dropped_from_what_a_client_has() {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    rooms.set_bonuses(
+        1,
+        &[
+            "mine:far-hit".to_string(),
+            "made:up".to_string(),
+            "bounty".to_string(),
+        ],
+    );
+    assert_eq!(rooms.net.bonuses(1), ["mine:far-hit"]);
+}
+
+#[test]
+fn somebody_in_the_stands_of_a_game_that_pays_an_extra_they_lack_still_comes_in() {
+    // The extras are told by name in the events, so a client without the extension shows them by their name: no reason to turn it away.
+    let (mut rooms, room_id, _, _) = table_with_bonuses(&["mine:far-hit"], &["mine:far-hit"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    let start = take_type(&drain_json(&mut plain_rx), "game_start");
+    assert_eq!(start["bonuses"], json!(["mine:far-hit"]));
+}
+
+/// Like `table_with_bonuses`, for the planet styles and sun kinds of extensions: no choice of the host's, only what each client has.
+fn table_with_worlds(
+    host_has: [&[&str]; 2],
+    guest_has: [&[&str]; 2],
+) -> (RoomManager, Value, Value) {
+    crate::worlds::allow_for_tests();
+    let lists = |has: [&[&str]; 2]| {
+        [0, 1].map(|i| has[i].iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    };
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_worlds(1, &lists(host_has));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &create("Host", None));
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_worlds(2, &lists(guest_has));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let host_start = take_type(&drain_json(&mut host_rx), "game_start");
+    let guest_start = take_type(&drain_json(&mut guest_rx), "game_start");
+    (rooms, host_start, guest_start)
+}
+
+#[test]
+fn a_table_lays_the_planet_styles_and_sun_kinds_every_client_has() {
+    let both: [&[&str]; 2] = [&["mine:glass", "pro:moss"], &["mine:violet"]];
+    let (_, host, guest) = table_with_worlds(both, both);
+    assert_eq!(host["planetStyles"], json!(["mine:glass", "pro:moss"]));
+    assert_eq!(host["sunKinds"], json!(["mine:violet"]));
+    assert_eq!(guest["planetStyles"], host["planetStyles"]);
+    assert_eq!(guest["sunKinds"], host["sunKinds"]);
+
+    // One client without some: they fall away for everybody, each kind on its own.
+    let (_, host, guest) = table_with_worlds(both, [&["pro:moss"], &[]]);
+    assert_eq!(host["planetStyles"], json!(["pro:moss"]));
+    assert_eq!(guest["planetStyles"], host["planetStyles"]);
+    assert!(host.get("sunKinds").is_none() && guest.get("sunKinds").is_none());
+
+    // Nothing in common, or nothing at all: the fields are not there, and the worlds are the game's own.
+    let (_, host, guest) = table_with_worlds([&["mine:glass"], &[]], [&[], &[]]);
+    for start in [&host, &guest] {
+        assert!(start.get("planetStyles").is_none() && start.get("sunKinds").is_none());
+    }
+}
+
+#[test]
+fn a_name_the_relay_was_not_told_about_is_dropped_from_what_a_client_has() {
+    crate::worlds::allow_for_tests();
+    let mut rooms = RoomManager::new();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    let claim = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    rooms.set_worlds(
+        1,
+        &[
+            claim(&["mine:glass", "made:up", "rocky"]),
+            claim(&["mine:glass", "mine:violet"]),
+        ],
+    );
+    assert_eq!(
+        rooms.net.worlds(1, crate::worlds::Kind::PlanetStyle),
+        ["mine:glass"]
+    );
+    // A planet style's name is no sun kind.
+    assert_eq!(
+        rooms.net.worlds(1, crate::worlds::Kind::SunKind),
+        ["mine:violet"]
+    );
+}
+
+/// Like `table_with_power_ups`, for the rules of extensions the host chose (`extra`) and each client has.
+fn table_with_rules(
+    extra: Value,
+    host_has: &[&str],
+    guest_has: &[&str],
+) -> (RoomManager, String, Value, Value) {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_extra_rules(1, &names(host_has));
+    drain_json(&mut host_rx);
+    let mut create = create("Host", None);
+    create["rules"] = json!({ "rounds": 3, "extra": extra });
+    rooms.handle(1, &create);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_extra_rules(2, &names(guest_has));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let host_start = take_type(&drain_json(&mut host_rx), "game_start");
+    let guest_start = take_type(&drain_json(&mut guest_rx), "game_start");
+    (rooms, room_id, host_start, guest_start)
+}
+
+#[test]
+fn a_table_whose_clients_all_have_a_rule_plays_by_its_value() {
+    let (_, _, host, guest) = table_with_rules(
+        json!({ "mine:drag": "heavy", "mine:tags": ["b", "a"] }),
+        &["mine:drag", "mine:tags"],
+        &["mine:drag", "mine:tags", "pro:level"],
+    );
+    // The set comes back in the operator's order, and the rest of the rules are as the host set them.
+    assert_eq!(
+        host["rules"]["extra"],
+        json!({ "mine:drag": "heavy", "mine:tags": ["a", "b"] })
+    );
+    assert_eq!(host["rules"]["rounds"], json!(3));
+    assert_eq!(guest["rules"], host["rules"]);
+}
+
+#[test]
+fn a_rule_that_one_client_lacks_falls_back_to_its_default_for_everybody() {
+    let (_, _, host, guest) = table_with_rules(
+        json!({ "mine:drag": "light", "mine:fog": true, "pro:level": 3 }),
+        &["mine:drag", "mine:fog", "pro:level"],
+        &["mine:fog", "pro:level"],
+    );
+    // The default is no entry: both are sent the rules without the rule the guest cannot read, and the others stay.
+    assert_eq!(
+        host["rules"]["extra"],
+        json!({ "mine:fog": true, "pro:level": 3 })
+    );
+    assert_eq!(guest["rules"], host["rules"]);
+
+    // Nothing in common: no `extra` at all.
+    let (_, _, host, guest) = table_with_rules(json!({ "mine:fog": true }), &["mine:fog"], &[]);
+    assert!(host["rules"].get("extra").is_none());
+    assert_eq!(guest["rules"], host["rules"]);
+}
+
+#[test]
+fn rules_the_relay_was_not_told_about_are_refused_and_names_it_does_not_know_are_dropped() {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    for extra in [
+        json!({ "made:up": true }),
+        json!({ "mine:drag": "sideways" }),
+        json!({ "mine:fog": "yes" }),
+        json!({ "mine:tags": ["a", "z"] }),
+        json!({ "pro:level": 4 }),
+    ] {
+        let mut bad = create("Host", None);
+        bad["rules"] = json!({ "extra": extra });
+        rooms.handle(1, &bad);
+        assert!(
+            drain_json(&mut rx).iter().any(|m| m["type"] == "error"),
+            "{extra}"
+        );
+    }
+    rooms.set_extra_rules(
+        1,
+        &[
+            "mine:fog".to_string(),
+            "made:up".to_string(),
+            "rounds".to_string(),
+        ],
+    );
+    assert_eq!(rooms.net.extra_rules(1), ["mine:fog"]);
+}
+
+#[test]
+fn somebody_who_comes_into_a_running_game_needs_the_rules_it_plays_by() {
+    let (mut rooms, room_id, _, _) =
+        table_with_rules(json!({ "mine:fog": true }), &["mine:fog"], &["mine:fog"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    assert_eq!(
+        take_type(&drain_json(&mut plain_rx), "error")["message"],
+        "This game uses power-ups, anomalies or rules your version does not have"
+    );
+    let mut fan_rx = connect(&mut rooms, 4);
+    rooms.set_extra_rules(4, &["mine:fog".to_string()]);
+    drain_json(&mut fan_rx);
+    rooms.handle(
+        4,
+        &json!({"type":"join_room","roomId":room_id,"name":"Fan","spectate":true}),
+    );
+    let start = take_type(&drain_json(&mut fan_rx), "game_start");
+    assert_eq!(start["rules"]["extra"], json!({ "mine:fog": true }));
+
+    // A game that plays by none of them keeps nobody out, whatever the table has.
+    let (mut rooms, room_id, _, _) = table_with_rules(json!({}), &["mine:fog"], &["mine:fog"]);
+    let mut plain_rx = connect(&mut rooms, 3);
+    drain_json(&mut plain_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    );
+    assert!(drain_json(&mut plain_rx)
+        .iter()
+        .any(|m| m["type"] == "game_start"));
+}
+
+#[test]
+fn the_lobby_is_told_which_rules_of_extensions_fall_away_and_who_lacks_them() {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_extra_rules(1, &names(&["mine:drag", "mine:fog"]));
+    drain_json(&mut host_rx);
+    let mut create = create("Host", None);
+    create["rules"] = json!({ "extra": { "mine:drag": "light", "mine:fog": true } });
+    rooms.handle(1, &create);
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    // Alone, the host has all of it.
+    assert!(room.get("table").is_none());
+    let room_id = room["id"].as_str().unwrap().to_owned();
+    let mut guest_rx = connect(&mut rooms, 2);
+    rooms.set_extra_rules(2, &names(&["mine:fog"]));
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Anna"}),
+    );
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(
+        room["table"],
+        json!({ "rules": [{ "kind": "mine:drag", "lacking": ["Anna"] }] })
+    );
+    // The room's own rules are still what the host chose.
+    assert_eq!(
+        room["rules"]["extra"],
+        json!({ "mine:drag": "light", "mine:fog": true })
+    );
+}
+
+/// A waiting room of a host who chose `power_ups` and `anomalies`, with the extension kinds each of them has.
+fn waiting_room_with_choice(
+    power_ups: Value,
+    anomalies: Value,
+    host_has: (&[&str], &[&str]),
+) -> (
+    RoomManager,
+    String,
+    mpsc::Receiver<crate::codec::WireMessage>,
+) {
+    crate::protocol::allow_test_power_ups();
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_power_ups(1, &names(host_has.0));
+    rooms.set_anomalies(1, &names(host_has.1));
+    drain_json(&mut host_rx);
+    let mut create = create("Host", None);
+    create["rules"] =
+        json!({ "powerUps": true, "powerUpKinds": power_ups, "anomalies": anomalies });
+    rooms.handle(1, &create);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (rooms, room_id, host_rx)
+}
+
+fn join_with(
+    rooms: &mut RoomManager,
+    conn: u64,
+    room_id: &str,
+    name: &str,
+    spectate: bool,
+    has: (&[&str], &[&str]),
+) -> mpsc::Receiver<crate::codec::WireMessage> {
+    let names = |has: &[&str]| has.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut rx = connect(rooms, conn);
+    rooms.set_power_ups(conn, &names(has.0));
+    rooms.set_anomalies(conn, &names(has.1));
+    drain_json(&mut rx);
+    rooms.handle(
+        conn,
+        &json!({"type":"join_room","roomId":room_id,"name":name,"spectate":spectate}),
+    );
+    rx
+}
+
+#[test]
+fn the_lobby_is_told_what_the_table_cannot_play_and_who_lacks_it() {
+    let (mut rooms, room_id, mut host_rx) = waiting_room_with_choice(
+        json!(["teleport", "mine:ghost", "pro:armour"]),
+        json!(["mine:wind"]),
+        (&["mine:ghost", "pro:armour"], &["mine:wind"]),
+    );
+    // Alone, the host has all of it.
+    let mut guest_rx = join_with(
+        &mut rooms,
+        2,
+        &room_id,
+        "Anna",
+        false,
+        (&["pro:armour"], &["mine:wind"]),
+    );
+    let host_room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    let guest_room = take_type(&drain_json(&mut guest_rx), "room_update")["room"].clone();
+    let expected = json!({ "powerUps": [{ "kind": "mine:ghost", "lacking": ["Anna"] }] });
+    assert_eq!(host_room["table"], expected);
+    assert_eq!(guest_room["table"], expected);
+    // The rules are what the host chose, in the lobby.
+    assert_eq!(
+        host_room["rules"]["powerUpKinds"],
+        json!(["teleport", "mine:ghost", "pro:armour"])
+    );
+
+    // Somebody in the stands who lacks the anomaly and the other power-up is named for both.
+    let mut fan_rx = join_with(&mut rooms, 3, &room_id, "Ben", true, (&[], &[]));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(
+        room["table"],
+        json!({
+            "powerUps": [
+                { "kind": "mine:ghost", "lacking": ["Anna", "Ben"] },
+                { "kind": "pro:armour", "lacking": ["Ben"] },
+            ],
+            "anomalies": [{ "kind": "mine:wind", "lacking": ["Ben"] }],
+        })
+    );
+    assert_eq!(
+        take_type(&drain_json(&mut fan_rx), "room_update")["room"]["table"],
+        room["table"]
+    );
+
+    // The one who lacks the most leaves: the note shrinks, and goes when the last one leaves.
+    rooms.handle(3, &json!({"type":"leave_room"}));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(room["table"], expected);
+    rooms.handle(2, &json!({"type":"leave_room"}));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert!(room.get("table").is_none());
+}
+
+#[test]
+fn a_cpu_does_not_count_for_the_table_and_the_game_still_starts_by_the_smallest_set() {
+    let (mut rooms, room_id, mut host_rx) = waiting_room_with_choice(
+        json!(["teleport", "mine:ghost"]),
+        json!([]),
+        (&["mine:ghost"], &[]),
+    );
+    rooms.handle(1, &add_cpu("easy"));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert!(room.get("table").is_none());
+    let mut guest_rx = join_with(&mut rooms, 2, &room_id, "Anna", false, (&[], &[]));
+    let room = take_type(&drain_json(&mut host_rx), "room_update")["room"].clone();
+    assert_eq!(
+        room["table"],
+        json!({ "powerUps": [{ "kind": "mine:ghost", "lacking": ["Anna"] }] })
+    );
+    drain_json(&mut guest_rx);
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    drain_json(&mut host_rx);
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let start = take_type(&drain_json(&mut host_rx), "game_start");
+    assert_eq!(start["rules"]["powerUpKinds"], json!(["teleport"]));
+    // The running game is not a lobby: it says nothing of the table.
+    assert!(take_type(&drain_json(&mut guest_rx), "room_update")["room"]
+        .get("table")
+        .is_none());
+}
+
+#[test]
+fn rooms_without_extension_kinds_and_a_table_that_has_them_all_carry_no_table() {
+    let (mut rooms, room_id, mut host_rx) =
+        waiting_room_with_choice(json!(["teleport"]), json!(["pinball"]), (&[], &[]));
+    join_with(&mut rooms, 2, &room_id, "Anna", false, (&[], &[]));
+    assert!(take_type(&drain_json(&mut host_rx), "room_update")["room"]
+        .get("table")
+        .is_none());
+    let (mut rooms, room_id, mut host_rx) = waiting_room_with_choice(
+        json!(["teleport", "mine:ghost"]),
+        json!(["mine:wind"]),
+        (&["mine:ghost"], &["mine:wind"]),
+    );
+    join_with(
+        &mut rooms,
+        2,
+        &room_id,
+        "Anna",
+        false,
+        (&["mine:ghost"], &["mine:wind"]),
+    );
+    assert!(take_type(&drain_json(&mut host_rx), "room_update")["room"]
+        .get("table")
+        .is_none());
+}
+
+/// A table for the game-mode tests: connection 1 has the modes in `host_has` and creates a room of `mode`; the room's id comes back
+/// with the manager and the host's receiver (empty when the room was refused).
+fn room_of_mode(
+    mode: &str,
+    host_has: &[&str],
+) -> (
+    RoomManager,
+    Option<String>,
+    mpsc::Receiver<crate::codec::WireMessage>,
+) {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    rooms.set_game_modes(
+        1,
+        &host_has.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+    );
+    drain_json(&mut host_rx);
+    let mut message = create("Host", None);
+    message["gameMode"] = json!(mode);
+    rooms.handle(1, &message);
+    let sent = drain_json(&mut host_rx);
+    let id = sent
+        .iter()
+        .rev()
+        .find(|m| m["type"] == "room_update")
+        .and_then(|m| m["room"]["id"].as_str().map(str::to_owned));
+    let sent_error = sent.iter().any(|m| m["type"] == "error");
+    assert_eq!(id.is_some(), !sent_error);
+    (rooms, id, host_rx)
+}
+
+#[test]
+fn a_room_of_an_extensions_mode_needs_a_mode_the_operator_named_and_a_host_that_has_it() {
+    // Not in the operator's list: refused, even from a client that claims it.
+    let (_, id, _) = room_of_mode("made:up", &["made:up"]);
+    assert!(id.is_none());
+    // In the list, but the host's client never said it has it.
+    let (_, id, _) = room_of_mode("mine:orbit", &[]);
+    assert!(id.is_none());
+    // Both: the room is made and carries the mode.
+    let (mut rooms, id, mut host_rx) = room_of_mode("mine:orbit", &["mine:orbit"]);
+    assert!(id.is_some());
+    let mut guest_rx = connect(&mut rooms, 2);
+    drain_json(&mut guest_rx);
+    rooms.handle(2, &json!({"type":"lobby"}));
+    let lobby = take_type(&drain_json(&mut guest_rx), "lobby_update");
+    assert_eq!(lobby["rooms"][0]["gameMode"], "mine:orbit");
+    // The game's own modes are everybody's.
+    let (_, id, _) = room_of_mode("solar", &[]);
+    assert!(id.is_some());
+    drain_json(&mut host_rx);
+}
+
+#[test]
+fn a_client_without_an_extensions_mode_can_neither_join_nor_watch_its_room() {
+    let (mut rooms, id, mut host_rx) = room_of_mode("mine:orbit", &["mine:orbit"]);
+    let room_id = id.unwrap();
+    let mut plain_rx = connect(&mut rooms, 2);
+    drain_json(&mut plain_rx);
+    for join in [
+        json!({"type":"join_room","roomId":room_id,"name":"Plain"}),
+        json!({"type":"join_room","roomId":room_id,"name":"Plain","spectate":true}),
+    ] {
+        rooms.handle(2, &join);
+        let sent = drain_json(&mut plain_rx);
+        assert_eq!(
+            take_type(&sent, "error")["message"],
+            crate::protocol::NO_GAME_MODE,
+            "{join}"
+        );
+    }
+    assert!(drain_json(&mut host_rx)
+        .iter()
+        .all(|m| m["type"] != "room_update"));
+    // A client that has the mode joins; so does one that claims a mode the relay never heard of (the claim is dropped, not an error).
+    let mut guest_rx = connect(&mut rooms, 3);
+    rooms.set_game_modes(3, &["mine:orbit".to_string(), "made:up".to_string()]);
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"Guest"}),
+    );
+    assert!(drain_json(&mut guest_rx)
+        .iter()
+        .any(|m| m["type"] == "room_update"));
+    assert!(rooms
+        .net
+        .has_game_mode(3, crate::wire::GameMode::Extension("mine:orbit")));
+    assert!(!rooms
+        .net
+        .has_game_mode(3, crate::wire::GameMode::Extension("made:up")));
+}
+
+#[test]
+fn a_host_changes_a_room_to_an_extensions_mode_only_when_everybody_at_the_table_has_it() {
+    let (mut rooms, id, mut host_rx) = room_of_mode("classic", &["mine:orbit"]);
+    let room_id = id.unwrap();
+    let mut guest_rx = connect(&mut rooms, 2);
+    drain_json(&mut guest_rx);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Plain"}),
+    );
+    drain_json(&mut host_rx);
+    let change = json!({"type":"set_rules","rules":{"rounds":3},"gameMode":"mine:orbit"});
+    rooms.handle(1, &change);
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        crate::protocol::NO_GAME_MODE_AT_TABLE
+    );
+    assert_eq!(
+        rooms.rooms[&room_id].game_mode,
+        crate::wire::GameMode::Classic
+    );
+    // Once the guest has it, the room changes.
+    rooms.set_game_modes(2, &["mine:orbit".to_string()]);
+    rooms.handle(1, &change);
+    assert_eq!(
+        rooms.rooms[&room_id].game_mode,
+        crate::wire::GameMode::Extension("mine:orbit")
+    );
+}
+
+#[test]
+fn a_tournament_level_never_plays_an_extensions_mode() {
+    crate::protocol::allow_test_power_ups();
+    let rules = json!({"rounds": 3});
+    assert!(crate::command::parse_stage(&json!({"gameMode":"solar","rules":rules})).is_some());
+    assert!(crate::command::parse_stage(&json!({"gameMode":"mine:orbit","rules":rules})).is_none());
 }

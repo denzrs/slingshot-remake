@@ -1,8 +1,11 @@
 import { AIM } from './config';
-import { normalizeAngle, simulateShot, simulateStyledShot, type ShotEnd, type ShotGate, type ShotRules, type StyledShotOutcome, type World } from './physics';
+import { normalizeAngle, simulateShot, simulateStyledShot, type ShotEnd, type ShotGate, type ShotOutcome, type ShotRules, type StyledShotOutcome, type World } from './physics';
 import { gaussian, type Rng } from './rng';
 
-export type CpuLevel = 'easy' | 'medium' | 'hard' | 'hawking';
+import { cpuBase, cpuLevelDefinition, cpuLevelPlan, reranked, type BuiltinCpuLevel, type CpuBase, type CpuLevel } from './cpu-levels';
+
+/** The game's four levels and, named `<extension id>:<id>`, the ones an extension adds (`cpu-levels.ts`). */
+export type { CpuLevel };
 
 export interface Aim {
   angle: number;
@@ -30,7 +33,7 @@ interface CpuProfile {
   pickupAppetite: number;
 }
 
-export const CPU_PROFILES: Readonly<Record<Exclude<CpuLevel, 'hawking'>, Readonly<CpuProfile>>> = {
+export const CPU_PROFILES: Readonly<Record<CpuBase, Readonly<CpuProfile>>> = {
   // Kepler: lazy and lucky. Goes for whoever is nearest, tolerates risk, learns slowly.
   easy: { angle: 7, power: 7, decay: 0.85, selfMargin: 20, powerFrugality: 0, optimizeHitPower: false, distanceBias: 0.25, grudge: 0, pickupAppetite: 0 },
   // Newton: efficient and the sorest loser. Wastes no power, keeps a level head, remembers every hit longest.
@@ -89,6 +92,8 @@ export interface PlanOptions {
   pierce?: boolean;
   /** Plasma: the CPU's shot is hard to bend and ignores clouds, so the search flies it that way. */
   plasma?: boolean;
+  /** An extension power-up the CPU has armed (`mine:ghost`): the search flies every candidate with that rider, so its mechanic acts in the plan as it will in the shot. */
+  rider?: string | null;
 }
 
 /** The cost of an armor-piercing shot that wrecks an enemy cannon but kills nobody: just short of a miss that touched, far from a hit. */
@@ -104,8 +109,17 @@ const OWN_WRECK_COST = 0.4;
 const WRECK_BONUS = 0.3;
 
 /** Planning cost: 0 or below means a hit, lower power is slightly preferred among hits. */
-function evaluate(world: World, shooter: number, aim: Aim, rules: ShotRules, friends: readonly number[], profile: Readonly<CpuProfile>, gates: readonly ShotGate[], pierce: boolean, plasma: boolean): number {
-  const { end, closest, selfClosest, gates: passed, pierced, wrecked, cannonClosest } = simulateShot(world, shooter, aim.angle, aim.power, rules, friends, gates, pierce, plasma);
+function evaluate(world: World, shooter: number, aim: Aim, rules: ShotRules, friends: readonly number[], profile: Readonly<CpuProfile>, gates: readonly ShotGate[], pierce: boolean, plasma: boolean, rider: string | null, rate: Rater | null): number {
+  const flight = simulateShot(world, shooter, aim.angle, aim.power, rules, friends, gates, pierce, plasma, rider);
+  const cost = costOfFlight(world, shooter, aim, flight, friends, profile);
+  return rate ? rate(aim, flight, cost) : cost;
+}
+
+/** A level of an extension that re-ranks the candidates: given the flight and the planner's own cost, the cost to use. Null for the game's own levels, which pay nothing for it. */
+type Rater = (aim: Aim, flight: ShotOutcome, cost: number) => number;
+
+function costOfFlight(world: World, shooter: number, aim: Aim, flight: ShotOutcome, friends: readonly number[], profile: Readonly<CpuProfile>): number {
+  const { end, closest, selfClosest, gates: passed, pierced, wrecked, cannonClosest } = flight;
   // An armor-piercing shot kills what it goes through and flies on, so its end state alone would read as a miss.
   const onFriend = (ship: number): boolean => ship === shooter || friends.includes(ship);
   if ((end.kind === 'ship' && onFriend(end.ship)) || pierced.some(onFriend)) return 1e6;
@@ -134,11 +148,15 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   const { rng, rules } = opts;
   const maxPower = opts.maxPower ?? AIM.MAX_POWER;
   const fixedPower = opts.fixedPower === null ? null : Math.min(opts.fixedPower, maxPower);
-  const hawking = opts.level === 'hawking';
-  const profile = opts.level === 'hawking' ? HAWKING_PROFILE : CPU_PROFILES[opts.level];
+  // A level of an extension is a built-in one (its base) with some numbers changed; a level this build does not know plays as medium.
+  const base: BuiltinCpuLevel = cpuBase(opts.level);
+  const hawking = base === 'hawking';
+  const extra = base === opts.level ? null : cpuLevelDefinition(opts.level);
+  const { effort: planEffort, lookahead: planLookahead, focus: planFocus, ...planNumbers } = (extra && cpuLevelPlan(opts.level)) || {};
+  const profile: Readonly<CpuProfile> = hawking ? HAWKING_PROFILE : extra ? { ...CPU_PROFILES[base as CpuBase], ...planNumbers } : CPU_PROFILES[base as CpuBase];
   const optimizeHitPower = opts.optimizeHitPower ?? profile.optimizeHitPower;
   // Ordinary CPUs retain their cheap horizon; Hawking searches full-length trick shots.
-  const planRules: ShotRules = { ...rules, timeLimit: hawking ? rules.timeLimit : Math.min(rules.timeLimit, opts.lookahead ?? 12) };
+  const planRules: ShotRules = { ...rules, timeLimit: hawking ? rules.timeLimit : Math.min(rules.timeLimit, opts.lookahead ?? 12, planLookahead ?? Infinity) };
   const randomPower = () => fixedPower ?? Math.min(maxPower, 15 + rng() * 85);
 
   type Candidate = Aim & { cost: number; style?: StyledShotOutcome };
@@ -146,7 +164,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   const self = world.ships[shooter];
   function reportDecision(searched: Candidate | null, launch: Aim): void {
     if (!opts.onDecision) return;
-    const predicted = simulateShot(world, shooter, launch.angle, launch.power, rules, friends, [], opts.pierce ?? false, opts.plasma ?? false);
+    const predicted = simulateShot(world, shooter, launch.angle, launch.power, rules, friends, [], opts.pierce ?? false, opts.plasma ?? false, opts.rider ?? null);
     opts.onDecision({
       level: opts.level,
       attempt: opts.attempt,
@@ -162,10 +180,24 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   const friends = opts.friends ?? [];
   const pierce = opts.pierce ?? false;
   const plasma = opts.plasma ?? false;
+  const rider = opts.rider ?? null;
   const grudgeTarget = opts.grudgeTarget ?? null;
   // A pickup the CPU ignores (a preview) is not worth aiming at, so the caller filters those out.
   const gates = opts.pickups ?? [];
-  const evaluateAim = (aim: Aim): number => evaluate(world, shooter, aim, planRules, friends, profile, gates, pierce, plasma);
+  // A level of an extension may re-rank the candidates it flies; the game's own levels have no rater and pay nothing for it.
+  const scoreShot = extra?.scoreShot;
+  const rate: Rater | null = scoreShot
+    ? (aim, flight, cost) => reranked(cost, scoreShot({ world, shooter, level: opts.level, attempt: opts.attempt, friends }, {
+        aim,
+        hit: cost < 0,
+        end: flight.end.kind,
+        closest: flight.closest,
+        selfClosest: flight.selfClosest,
+        pickups: flight.gates.length,
+        wrecked: flight.wrecked.length,
+      }))
+    : null;
+  const evaluateAim = (aim: Aim): number => evaluate(world, shooter, aim, planRules, friends, profile, gates, pierce, plasma, rider, rate);
   /** Whether one of these ships is the shooter or a teammate: a hit on one of them is a blunder to avoid. */
   const onFriend = (ship: number): boolean => ship === shooter || friends.includes(ship);
   /** Whether a styled flight killed anybody (a plain hit, or a hull it went through with armor piercing). */
@@ -174,7 +206,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   const blundered = (s: StyledShotOutcome): boolean => (s.end.kind === 'ship' && onFriend(s.end.ship)) || s.pierced.some(onFriend);
   function* candidate(aim: Aim): Generator<void, Candidate> {
     if (!hawking) return { ...aim, cost: evaluateAim(aim) };
-    const style = yield* simulateStyledShot(world, shooter, aim.angle, aim.power, planRules, friends, pierce, plasma);
+    const style = yield* simulateStyledShot(world, shooter, aim.angle, aim.power, planRules, friends, pierce, plasma, rider);
     const risk = style.selfClosest < profile.selfMargin ? (profile.selfMargin - style.selfClosest) * 20 : 0;
     const cost = blundered(style) ? 1e6 : killed(style) ? -1 + aim.power * (1 / 1000 + profile.powerFrugality) + risk : style.closest + risk;
     return { ...aim, cost, style };
@@ -192,20 +224,36 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
     if (hitDifference) return hitDifference;
     return sb.swingbys - sa.swingbys || sb.flightTime - sa.flightTime || sb.pathLength - sa.pathLength || a.cost - b.cost;
   };
+  // A level of an extension may name the enemy it wants this shot; the game's own levels have none (null matches no seat).
+  const focusTarget = extra?.chooseTarget
+    ? extra.chooseTarget({
+        world,
+        shooter,
+        level: opts.level,
+        attempt: opts.attempt,
+        friends,
+        grudgeTarget,
+        enemies: world.ships
+          .flatMap((ship, i) => (i === shooter || !ship.alive || friends.includes(i) ? [] : [{ id: i, x: ship.x, y: ship.y, distance: Math.hypot(ship.x - self.x, ship.y - self.y) }]))
+          .sort((a, b) => a.distance - b.distance || a.id - b.id),
+      })
+    : null;
   const directs = world.ships
     .flatMap((t, i) => (i === shooter || !t.alive || friends.includes(i)) ? [] : [{
       angle: normalizeAngle((Math.atan2(-(t.y - self.y), t.x - self.x) * 180) / Math.PI),
       // Personality weight for the sweep: 1 for a plain enemy, less the farther away (Kepler
       // is lazy), and a fixed premium for whoever hit this CPU last (Newton holds grudges).
       weight: Math.max(0.1, 1 - profile.distanceBias * Math.hypot(t.x - self.x, t.y - self.y) / 100)
-        + (grudgeTarget === i ? profile.grudge : 0),
+        + (grudgeTarget === i ? profile.grudge : 0)
+        + (focusTarget === i ? planFocus ?? 3 : 0),
     }])
   if (directs.length === 0) {
     const launch = { angle: rng() * 360, power: randomPower() };
     reportDecision(null, launch);
     return launch;
   }
-  const effort = opts.effort ?? 1;
+  // A level of an extension can only think less than its base (its effort is at most 1), never more.
+  const effort = (opts.effort ?? 1) * (planEffort ?? 1);
   const samples = Math.round(260 * effort);
   // The sweep picks its targets by personality: near ones for Kepler, grudged ones for Newton.
   // Uniform weights cycle through the enemies exactly like the original sweep, keeping the
@@ -267,7 +315,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
     if (hawking && compare(local, best) < 0) best = local;
   }
 
-  const err = opts.level === 'hawking' ? HAWKING_PROFILE : CPU_PROFILES[opts.level];
+  const err = profile;
   const scale = Math.pow(err.decay, opts.attempt);
   const launch = {
     angle: normalizeAngle(best.angle + gaussian(rng) * err.angle * scale),

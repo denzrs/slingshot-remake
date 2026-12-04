@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, loadSettings } from '../../src/data/settings';
+import { DEFAULT_SETTINGS } from '../../src/data/settings';
+import { loadSettings } from '../../src/data/settings-store';
 import { AIM } from '../../src/sim/config';
 import type { RoomRules } from '../../src/net/net';
 import { rulesOf } from '../../src/data/roomRules';

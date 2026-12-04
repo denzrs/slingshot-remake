@@ -1,6 +1,8 @@
+import { allAnomalies, type AnyAnomaly } from '../sim/anomalies';
 import { AIM, ANOMALIES, EDGE_MODES, GRACE, MAYHEM, TRAIL_FADE, isEdgeMode, type Anomaly, type EdgeMode } from '../sim/config';
 import { CLASSIC_FAMILY, type GameMode } from '../sim/modes';
-import { POWER_UP, POWER_UP_KINDS, type PowerUpKind } from '../sim/powerups';
+import { copyExtra, extraFrom, type ExtraRuleValue } from './extraRules';
+import { allPowerUps, POWER_UP, POWER_UP_KINDS, type AnyPowerUp } from '../sim/powerups';
 
 export const KILLCAM_MODES = ['auto', 'off', 'every', 'round'] as const;
 export type KillcamMode = (typeof KILLCAM_MODES)[number];
@@ -36,6 +38,11 @@ export interface SetRule<T> {
   options: readonly T[];
   /** The set is never empty. */
   nonEmpty: boolean;
+  /**
+   * What may be chosen in this build, where that is more than the options the contract records: a rule whose kinds extensions can
+   * add (the power-ups). The options stay what the relay knows by default; the relay's own list says what an online room may use.
+   */
+  live?: () => readonly T[];
   modes?: readonly GameMode[];
 }
 
@@ -44,7 +51,10 @@ export type RuleSpec = FlagRule | ChoiceRule<number | string> | SetRule<string>;
 const flag = (value: boolean, modes?: readonly GameMode[]): FlagRule => ({ kind: 'flag', default: value, modes });
 const numbers = (value: number, options: readonly number[], accepts?: { min: number; max: number }): ChoiceRule<number> => ({ kind: 'choice', default: value, options, accepts });
 const words = <T extends string>(value: T, options: readonly T[]): ChoiceRule<T> => ({ kind: 'choice', default: value, options });
-const kinds = <T extends string>(value: readonly T[], options: readonly T[], nonEmpty = false): SetRule<T> => ({ kind: 'set', default: value, options, nonEmpty });
+const kinds = <T extends string>(value: readonly T[], options: readonly T[], nonEmpty = false, live?: () => readonly T[]): SetRule<T> => ({ kind: 'set', default: value, options, nonEmpty, live });
+
+/** What a set rule may hold in this build. */
+export const choicesOf = <T extends string>(spec: SetRule<T>): readonly T[] => spec.live?.() ?? spec.options;
 
 /**
  * The rules of a game, declared once: what a room is set up with, and the match part of the local settings. They are sent over the
@@ -93,21 +103,28 @@ export const RULES = {
   /** Pickups float on the field, and a shot that flies past one takes it (preview, teleport or splitter). */
   powerUps: flag(false),
   /** Power-ups: the kinds that may turn up (never empty), and how many pickups lie on the field at once. */
-  powerUpKinds: kinds<PowerUpKind>(POWER_UP_KINDS, POWER_UP_KINDS, true),
+  powerUpKinds: kinds<AnyPowerUp>(POWER_UP_KINDS, POWER_UP_KINDS, true, allPowerUps),
   powerUpAmount: numbers(POWER_UP.DEFAULT_AMOUNT, POWER_UP.AMOUNTS),
   /** The anomalies the match plays by, in their usual order: any of them, all of them or none. */
-  anomalies: kinds<Anomaly>([], ANOMALIES),
+  anomalies: kinds<AnyAnomaly>([], ANOMALIES, false, allAnomalies),
 } satisfies Record<string, RuleSpec>;
 
 type ValueOf<S> = S extends FlagRule ? boolean : S extends ChoiceRule<infer T> ? T : S extends SetRule<infer T> ? T[] : never;
 
-/** What a room is set up with, and the match part of the local settings: one value for every rule of the table. */
-export type RoomRules = { -readonly [K in keyof typeof RULES]: ValueOf<(typeof RULES)[K]> };
+/** One value for every rule of the table. */
+export type TableRules = { -readonly [K in keyof typeof RULES]: ValueOf<(typeof RULES)[K]> };
 
-/** Every rule, in the order they are kept in. */
-export const RULE_KEYS = Object.keys(RULES) as (keyof RoomRules)[];
+/**
+ * What a room is set up with, and the match part of the local settings: one value for every rule of the table, and `extra`, the
+ * values of the rules extensions added (`extraRules.ts`). `extra` is not part of the table and not in the relay's contract: it holds
+ * only the rules whose value differs from the default (a rule that is missing has its default), and is left out when none does.
+ */
+export type RoomRules = TableRules & { extra?: Record<string, ExtraRuleValue> };
 
-export const specOf = (key: keyof RoomRules): RuleSpec => RULES[key];
+/** Every rule of the table, in the order they are kept in. */
+export const RULE_KEYS = Object.keys(RULES) as (keyof TableRules)[];
+
+export const specOf = (key: keyof TableRules): RuleSpec => RULES[key];
 
 /** The standard rules: what a game starts with until somebody changes them. */
 export const DEFAULT_ROOM_RULES: Readonly<RoomRules> = Object.fromEntries(RULE_KEYS.map((key) => {
@@ -119,6 +136,8 @@ export const DEFAULT_ROOM_RULES: Readonly<RoomRules> = Object.fromEntries(RULE_K
 export function rulesOf(source: RoomRules): RoomRules {
   const rules: Record<string, unknown> = {};
   for (const key of RULE_KEYS) rules[key] = Array.isArray(source[key]) ? [...(source[key] as unknown[])] : source[key];
+  const extra = copyExtra(source.extra);
+  if (extra) rules.extra = extra;
   return rules as unknown as RoomRules;
 }
 
@@ -131,13 +150,13 @@ export const defaultRoomRules = (): RoomRules => rulesOf(DEFAULT_ROOM_RULES);
 /** A saved set of values for a rule with several: only legal ones, each once, in the usual order; null when it is not a list or may not be empty. */
 function setFrom(spec: SetRule<string>, value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
-  const chosen = spec.options.filter((option) => value.includes(option));
+  const chosen = choicesOf(spec).filter((option) => value.includes(option));
   return chosen.length || !spec.nonEmpty ? chosen : null;
 }
 
 /** A saved list of anomalies: only known ones, each once, in the usual order. Anything else is none. */
-export function anomaliesFrom(value: unknown): Anomaly[] {
-  return Array.isArray(value) ? ANOMALIES.filter((anomaly) => value.includes(anomaly)) : [];
+export function anomaliesFrom(value: unknown): AnyAnomaly[] {
+  return Array.isArray(value) ? allAnomalies().filter((anomaly) => value.includes(anomaly)) : [];
 }
 
 /** Whether a value is a legal one for the rule: what the relay accepts. */
@@ -148,7 +167,7 @@ export function isLegal(spec: RuleSpec, value: unknown): boolean {
     case 'choice':
       return spec.options.some((option) => option === value) || (!!spec.accepts && Number.isInteger(value) && (value as number) >= spec.accepts.min && (value as number) <= spec.accepts.max);
     case 'set':
-      return Array.isArray(value) && new Set(value).size === value.length && value.every((v) => spec.options.includes(v)) && (!spec.nonEmpty || value.length > 0);
+      return Array.isArray(value) && new Set(value).size === value.length && value.every((v) => choicesOf(spec).includes(v)) && (!spec.nonEmpty || value.length > 0);
   }
 }
 
@@ -166,5 +185,8 @@ export function roomRulesFrom(saved: Partial<RoomRules> | undefined): RoomRules 
     if (spec.kind === 'set') rules[key] = setFrom(spec, value) ?? [...spec.default];
     else rules[key] = isLegal(spec, value) ? value : spec.default;
   }
+  // The rules of extensions: only those this build has, at legal values.
+  const extra = extraFrom(old.extra);
+  if (Object.keys(extra).length) rules.extra = extra;
   return rules as unknown as RoomRules;
 }

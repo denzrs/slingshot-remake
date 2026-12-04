@@ -1,0 +1,408 @@
+import type { ExtraRuleDefinition, ExtraRuleValue } from '../data/extraRules';
+import type { Palette } from '../data/palette';
+import type { Settings } from '../data/settings';
+import type { FieldLayer } from '../render/field-layers';
+import type { ShipDesign } from '../render/ship-designs';
+import type { LookRegistration } from '../render/looks';
+import type { Look } from '../data/look';
+import type { Fx } from '../render/extension-fx';
+import type { PlanetStyleRegistration } from '../render/planet-style-art';
+import type { SunKindRegistration } from '../render/sun-kinds';
+import type { SoundSpec } from '../platform/sound-registry';
+import type { LanguagePack, LocalizedText } from '../platform/i18n';
+import type { CpuLevelDefinition } from '../sim/cpu-levels';
+import type { Mechanic } from '../sim/mechanics';
+import type { ObjectData, ObjectGenerator, ObjectKind } from '../sim/objects';
+import type { ShotEnd, ShotNote } from '../sim/physics';
+import type { PowerUpDefinition } from '../sim/powerups';
+import type { PowerUpLook } from '../render/powerup-art';
+import type { AnomalyLook } from '../render/anomaly-art';
+import type { AnomalyDefinition } from '../sim/anomalies';
+import type { BonusDefinition } from '../game/bonuses';
+import type { GameEvent, GameModeDefinition, Match, Mode } from '../game';
+import type { GameMode } from '../sim/modes';
+import type { Screen } from '../ui/menu/menu';
+import type { App } from '../ui/screens';
+import type { HelpPage, PreviewHook } from '../ui/screens/extension-help';
+
+/**
+ * What an extension may use is on this page. The shape is experimental: it can change between versions, and an
+ * extension written against it is rebuilt with the game.
+ */
+
+/**
+ * A line of text in both languages the game is written in, and any other by its code (`{ de, en, nl }`): the text of the
+ * language in force, otherwise English, then German (`localized`).
+ */
+export type LocalText = LocalizedText;
+
+/** What an observer is told about a player: enough to name them and colour a line. */
+export interface PlayerInfo {
+  readonly id: number;
+  readonly name: string;
+  readonly color: string;
+  /** The team in a team game, null in free for all. */
+  readonly team: number | null;
+  readonly cpu: boolean;
+}
+
+/** A match as an observer sees it: it can listen and look, not change anything. */
+export interface MatchView {
+  readonly mode: Mode;
+  /** The players now (a seat's name and colour are fixed for the whole match). */
+  players(): readonly PlayerInfo[];
+  /** Listen to the match's events (`GameEvent`). Listeners go when the match does. */
+  on(listener: (event: GameEvent) => void): void;
+}
+
+export interface ObserverContext {
+  match: MatchView;
+  /** A layer over the field that lets every click through: show what you have in here. Removed with the match. */
+  overlay: HTMLElement;
+}
+
+/**
+ * An extension is a plain object with an id, a name and any of three things it can do:
+ *
+ * - `observe`: look at every match that starts and show something about it (an overlay, a counter). It reads, it never
+ *   changes the game, so nothing it does can go out of step online.
+ * - `page`: add a card to the launcher that opens a page of the menu.
+ * - `mode`: add a card to the launcher that starts a match of its own, a subclass of one of the game's matches.
+ *
+ * Extensions are put into the build, never loaded from an address at run time: add a file to `src/extensions/local/`
+ * that exports one as its default (`docs/extensions.md`).
+ */
+export type { Fx, ShotNote, SoundSpec };
+
+/** A shot an effect handler is told about: who fired it, in whose colour, and where it is and where it is heading (field units). */
+export interface FxShot {
+  /** The seat that fired it. */
+  player: number;
+  /** That seat's colour. */
+  color: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+/**
+ * Effects and sounds for a power-up of an extension, on the display side only: each handler gets an `Fx` (a few pieces to draw with
+ * and `fx.sound`) and what happened. They never change the match, and every client that has the extension derives them the same way
+ * from what the game sends anyway, so an online guest sees and hears what the host does (a client without the extension sees the
+ * game's own pickup and none of the rest). A handler that throws is named once on the console and left out; nothing runs while
+ * the player has no handler registered.
+ *
+ * The three that answer a pickup on the field (`spawn`, `fade`, `pickup`) may return `'replace'` to leave out the game's own effect and
+ * sound for it (a pickup's burst and chirp); without it theirs happens as well.
+ */
+export interface PowerUpEffects {
+  /** The pickup appeared on the field. */
+  spawn?(fx: Fx, at: { x: number; y: number }): void | 'replace';
+  /** The pickup ran out before anybody took it. */
+  fade?(fx: Fx, at: { x: number; y: number }): void | 'replace';
+  /** A ship took it: where it lay, and the ship (its seat, colour and place). */
+  pickup?(fx: Fx, taken: { x: number; y: number; player: number; color: string; ship: { x: number; y: number } }): void | 'replace';
+  /** A shot that carries it left the ship. */
+  fire?(fx: Fx, shot: FxShot): void;
+  /** The flight of a shot that carried it is over: how it ended (`ShotEnd['kind']`: ship, planet, hole, lost, timeout, …), where. */
+  end?(fx: Fx, shot: FxShot, end: ShotEnd['kind']): void;
+  /** Its mechanic called `shot.note(kind, value)`: a plain record at the shot's place (`ShotNote`). */
+  note?(fx: Fx, note: ShotNote, shot: FxShot): void;
+}
+
+/**
+ * Effects and sounds for an anomaly of an extension, in every match that chose it (same rules as `PowerUpEffects`). `fire`, `end` and
+ * `note` are told about every shot of such a match.
+ */
+export interface AnomalyEffects {
+  /** The alarm that opens the match (and every round of a Mayhem match): the size of the field, to place something in it. */
+  alert?(fx: Fx, field: { width: number; height: number }): void;
+  fire?(fx: Fx, shot: FxShot): void;
+  end?(fx: Fx, shot: FxShot, end: ShotEnd['kind']): void;
+  note?(fx: Fx, note: ShotNote, shot: FxShot): void;
+}
+
+/** A power-up an extension adds: what it does (`PowerUpDefinition` without the id's prefix) and how it looks. */
+export interface ExtensionPowerUp extends Omit<PowerUpDefinition, 'id'>, Omit<PowerUpLook, 'name'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  name: LocalText;
+  /** What it shows and sounds on the display (see `PowerUpEffects`). */
+  effects?: PowerUpEffects;
+  /** What it does, for the help: a few sentences in both languages, plain text (at most 420 characters each). Without it the help lists the name only. */
+  help?: LocalText;
+  /** Scripts the help's scene of it (`PreviewScene`); without it the help shows a plain shot and one that carries it, side by side. */
+  preview?: PreviewHook;
+}
+
+/** An anomaly an extension adds: what it does (`AnomalyDefinition` without the id's prefix) and how it looks. */
+export interface ExtensionAnomaly extends Omit<AnomalyDefinition, 'id'>, Omit<AnomalyLook, 'name' | 'hint'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  name: LocalText;
+  /** What it does, in a sentence. */
+  hint: LocalText;
+  /** What it shows and sounds on the display (see `AnomalyEffects`). */
+  effects?: AnomalyEffects;
+  /** What it does, for the help: a few sentences in both languages, plain text (at most 420 characters each), after the hint. */
+  help?: LocalText;
+  /** Scripts the help's scene of it (`PreviewScene`); without it the help shows a plain shot and one flown under the anomaly, side by side. */
+  preview?: PreviewHook;
+}
+
+/** An extra an extension adds to the Wertung: `BonusDefinition` with the name of its own (the extension's id goes in front of it). */
+export interface ExtensionBonus extends Omit<BonusDefinition, 'id'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+}
+
+/**
+ * A CPU level an extension adds: `CpuLevelDefinition` with the name of its own (the extension's id goes in front of it). `plan` is plain
+ * data that tunes the planner within bounds (`CPU_PLAN_BOUNDS`), `chooseTarget` and `scoreShot` are pure hooks that re-rank what it found.
+ */
+export interface ExtensionCpuLevel extends Omit<CpuLevelDefinition, 'id'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+}
+
+/** A kind of world an extension adds: `PlanetStyleRegistration` with a name of its own and a weight that may be left out (never by itself). */
+export interface ExtensionPlanetStyle extends Omit<PlanetStyleRegistration, 'id' | 'weight'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  weight?: number;
+}
+
+/** A kind of sun an extension adds: `SunKindRegistration` with a name of its own. */
+export interface ExtensionSunKind extends Omit<SunKindRegistration, 'id'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+}
+
+/** A look an extension adds: `LookRegistration` with the name of its own and a title in both languages. */
+export interface ExtensionLook extends Omit<LookRegistration, 'id' | 'title' | 'extends'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  title: LocalText;
+  extends?: Look;
+}
+
+/**
+ * A game mode an extension adds (`docs/extensions.md`): a game like Classic, Event Horizon or the Solar System, named `<extension id>:<id>`, played
+ * offline and in rooms. It is built on one of the game's own modes (`family`) and its match is a subclass of that mode's, so a room runs it as
+ * any other: the host plays the match and the guests follow its state. It changes what is scored and how a round goes, never how a shot flies.
+ */
+export interface ExtensionGameMode extends Omit<GameModeDefinition, 'id' | 'title' | 'hint'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  title: LocalText;
+  /** What it is, in a sentence: on its card and in the room list. */
+  hint: LocalText;
+  family: GameMode;
+}
+
+/**
+ * A rule an extension adds to the rules of a game (`docs/extensions.md`): a switch, a choice or a set, named `<extension id>:<id>`. It is
+ * on the rules page and in the room's rules, saved with the settings and the presets. Its value reaches a flight as
+ * `shot.rules.extraRules['<extension id>:<id>']` when it differs from the default (the mechanic reads it there).
+ */
+export interface ExtensionRule extends Omit<ExtraRuleDefinition, 'id' | 'group'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  /** The block of the rules page it is listed in; the twists when left out. */
+  group?: ExtraRuleDefinition['group'];
+  /**
+   * What the rule does to a flight: the stages of a mechanic, without a name and without `applies`. It acts in every shot of a match
+   * whose rules give the rule a value for which `acts` is true. A mechanic of a rule acts in an online game too, once the relay has
+   * been told about the rule and every client at the table has it (the table plays by the smallest set).
+   */
+  mechanic?: Omit<Mechanic, 'id' | 'applies' | 'source'>;
+  /** Whether the mechanic acts at this value. By default: a switch when it is on, a choice when it is not the default, a set when it is not empty. */
+  acts?(value: ExtraRuleValue): boolean;
+  /**
+   * Objects this rule lays on the worlds of the matches whose rules give it a value for which `acts` is true: one generator or several, told
+   * the value. This is how objects reach an online game: the rule is on only when every client at the table has it, so the world every
+   * client flies has only objects every client has (`docs/extensions.md`).
+   */
+  objects?(value: ExtraRuleValue): ObjectGenerator | readonly ObjectGenerator[];
+}
+
+/** A kind of object an extension adds to the world (`ObjectKind` with the name of its own and a name in both languages). */
+export interface ExtensionWorldObject<D extends ObjectData = ObjectData> extends Omit<ObjectKind<D>, 'id' | 'name'> {
+  /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
+  id: string;
+  name: LocalText;
+}
+
+/** A cosmetic an extension adds, by the name of its own (lower case, digits and hyphens; the extension's id goes in front of it) and a name in both languages. */
+interface ExtensionCosmetic {
+  id: string;
+  name: LocalText;
+}
+
+/** A drawn cosmetic: SVG path data on a 24 × 24 grid, one string per shape; cut-outs are holes (drawn even-odd), tinted in the colour around it. */
+interface ExtensionShape extends ExtensionCosmetic {
+  paths: string[];
+}
+
+export type ExtensionAvatar = ExtensionShape;
+export type ExtensionEmblem = ExtensionShape;
+export type ExtensionRoomSymbol = ExtensionShape;
+export interface ExtensionRoomColor extends ExtensionCosmetic {
+  /** `#rrggbb` */
+  color: string;
+}
+
+export interface Extension {
+  /** Lower case, digits and hyphens: it is the name in `?ext=` and the key of the extension's layer. */
+  id: string;
+  title: LocalText;
+  description: LocalText;
+  /** Off until the page address asks for it with `?ext=id`. The extensions included as examples are. */
+  optIn?: boolean;
+  /**
+   * A feature name that must be unlocked on this device for the extension to be on (`platform().entitlements`): a build or a
+   * host application says which are. Without it the extension is on for everybody.
+   */
+  requires?: string;
+  observe?(context: ObserverContext): void | (() => void);
+  page?: {
+    hint: LocalText;
+    open(app: App): Screen;
+  };
+  /**
+   * Colour sets for the players, by name: added to the game when it starts, and chosen with `choosePalette`. The colour-blind
+   * setting always wins over a chosen set. A set that is not well formed is left out, with a message on the console.
+   */
+  palettes?: Record<string, Palette>;
+  /** Ship designs: added when the game starts, and put on seats with `chooseShipDesigns`. */
+  ships?: ShipDesign[];
+  /**
+   * Avatars of your own, named `<extension id>:<id>`: the symbol a player shows in an online game, drawn in the player's colour from SVG
+   * `paths` on a 24 × 24 grid like the game's own. The picker offers the ones this client has. Others see it only when they have the extension
+   * too; a client without it draws a neutral avatar of the game's in its place and is never refused for it. Online the relay's operator must
+   * name it (`EXTRA_AVATARS`), or it is refused (see `docs/extensions.md`).
+   */
+  avatars?: ExtensionAvatar[];
+  /** Emblems of your own for tournament teams (same rules as `avatars`; `EXTRA_EMBLEMS`). */
+  emblems?: ExtensionEmblem[];
+  /** Symbols of your own for a room in the lobby (same rules as `avatars`; `EXTRA_ROOM_SYMBOLS`). */
+  roomSymbols?: ExtensionRoomSymbol[];
+  /** Colours of your own for a room and a tournament team, as `#rrggbb` (same rules as `avatars`; `EXTRA_ROOM_COLORS`). */
+  roomColors?: ExtensionRoomColor[];
+  /**
+   * Kinds of world of your own, named `<extension id>:<id>`: how a planet looks (`art`: drawn like one of the game's own, with a picture of
+   * your own over it if you like, in every look), where it turns up (`weight` and conditions; 0, the default, is never by itself) and
+   * what it plays like (`density`, `durability`). A world holds one only when a match asks for it (`MatchOptions.worldStyles`): the
+   * worlds of every other seed are the game's own. Online only when the relay's operator named it (`EXTRA_PLANET_STYLES`) and every
+   * client at the table has it; a client that meets one it does not have draws a plain world of the game's in its place.
+   */
+  planetStyles?: ExtensionPlanetStyle[];
+  /** Kinds of sun of your own for the Solar System, named `<extension id>:<id>`, built on one of the game's (same rules as `planetStyles`; `EXTRA_SUN_KINDS`). */
+  sunKinds?: ExtensionSunKind[];
+  /**
+   * Looks of your own: how the playing field is drawn, named `<extension id>:<id>`, chosen with the game's own in Settings →
+   * Graphics. A look is built on another (`extends`: a built-in look or one added before it) and draws only the elements it
+   * changes (`painter`, `LookPainter` in `render/looks/painter.ts`), or extends none and draws them all. It is a choice of one
+   * device: never sent to the relay or the other players, and no rule depends on it. A saved choice whose extension is not in
+   * the build is drawn as the Simple look until the extension is back.
+   */
+  looks?: ExtensionLook[];
+  /**
+   * Mechanics on a flying shot (wind, a mirror, a field): added when the game starts, named `<extension id>:<id>`. Each acts
+   * at one or more stages of the step (`force`, `drag`, `touch`). They act only in the flights of a match that stays on this
+   * device (a mode of an extension), never in an online game, a replay or the daily.
+   */
+  mechanics?: Mechanic[];
+  /**
+   * Pictures on the playing field (a mirror, a wind): drawn in field units over the planets and trails, under the ships, in the
+   * matches where the mechanics from outside act. Named `<extension id>:<id>`.
+   */
+  fieldLayers?: FieldLayer[];
+  /**
+   * Kinds of object that are part of the world: a mirror, a wall, a bumper, a portal pair (`docs/extensions.md`). An object is plain data in
+   * `World.objects`, so it is made from the seed (a rule's `objects`, a mode's `worldObjects`), copied with the world, sent in snapshots, replayed, laid out by hand and saved in a
+   * map file; a kind says what it does to a shot at each stage of the step, how to tell what is wrong with one, and how to draw it. Named `<extension id>:<id>`.
+   */
+  worldObjects?: ExtensionWorldObject[];
+  /**
+   * Power-ups of your own, named `<extension id>:<id>`. A pickup on the field, held one at a time and armed with the key like a
+   * preview, carried by the next shot, which has the mechanic of the power-up (`mechanic`: the stages of a mechanic) acting in it.
+   * In a match that stays on this device they are chosen in the power-up menu like the game's own. In an online game a room can lay
+   * one only when the relay knows it by name (see `docs/extensions.md`); until then it never leaves this device.
+   */
+  powerUps?: ExtensionPowerUp[];
+  /**
+   * Anomalies of your own, named `<extension id>:<id>`: a rule of the match that is on from the first shot to the last. A match that
+   * chooses one flies every shot with its mechanic (`mechanic`: the stages of a mechanic). They are chosen in the anomalies menu
+   * like the game's own and are never on by themselves. In an online game a room lays one only when the relay knows it by name and every
+   * client at the table has it (see `docs/extensions.md`).
+   */
+  anomalies?: ExtensionAnomaly[];
+  /**
+   * Extras of your own for a kill in a versus match (the Wertung), named `<extension id>:<id>`: each is a pure function of a plain record of the
+   * kill (`BonusContext`: who hit whom, the round and turn, the shot's facts, the kills so far, the scores) that says whether the kill earns it and
+   * how much. They are paid beside the game's own extras (first blood, bounty, revenge …), shown with their name and colour, and counted in
+   * the round's report. They add to a hit; the game's own points (`SCORING`) stay as they are. In an online game the host pays them, the relay
+   * has to know them by name (`EXTRA_BONUSES`) and the table plays by the smallest set (see `docs/extensions.md`).
+   */
+  bonuses?: ExtensionBonus[];
+  /**
+   * Sounds of your own, by name, played with `fx.sound(name)` from an effect handler: tones and noise (`SynthSound`, like the game's
+   * own, nothing to bundle) or a recording that ships with the extension (`{ url }`). They are game sounds: they follow the player's
+   * sound setting, play nothing where there is no audio, and the same sound is not played twice within 40 ms. A sound that is not
+   * well formed is left out, with a message on the console.
+   */
+  sounds?: Record<string, SoundSpec>;
+  /**
+   * Rules of your own for the rules of a game, named `<extension id>:<id>`: a switch, a choice or a set (`ExtensionRule`). They stand on the
+   * rules page and in the room's rules like the game's own, and are saved with them; a value that is not legal or a rule the build does not have is dropped. Online a room
+   * has one only when the relay's operator named it (`EXTRA_RULES`, see `docs/multiplayer.md`) and every client at the table has it:
+   * otherwise it falls back to its default for everybody.
+   */
+  rules?: ExtensionRule[];
+  /**
+   * CPU levels of your own, named `<extension id>:<id>`: a personality for a CPU seat (`ExtensionCpuLevel`). Each is plain numbers that tune
+   * how the planner aims, learns and picks its victims, built on one of the game's three levels, with two optional pure hooks (`chooseTarget`,
+   * `scoreShot`) and lines to say in both languages. They are chosen where the game's own levels are, offline and in a room. The CPUs of an
+   * online game are played by the host's page, so a level only has to be on the host's; the relay lets a seat take it only when its operator
+   * named it (`EXTRA_CPU_LEVELS`). A seat whose level this build lacks plays as Newton and shows a neutral label.
+   */
+  cpuLevels?: ExtensionCpuLevel[];
+  /**
+   * Languages beyond German and English (`LanguagePack`: an id like `nl`, its name in itself, strings by the game's own keys, optional
+   * plural and number rules and fonts). They are offered in the language pickers once the extension is on and remembered like the
+   * built-in two. A key a pack lacks is English, never a raw key; unknown keys and texts with other `{placeholders}` than the English
+   * one are left out and named on the console. Left to right only. The relay and the wire carry no language, so nothing is gated online.
+   */
+  languages?: LanguagePack[];
+  /**
+   * Runs once when the game starts, after the colour sets and ship designs are added: the place to put what the player
+   * chose last time (kept with `extensionStore`) back in force.
+   */
+  start?(app: App): void;
+  /**
+   * Pages of the help of your own: each is a chapter of the help screen (reached from the menu's Help), after the game's own, with
+   * paragraphs, lists, a picture of the extension's bundle and one preview scene (`HelpPage`). The extension's mode, if it has
+   * one, is listed on the help's Extensions page with a button that plays it. Optional: without it nothing is added.
+   */
+  helpPages?: HelpPage[];
+  /**
+   * Game modes of your own, named `<extension id>:<id>`: a mode is the identity of a room, so it is offered where the game's own are (the
+   * setup pager, the create-room pager, the title screen) and a room can play it. Online a room plays one only when the relay's operator named it
+   * (`EXTRA_GAME_MODES`, see `docs/multiplayer.md`) and only clients that have it can create, join or watch such a room; the room list shows
+   * it to the others as needing an extension. `mode` below is the older, device-only card: use that for a run of your own that never goes online.
+   */
+  gameModes?: ExtensionGameMode[];
+  mode?: {
+    hint: LocalText;
+    /** The match to play, built from the player's own settings. Called again for a new game. */
+    create(settings: Settings, app: App): Match;
+    /**
+     * The screen that ends a game of this mode. Left out, a single-player run (a `ChallengeMatch` that does not report as the
+     * daily challenge) ends on a plain result card, and any other match on the game's own standings.
+     */
+    end?(app: App, match: Match): Screen;
+  };
+}
+

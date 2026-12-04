@@ -2,7 +2,7 @@
  * What happened during a round (or a whole match), kept just so the scorecard can hand out awards.
  * Pure data and pure functions — the matches feed it, the HUD and the final screen read it.
  */
-import type { BonusKind } from '../sim/config';
+import type { AnyBonus } from '../sim/config';
 
 export type AwardKind = 'longestShot' | 'fastestKill' | 'swingbys' | 'grazes' | 'bestHit' | 'kills' | 'closeCall' | 'sniper' | 'ownGoals' | 'pickups' | 'saves';
 
@@ -65,7 +65,7 @@ export interface StatBook {
 /** An extra paid to a player, and what it paid. */
 export interface BonusRecord {
   player: number;
-  kind: BonusKind;
+  kind: AnyBonus;
   points: number;
 }
 

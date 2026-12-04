@@ -1,6 +1,6 @@
 import { t } from '../../platform/i18n';
-import { POWER_UP_KINDS, type PowerUpKind } from '../../sim/powerups';
-import { drawPowerUpSymbol, POWER_UP_COLORS } from '../../render/powerup-art';
+import { allPowerUps, type AnyPowerUp } from '../../sim/powerups';
+import { drawPowerUpSymbol, powerUpColor, powerUpName } from '../../render/powerup-art';
 import { h } from '../dom';
 import { twistedRule } from '../menu/rules';
 import { twistMark } from '../menu/controls';
@@ -9,13 +9,13 @@ import type { GameMode } from '../../sim/modes';
 
 /** All power-up kinds stay in place as a compact picker; Mayhem twists can use any kind when normal pickups are off. */
 export function powerUpSummary(
-  getRules: () => { powerUps: boolean; powerUpKinds: readonly PowerUpKind[]; mayhem: number },
+  getRules: () => { powerUps: boolean; powerUpKinds: readonly AnyPowerUp[]; mayhem: number },
   options: {
     /** The mode the rules are for: it decides which twists can lay other power-ups over them. */
     mode: GameMode;
     /** Guests can see the host's choices, but cannot change them. */
     canChange?: () => boolean;
-    patch?: (values: { powerUps: boolean; powerUpKinds: PowerUpKind[] }) => void;
+    patch?: (values: { powerUps: boolean; powerUpKinds: AnyPowerUp[] }) => void;
   },
 ): { el: HTMLElement; update: () => void } {
   const label = h('span.briefing__powerups-label', null, t('settings.powerUps'), twistMark());
@@ -27,7 +27,7 @@ export function powerUpSummary(
     const open = el.classList.toggle('is-open');
     summary.setAttribute('aria-expanded', String(open));
   });
-  const badges = new Map(POWER_UP_KINDS.map((kind) => [kind, powerUpIcon(kind)] as const));
+  const badges = new Map(allPowerUps().map((kind) => [kind, powerUpIcon(kind)] as const));
   value.replaceChildren(...badges.values());
   for (const [kind, badge] of badges) {
     badge.addEventListener('click', () => {
@@ -38,7 +38,7 @@ export function powerUpSummary(
       else selected.add(kind);
       options.patch({
         powerUps: selected.size > 0,
-        powerUpKinds: selected.size ? POWER_UP_KINDS.filter((candidate) => selected.has(candidate)) : [...rules.powerUpKinds],
+        powerUpKinds: selected.size ? allPowerUps().filter((candidate) => selected.has(candidate)) : [...rules.powerUpKinds],
       });
       update();
     });
@@ -50,9 +50,9 @@ export function powerUpSummary(
     const viaTwists = !rules.powerUps && rules.mayhem > 0;
     const canChange = !!options.patch && (options.canChange?.() ?? true);
     summaryText.textContent = rules.powerUps
-      ? POWER_UP_KINDS.filter((kind) => rules.powerUpKinds.includes(kind)).map((kind) => t(`powerup.${kind}`)).join(', ')
+      ? allPowerUps().filter((kind) => rules.powerUpKinds.includes(kind)).map((kind) => powerUpName(kind)).join(', ')
       : t(viaTwists ? 'powerups.all' : 'common.off');
-    for (const kind of POWER_UP_KINDS) {
+    for (const kind of badges.keys()) {
       const badge = badges.get(kind)!;
       const selected = rules.powerUps && rules.powerUpKinds.includes(kind);
       badge.setAttribute('aria-pressed', String(selected));
@@ -65,8 +65,8 @@ export function powerUpSummary(
   return { el, update };
 }
 
-function powerUpIcon(kind: PowerUpKind): HTMLButtonElement {
-  const name = t(`powerup.${kind}`);
+function powerUpIcon(kind: AnyPowerUp): HTMLButtonElement {
+  const name = powerUpName(kind);
   const canvasSize = 28;
   const dpr = typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) : 1;
   const canvas = h('canvas.briefing__powerup-icon', {
@@ -77,7 +77,7 @@ function powerUpIcon(kind: PowerUpKind): HTMLButtonElement {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.scale(dpr, dpr);
-    ctx.strokeStyle = ctx.fillStyle = POWER_UP_COLORS[kind];
+    ctx.strokeStyle = ctx.fillStyle = powerUpColor(kind);
     ctx.lineWidth = 1.8;
     ctx.lineCap = ctx.lineJoin = 'round';
     drawPowerUpSymbol(ctx, kind, canvasSize / 2, canvasSize / 2, 7.5);
@@ -87,7 +87,7 @@ function powerUpIcon(kind: PowerUpKind): HTMLButtonElement {
     'aria-label': name,
     'aria-pressed': 'false',
   }, canvas, h('span.briefing__powerup-name', { 'aria-hidden': 'true' }, name)) as HTMLButtonElement;
-  badge.style.setProperty('--powerup-tone', POWER_UP_COLORS[kind]);
+  badge.style.setProperty('--powerup-tone', powerUpColor(kind));
   attachTooltip(badge, name);
   return badge;
 }

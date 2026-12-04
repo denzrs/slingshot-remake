@@ -10,8 +10,10 @@ mod codec;
 mod command;
 mod config;
 mod connection;
+mod cosmetics;
 mod db;
 mod leaderboard;
+mod manifest;
 mod protocol;
 mod pseudonym;
 mod report;
@@ -21,6 +23,7 @@ mod stats;
 mod tls;
 mod tournament;
 mod wire;
+mod worlds;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -56,6 +59,62 @@ async fn main() {
         )
         .init();
 
+    // What extensions may add: one manifest (`EXTENSIONS_FILE` or `EXTENSIONS`) or, kind by kind, the variables it replaces. A mistake stops
+    // the relay. The game's own need no entry for any kind; nothing else is let in.
+    let manifest = match manifest::Manifest::from_env() {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    // Power-ups of extensions that rooms may lay (`extension:name`, comma separated).
+    if let Some(list) = manifest.list("EXTRA_POWER_UPS") {
+        protocol::allow_extra_power_ups(protocol::parse_extra_power_ups(&list));
+    }
+    // CPU levels of extensions that a room's CPU seats may take (`extension:name`, comma separated): the game's own need no entry.
+    if let Some(list) = manifest.list("EXTRA_CPU_LEVELS") {
+        protocol::allow_extra_cpu_levels(protocol::parse_extra_cpu_levels(&list));
+    }
+    if let Some(list) = manifest.list("EXTRA_ANOMALIES") {
+        protocol::allow_extra_anomalies(protocol::parse_extra_anomalies(&list));
+    }
+    // Extras of extensions that games may pay on a kill and reports may name (`extension:name`, comma separated). A table pays the ones every
+    // client at it has.
+    if let Some(list) = manifest.list("EXTRA_BONUSES") {
+        protocol::allow_extra_bonuses(protocol::parse_extra_bonuses(&list));
+    }
+    // Planet styles and sun kinds of extensions that a table may lay into its worlds (`extension:name`, comma separated). A table uses the
+    // ones every client at it has.
+    if let Some(list) = manifest.list("EXTRA_PLANET_STYLES") {
+        worlds::allow(worlds::Kind::PlanetStyle, worlds::parse(&list));
+    }
+    if let Some(list) = manifest.list("EXTRA_SUN_KINDS") {
+        worlds::allow(worlds::Kind::SunKind, worlds::parse(&list));
+    }
+    // Game modes of extensions that rooms may play (`extension:name`, comma separated). A mode is a room's identity, so a client plays
+    // one only when it has it too.
+    if let Some(list) = manifest.list("EXTRA_GAME_MODES") {
+        protocol::allow_extra_game_modes(protocol::parse_extra_game_modes(&list));
+    }
+    // Rules of extensions that rooms may have (`extension:name=flag`, `=choice:a|b`, `=set:a|b`, comma separated). A mistake stops the
+    // relay: one that misreads what its rooms may have must not start.
+    if let Some(list) = manifest.list("EXTRA_RULES") {
+        match protocol::parse_extra_rules(&list) {
+            Ok(rules) => protocol::allow_extra_rules(rules),
+            Err(error) => {
+                eprintln!("EXTRA_RULES: {error}");
+                std::process::exit(2);
+            }
+        }
+    }
+    // Cosmetics of extensions that players and rooms may use (`extension:name`, comma separated): avatars, tournament emblems, a room's
+    // symbols and colours. The game's own need no entry; nothing else is let in.
+    for kind in cosmetics::Kind::ALL {
+        if let Some(list) = manifest.list(kind.env()) {
+            cosmetics::allow(kind, cosmetics::parse_list(&list));
+        }
+    }
     let port = env_parse("PORT", DEFAULT_PORT);
     let max_connections = env_parse("MAX_CONNECTIONS", DEFAULT_MAX_CONNECTIONS);
     let max_per_ip = env_parse("MAX_CONNECTIONS_PER_IP", DEFAULT_MAX_CONNECTIONS_PER_IP);
@@ -167,6 +226,8 @@ async fn main() {
                 info!(stats_days, rows_per_day, "statistics on");
                 let stats = stats.with_rows_per_day(rows_per_day);
                 if stats_demo {
+                    // The demo's games use an extension's power-up and anomaly; the lists the operator gave come first.
+                    stats::name_demo_extras();
                     match stats.seed_demo().await {
                         Ok(games) => info!(games, %db_path, "synthetic statistics seeded"),
                         Err(err) => {

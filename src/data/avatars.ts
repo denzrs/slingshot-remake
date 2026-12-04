@@ -1,7 +1,11 @@
+import { CosmeticRegistry, isExtensionName, pathProblems, placeholderFor, type Cosmetic, type ExtensionName } from './cosmetics';
+import { pick } from '../platform/i18n';
+
 /**
  * The symbols a player shows in an online game. Players pick their own, unlike a room's symbol, and the
  * symbol is drawn in the player's colour. The relay refuses anything else (see
- * `server/protocol-contract.json`, which both sides are checked against).
+ * `server/protocol-contract.json`, which both sides are checked against) but the names an extension adds and
+ * its operator named (`EXTRA_AVATARS`).
  */
 
 export const AVATARS = [
@@ -9,15 +13,17 @@ export const AVATARS = [
   'heart', 'ghost', 'skull', 'cat', 'paw', 'leaf', 'drop', 'clover',
   'dice', 'note', 'eye', 'mushroom', 'fish', 'gamepad', 'pawn', 'smile',
 ] as const;
-export type Avatar = (typeof AVATARS)[number];
+export type BuiltinAvatar = (typeof AVATARS)[number];
+/** One of the game's own, or an extension's (`extension:name`). */
+export type Avatar = BuiltinAvatar | ExtensionName;
 
-export const DEFAULT_AVATAR: Avatar = 'rocket';
+export const DEFAULT_AVATAR: BuiltinAvatar = 'rocket';
 
 /**
  * Each symbol's outline on a 24 × 24 grid, as SVG path data (one string per shape). Cut-outs are holes:
  * draw with the even-odd fill rule.
  */
-export const AVATAR_PATHS: Record<Avatar, string[]> = {
+export const AVATAR_PATHS: Record<BuiltinAvatar, string[]> = {
   rocket: [
     'M12 2c2.6 2.6 3.6 6 3.6 9.6V16h-7.2v-4.4C8.4 8 9.4 4.6 12 2Z',
     'M8.4 12.6 5 16.6V19.4l3.4-1.6Z',
@@ -144,7 +150,50 @@ export const AVATAR_PATHS: Record<Avatar, string[]> = {
   ],
 };
 
-/** A symbol from storage: anything that is not a known choice is the default. */
+/** An avatar an extension adds: shapes like the game's own, drawn in the player's colour. */
+export interface AvatarDefinition extends Cosmetic {
+  /** The outline on a 24 × 24 grid, as SVG path data (one string per shape). Cut-outs are holes: they are drawn with the even-odd fill rule. */
+  paths: string[];
+}
+
+const registry = new CosmeticRegistry<AvatarDefinition>((definition) => pathProblems(definition.paths));
+
+/** Adds an avatar of an extension; what is wrong with it when it was left out, nothing when it was added. */
+export const registerAvatar = (definition: AvatarDefinition): string[] => registry.register(definition);
+export const registeredAvatars = (): AvatarDefinition[] => registry.all();
+/** The avatars of extensions this client has: what it announces to the relay, and what its picker offers beside the game's own. */
+export const ownedExtensionAvatars = (): ExtensionName[] => registry.ids();
+export const resetAvatars = (): void => registry.clear();
+
+/** Built-in avatars a name this client does not have is shown as: calm ones, so a stranger's symbol is never a skull or a heart by accident. */
+const NEUTRAL: readonly BuiltinAvatar[] = ['rocket', 'satellite', 'astronaut', 'robot', 'alien', 'crosshair', 'pawn', 'smile'];
+
+/** The avatar to draw for `avatar`: itself when it is the game's own or this client has it, otherwise a neutral one from the name's hash. */
+export function drawnAvatar(avatar: Avatar): Avatar {
+  return (AVATARS as readonly unknown[]).includes(avatar) || registry.has(avatar) ? avatar : placeholderFor(NEUTRAL, avatar);
+}
+
+/** The outline to draw for an avatar from anywhere (a seat of an online game, a profile): never fails on a name this client does not have. */
+export function avatarPaths(avatar: Avatar): string[] {
+  const drawn = drawnAvatar(avatar);
+  return registry.get(drawn)?.paths ?? AVATAR_PATHS[drawn as BuiltinAvatar];
+}
+
+/** An extension avatar's name in the player's language; null for the game's own (their names are in the translations). */
+export function extensionAvatarName(avatar: Avatar): string | null {
+  const definition = registry.get(avatar);
+  return definition ? pick(definition.name) : null;
+}
+
+/**
+ * A symbol from storage or from the relay: the game's own, or one that is well formed as an extension's (kept as it is, so a
+ * choice survives a visit without the extension); anything else is the default. Whether this client may *send* it is `ownAvatar`.
+ */
 export function avatarFrom(value: unknown): Avatar {
-  return (AVATARS as readonly unknown[]).includes(value) ? (value as Avatar) : DEFAULT_AVATAR;
+  return (AVATARS as readonly unknown[]).includes(value) || isExtensionName(value) ? (value as Avatar) : DEFAULT_AVATAR;
+}
+
+/** An avatar this client can offer to others: the game's own and the extension's it has; the default for any other. */
+export function ownAvatar(value: unknown): Avatar {
+  return (AVATARS as readonly unknown[]).includes(value) || registry.has(value) ? (value as Avatar) : DEFAULT_AVATAR;
 }

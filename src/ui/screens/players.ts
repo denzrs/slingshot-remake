@@ -1,4 +1,5 @@
 import { MAX_PLAYERS } from '../../sim/config';
+import { cpuLevelChoices, cpuLevelHint, cpuLevelKnown, cpuLevelName, type CpuLevel } from '../../sim/cpu-levels';
 import { seatColor } from '../../data/palette';
 import { t, tn } from '../../platform/i18n';
 import { activeSeats, addSeat, balanceTeams, MIN_SEATS, removeSeat, type Seat } from '../../data/settings';
@@ -11,12 +12,11 @@ import { hintText } from '../../platform/input-device';
 function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>): Screen {
   const s = app.settings;
   const seats = activeSeats(s);
+  // The game's levels, those of the extensions that are on, and any level a seat holds that this build lacks (a saved game's: it stays until the player picks another).
+  const held = s.seats.filter((seat): seat is CpuLevel => seat !== 'human' && seat !== 'off' && !cpuLevelKnown(seat));
   const fliers = [
     { value: 'human', label: t('seat.human') },
-    { value: 'easy', label: t('cpu.easy') },
-    { value: 'medium', label: t('cpu.medium') },
-    { value: 'hard', label: t('cpu.hard') },
-    { value: 'hawking', label: t('cpu.hawking') },
+    ...[...cpuLevelChoices(), ...new Set(held)].map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })),
   ];
   const board = teamRoster(t('briefing.crew'));
   const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => h('div.crew-slot', { 'data-section': `seat-${i}` }));

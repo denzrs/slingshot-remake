@@ -384,6 +384,12 @@
   color: var(--sodium);
 }
 
+/* A room of an extension's game mode this build does not have. */
+.lobby__tag--missing {
+  border-style: dashed;
+  color: var(--sodium);
+}
+
 .lobby__ready {
   flex: none;
   margin-left: auto;

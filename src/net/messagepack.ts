@@ -1,6 +1,7 @@
-import { POWER_UP_KINDS } from '../sim/powerups';
+import { isPowerUp } from '../sim/powerups';
 import { BONUS_KINDS, FIELD, KILL_SOURCES, MAX_PLAYERS, SUDDEN_DEATH_KINDS } from '../sim/config';
 import { Packr, Unpackr } from 'msgpackr';
+import { isExtraBonusName, MAX_EXTRA_BONUSES } from '../game/bonuses';
 
 // Records are a msgpackr extension, not plain MessagePack, and rmp-serde cannot decode them.
 const encoder = new Packr({ useRecords: false });
@@ -105,7 +106,7 @@ function isGameEvent(value: unknown): boolean {
   const event = value as Record<string, unknown>;
   const finite = (key: string) => typeof event[key] === 'number' && Number.isFinite(event[key]);
   const index = (key: string) => Number.isSafeInteger(event[key]) && (event[key] as number) >= 0;
-  const kindOf = (kind: unknown): boolean => typeof kind === 'string' && (POWER_UP_KINDS as readonly string[]).includes(kind);
+  const kindOf = (kind: unknown): boolean => isPowerUp(kind);
   const record = (candidate: unknown): candidate is Record<string, unknown> =>
     !!candidate && typeof candidate === 'object' && !Array.isArray(candidate);
   const within = (n: unknown, size: number) => typeof n === 'number' && n >= -NOVA_MARGIN && n <= size + NOVA_MARGIN;
@@ -190,8 +191,9 @@ function isGameEvent(value: unknown): boolean {
     case 'multiKill':
       return index('player') && finite('kills') && finite('points') && finite('x') && finite('y');
     case 'bonus':
-      return index('player') && finite('x') && finite('y') && Array.isArray(event.bonuses) && event.bonuses.length <= BONUS_KINDS.length
-        && event.bonuses.every((b) => record(b) && (BONUS_KINDS as readonly unknown[]).includes(b.kind) && typeof b.points === 'number' && Number.isFinite(b.points));
+      // The extras of extensions are named `extension:name`: a guest takes one it has never heard of, and shows it by its name.
+      return index('player') && finite('x') && finite('y') && Array.isArray(event.bonuses) && event.bonuses.length <= BONUS_KINDS.length + MAX_EXTRA_BONUSES
+        && event.bonuses.every((b) => record(b) && (typeof b.kind === 'string' && ((BONUS_KINDS as readonly unknown[]).includes(b.kind) || isExtraBonusName(b.kind))) && typeof b.points === 'number' && Number.isFinite(b.points));
     case 'split':
       return index('player') && finite('x') && finite('y');
     case 'shield':

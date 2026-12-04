@@ -25,6 +25,32 @@ function named(prefix: string, names: readonly string[]): (n: number) => string 
   return format;
 }
 
+/**
+ * The facts the relay makes once for every power-up or anomaly of an extension it knows (a fact of the same id comes once per name,
+ * `fact.name`), and which of the two the name is.
+ */
+const NAMED_FACTS: Record<string, 'powerUp' | 'anomaly'> = {
+  extRiderShots: 'powerUp',
+  extPowerUpRounds: 'powerUp',
+  extAnomalyRounds: 'anomaly',
+  extAnomalyHits: 'anomaly',
+};
+
+/** A name of an extension as the relay lets one in: `extension:name`, lower case, digits and hyphens. Anything else is not shown. */
+const EXTENSION_NAME = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * What the names of extensions are called. The page hands in what the registered extensions call their power-ups and anomalies
+ * (`powerUpName`, `anomalyName`, which show the id of one this build has no extension for); this module is below the pictures and
+ * cannot ask them itself. Without it a name is shown as its id.
+ */
+export interface FactNames {
+  powerUp(id: string): string;
+  anomaly(id: string): string;
+}
+
+const AS_IDS: FactNames = { powerUp: (id) => id, anomaly: (id) => id };
+
 /** How each fact shows its numbers, in the order the relay sends them. */
 const FORMATS: Record<string, ((n: number) => string)[]> = {
   shotsPerKill: [(n) => fmt(n, 1)],
@@ -34,6 +60,7 @@ const FORMATS: Record<string, ((n: number) => string)[]> = {
   comeback: [percent],
   topPlacement: [named('powerup', PLACED_KINDS), fmtInt],
   solarShare: [percent],
+  extensionShare: [percent],
   todayPlayers: [fmtInt, fmtInt],
   dailyChallenge: [fmtInt, fmtInt],
   leftField: [percent],
@@ -114,6 +141,10 @@ const FORMATS: Record<string, ((n: number) => string)[]> = {
   betStake: [fmtInt, fmtInt],
   betWin: [fmtInt],
   betLoss: [fmtInt],
+  extRiderShots: [percent, percent],
+  extPowerUpRounds: [percent],
+  extAnomalyRounds: [fmtInt, percent],
+  extAnomalyHits: [percent, percent],
 };
 
 /** A stretch of a fact's sentence: a number of the data, or the words around it. */
@@ -131,16 +162,23 @@ const INDEX = '\u0003';
 const CLOSE = '\u0002';
 
 /** The sentence for a fact in parts, numbers apart from words; null for one this client does not know (a newer relay), or one with nothing to say. */
-export function factParts(fact: StatsFact): FactPart[] | null {
-  const formats = FORMATS[fact.id];
+export function factParts(fact: StatsFact, names: FactNames = AS_IDS): FactPart[] | null {
+  const numbers = FORMATS[fact.id];
   const key = `fact.${fact.id}` as Key;
-  if (!formats || fact.values.length < formats.length) return null;
+  if (!numbers || fact.values.length < numbers.length) return null;
+  // A fact about an extension's power-up or anomaly names it: the name is a part of the sentence, set apart like a value that is a name.
+  const kind = NAMED_FACTS[fact.id];
+  if (kind && !(typeof fact.name === 'string' && EXTENSION_NAME.test(fact.name))) return null;
+  const nameFormat = kind ? () => names[kind](fact.name as string).replace(/[\u0001-\u0003]/g, '') : null;
+  if (nameFormat) NAMES.add(nameFormat);
+  const formats = nameFormat ? [...numbers, nameFormat] : numbers;
   // "0 % of shots hit the shooter" is no finding.
   if (fact.id.startsWith('selfHigh') && !(fact.values[0] > 0)) return null;
   let sentence: string;
   try {
-    const [a, b] = formats.map((format, i) => OPEN + i + INDEX + format(fact.values[i]) + CLOSE);
-    sentence = t(key, { a, b: b ?? '', rounds: SCORING.DOMINATION_ROUNDS });
+    const [a, b] = numbers.map((format, i) => OPEN + i + INDEX + format(fact.values[i]) + CLOSE);
+    const name = nameFormat ? OPEN + numbers.length + INDEX + nameFormat() + CLOSE : '';
+    sentence = t(key, { a, b: b ?? '', name, rounds: SCORING.DOMINATION_ROUNDS });
   } catch {
     return null;
   }
@@ -150,7 +188,7 @@ export function factParts(fact: StatsFact): FactPart[] | null {
   for (const match of sentence.matchAll(new RegExp(`${OPEN}(\\d+)${INDEX}(.*?)${CLOSE}( ?%)?`, 'g'))) {
     if (match.index > from) parts.push({ text: sentence.slice(from, match.index), number: false });
     const part: FactPart = { text: match[2] + (match[3] ?? ''), number: true };
-    if (NAMES.has(formats[Number(match[1])])) part.name = true;
+    if (NAMES.has(formats[Number(match[1])] as (n: number) => string)) part.name = true;
     parts.push(part);
     from = match.index + match[0].length;
   }
@@ -159,8 +197,8 @@ export function factParts(fact: StatsFact): FactPart[] | null {
 }
 
 /** The sentence for a fact as plain text. */
-export function factText(fact: StatsFact): string | null {
-  return factParts(fact)?.map((part) => part.text).join('') ?? null;
+export function factText(fact: StatsFact, names?: FactNames): string | null {
+  return factParts(fact, names)?.map((part) => part.text).join('') ?? null;
 }
 
 function shuffled<T>(items: T[], random: () => number): T[] {
@@ -172,18 +210,18 @@ function shuffled<T>(items: T[], random: () => number): T[] {
 }
 
 /** The sentences of the facts, in a random order (the same fact is not shown twice in a row across a cycle). */
-export function factTexts(facts: readonly StatsFact[], random: () => number = Math.random): string[] {
-  return shuffled(facts.map(factText).filter((text): text is string => text !== null), random);
+export function factTexts(facts: readonly StatsFact[], random: () => number = Math.random, names?: FactNames): string[] {
+  return shuffled(facts.map((fact) => factText(fact, names)).filter((text): text is string => text !== null), random);
 }
 
 /** Every fact this client can word, in parts, in the order the relay sends them (grouped by what they are about). */
-export function factLinesInOrder(facts: readonly StatsFact[]): FactPart[][] {
-  return facts.map(factParts).filter((parts): parts is FactPart[] => parts !== null);
+export function factLinesInOrder(facts: readonly StatsFact[], names?: FactNames): FactPart[][] {
+  return facts.map((fact) => factParts(fact, names)).filter((parts): parts is FactPart[] => parts !== null);
 }
 
 /** The same as `factTexts`, in parts, for a line that sets its numbers apart. */
-export function factLines(facts: readonly StatsFact[], random: () => number = Math.random): FactPart[][] {
-  return shuffled(factLinesInOrder(facts), random);
+export function factLines(facts: readonly StatsFact[], random: () => number = Math.random, names?: FactNames): FactPart[][] {
+  return shuffled(factLinesInOrder(facts, names), random);
 }
 
 /** What a fact is about: the facts page shows them under these headings, in this order. */
@@ -192,9 +230,9 @@ export type FactGroup = (typeof FACT_GROUPS)[number];
 
 const GROUP_OF: Record<FactGroup, readonly string[]> = {
   aim: ['shotsPerKill', 'leftField', 'planetCrash', 'holeShots', 'clash', 'firstTurn', 'maxPower', 'defaultPower', 'lowPower', 'selfHighClassic', 'selfHighHorizon', 'selfHighSolar', 'repeatMiss', 'swingbys', 'closeCall'],
-  shots: ['powerUpShots', 'plasmaShots', 'piercingShots', 'previewShots', 'splitterShots', 'avgKillTurn', 'longestShot', 'sniper', 'fastestKill', 'bestHit', 'multiKill', 'bigKills', 'firstShotKill', 'seatAdvantage', 'comeback'],
-  field: ['topPlacement', 'planetsDestroyed', 'pickups', 'saves', 'intercepts', 'strayKills', 'anomalyShare', 'topAnomaly', 'blastShots', 'fusedShots', 'trickShotHits', 'armedShots', 'anomalyShotsPerKill', 'pinballSelfHits', 'pinballBumps', 'anomalyRoundLength', 'loopShare', 'loopCrossings', 'wallHits', 'planetsShattered', 'whiteHoleReturns'],
-  rounds: ['todayPlayers', 'dailyChallenge', 'weekTrend', 'weekend', 'rounds', 'quickRound', 'selfHitRounds', 'noWinner', 'horizonShare', 'solarShare', 'teamShare', 'avgHumans', 'soloVsCpu', 'spectated', 'cpuWins', 'cpuLevels', 'planetsEffect', 'grazes'],
+  shots: ['powerUpShots', 'plasmaShots', 'piercingShots', 'previewShots', 'splitterShots', 'avgKillTurn', 'longestShot', 'sniper', 'fastestKill', 'bestHit', 'multiKill', 'bigKills', 'firstShotKill', 'seatAdvantage', 'comeback', 'extRiderShots'],
+  field: ['topPlacement', 'planetsDestroyed', 'pickups', 'saves', 'intercepts', 'strayKills', 'anomalyShare', 'topAnomaly', 'blastShots', 'fusedShots', 'trickShotHits', 'armedShots', 'anomalyShotsPerKill', 'pinballSelfHits', 'pinballBumps', 'anomalyRoundLength', 'loopShare', 'loopCrossings', 'wallHits', 'planetsShattered', 'whiteHoleReturns', 'extPowerUpRounds', 'extAnomalyRounds', 'extAnomalyHits'],
+  rounds: ['todayPlayers', 'dailyChallenge', 'weekTrend', 'weekend', 'rounds', 'quickRound', 'selfHitRounds', 'noWinner', 'horizonShare', 'solarShare', 'extensionShare', 'teamShare', 'avgHumans', 'soloVsCpu', 'spectated', 'cpuWins', 'cpuLevels', 'planetsEffect', 'grazes'],
   extras: ['firstBlood', 'bounties', 'revenges', 'topBonus', 'bonusPoints', 'dominations', 'posthumous', 'shutdowns', 'lastToFirst', 'ownGoals'],
   bets: ['tipRound', 'tipShot', 'tipUnderdog', 'tipStands', 'betPaid', 'betStake', 'betWin', 'betLoss'],
 };
@@ -203,9 +241,9 @@ const GROUP_BY_ID = new Map(FACT_GROUPS.flatMap((group) => GROUP_OF[group].map((
 const ORDER_BY_ID = new Map(FACT_GROUPS.flatMap((group) => GROUP_OF[group].map((id, i) => [id, i] as const)));
 
 /** Every fact this client can word, under its heading: the headings in `FACT_GROUPS` order, none left empty. */
-export function factsByGroup(facts: readonly StatsFact[]): { group: FactGroup; lines: FactPart[][] }[] {
+export function factsByGroup(facts: readonly StatsFact[], names?: FactNames): { group: FactGroup; lines: FactPart[][] }[] {
   const worded = facts.flatMap((fact) => {
-    const parts = factParts(fact);
+    const parts = factParts(fact, names);
     return parts ? [{ fact, parts }] : [];
   });
   return FACT_GROUPS.map((group) => ({

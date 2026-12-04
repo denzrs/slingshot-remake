@@ -1,0 +1,36 @@
+.lexicon {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lexicon__kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lexicon__name {
+  text-transform: capitalize;
+}
+
+.lexicon__tints {
+  display: flex;
+  gap: 4px;
+}
+
+.lexicon__tint {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.lexicon__heading {
+  margin: 18px 0 8px;
+  font-size: 1em;
+  opacity: 0.75;
+}

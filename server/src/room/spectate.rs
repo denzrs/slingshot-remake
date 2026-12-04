@@ -33,6 +33,14 @@ impl RoomManager {
             self.error(conn, "This game can only be watched from the start");
             return;
         }
+        // A running game that lays power-ups or plays by anomalies or rules this client does not have could not be read by it.
+        if playing && self.lacks_what_the_game_plays(room, conn) {
+            self.error(
+                conn,
+                "This game uses power-ups, anomalies or rules your version does not have",
+            );
+            return;
+        }
         if room.spectators.len() >= MAX_SPECTATORS {
             self.error(conn, "The stands are full");
             return;
@@ -57,6 +65,43 @@ impl RoomManager {
             self.catch_up(conn, room_id);
         }
         self.broadcast_lobby();
+    }
+
+    /// Whether the running game lays a power-up, plays by an anomaly or has a rule of an extension this client lacks. Asked of
+    /// the rules the table plays by (`game_start`'s), not of all the table has in common: a plain game at a table of clients with
+    /// many extensions needs none of them.
+    fn lacks_what_the_game_plays(&self, room: &Room, conn: u64) -> bool {
+        let table = crate::protocol::rules_for_table_with_rules(
+            &room.rules,
+            &room.extra_power_ups,
+            &room.extra_anomalies,
+            &room.extra_rules,
+        );
+        let chosen = |key: &str| -> Vec<&str> {
+            table[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect()
+        };
+        let power_ups = if table["powerUps"].as_bool() == Some(true) {
+            chosen("powerUpKinds")
+        } else {
+            Vec::new()
+        };
+        let lacks_power_up = power_ups.iter().any(|kind| {
+            room.extra_power_ups.contains(kind) && !self.net.power_ups(conn).contains(kind)
+        });
+        let lacks_anomaly = chosen("anomalies").iter().any(|kind| {
+            room.extra_anomalies.contains(kind) && !self.net.anomalies(conn).contains(kind)
+        });
+        let lacks_rule = table["extra"].as_object().is_some_and(|extra| {
+            extra
+                .keys()
+                .any(|id| !self.net.extra_rules(conn).contains(&id.as_str()))
+        });
+        lacks_power_up || lacks_anomaly || lacks_rule
     }
 
     /// Brings somebody who came in mid-game up to date: the game's start, and — because the host
