@@ -14,7 +14,7 @@ export { localized } from './text';
 export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo } from './types';
 
 // Matches to build a game mode on, and what they report.
-export { ChallengeMatch, ClassicMatch, SolarMatch, type KillRecord } from '../game';
+export { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, type KillRecord, type Match } from '../game';
 
 // The flight and the world: shots, planets, things in the world, sectors and the random numbers that lay them out.
 export type { Shot, World } from '../sim/physics';

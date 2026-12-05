@@ -334,7 +334,12 @@ export class ExtensionHost {
         }),
       };
       try {
-        const done = extension.observe?.({ match: view, overlay });
+        const done = extension.observe?.({
+          match: view,
+          overlay,
+          raw: match,
+          matchOf: <T extends Match>(type: abstract new (...args: never[]) => T): T | undefined => (match instanceof type ? match : undefined),
+        });
         if (typeof done === 'function') {
           teardown.push(() => {
             try {

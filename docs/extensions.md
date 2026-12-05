@@ -58,6 +58,18 @@ export default defineExtension({
 
 The `match` of an observer lists the players (`players()`: name, colour, team) and sends the match's events (`on`, the `GameEvent` type in [`match-types.ts`](../src/game/match-types.ts)). `overlay` is a layer over the field that lets every click through; it goes away with the match. Return a function from `observe` to clean up what you started, such as timers: it runs once when the match ends.
 
+**The real match.** `match` is a read-only view. An observer that belongs to a match of its own (a subclass with state the view does not show) asks for the match itself:
+
+```ts
+observe({ matchOf, overlay }) {
+  const mine = matchOf(MyMatch);   // MyMatch (or a subclass of it), or undefined for any other match
+  if (!mine) return;               // not this extension's match: nothing to show
+  overlay.append(…);               // read mine.something, listen with match.on
+}
+```
+
+`matchOf(Class)` answers an instance of that class or of a subclass, otherwise `undefined`, so the check and the type go together (`matchOf(ClassicMatch)`, `matchOf(HorizonMatch)`; `Match`, `ClassicMatch`, `HorizonMatch`, `SolarMatch` and `ChallengeMatch` are in `api.ts`). `raw` is the same match whatever its class, typed as `Match`. **This is a deliberately wide door.** The view cannot change the game; the real match can: nothing stops an observer from calling a method that does. Keep to the observer rule and only read, or what you change is changed on this device alone and an online game is out of step. The rest of the context (`match`, `overlay`) stays as it was, and a match started through your own `mode` or `page` is the usual one to ask for, so you need no registry of your own to find it.
+
 A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
 
 ## Pages of your own

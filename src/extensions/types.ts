@@ -59,6 +59,22 @@ export interface ObserverContext {
   match: MatchView;
   /** A layer over the field that lets every click through: show what you have in here. Removed with the match. */
   overlay: HTMLElement;
+  /**
+   * The match itself when it is one of this class (an instance of it or of a subclass), otherwise `undefined`: for an observer that
+   * belongs to a match of its own and shows what that match keeps beyond what `match` tells.
+   *
+   * ```ts
+   * const mine = matchOf(MyMatch);
+   * if (!mine) return; // some other match: this overlay has nothing to say
+   * ```
+   *
+   * This is a deliberately wide door: what you get is the real match, with everything a match has, and nothing stops you from
+   * calling what changes it. The observer rule ("it reads, it never changes the game") is then yours to keep, since a change
+   * made here is not seen by a guest online and puts that game out of step. The other fields of the context stay read-only.
+   */
+  matchOf<T extends Match>(type: abstract new (...args: never[]) => T): T | undefined;
+  /** The real match, whatever its class: the same wide door as `matchOf`, for an observer that only needs to read something every match has. */
+  readonly raw: Match;
 }
 
 /**

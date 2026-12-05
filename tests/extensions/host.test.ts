@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
-import { createMatch } from '../../src/game';
+import { ClassicMatch, HorizonMatch, createMatch } from '../../src/game';
 import { choosePalette } from '../../src/data/palette';
 import { ExtensionHost } from '../../src/extensions/host';
 import { fieldLayers, unregisterFieldLayer } from '../../src/render/field-layers';
@@ -39,6 +39,41 @@ describe('observers', () => {
     match.applyRemoteEvent({ type: 'volley' });
     expect(seen).toEqual(['round', 'volley']);
     expect(names).toHaveLength(2);
+  });
+
+  it('can ask for the real match by its class: the match itself for its class and subclasses, nothing for any other', () => {
+    class Mine extends ClassicMatch {}
+    class Other extends ClassicMatch {}
+    const seen: Record<string, unknown> = {};
+    const extension: Extension = {
+      id: 'wide', title: both('x'), description: both('x'),
+      observe: ({ matchOf, raw }) => {
+        seen.raw = raw;
+        seen.classic = matchOf(ClassicMatch);
+        seen.mine = matchOf(Mine);
+        seen.other = matchOf(Other);
+        seen.horizon = matchOf(HorizonMatch);
+      },
+    };
+    const host = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) });
+    const match = new Mine({ ...DEFAULT_SETTINGS, seats }, { seats, seed: 3 });
+    match.newMatch();
+    host.attach(match);
+    expect(seen.raw).toBe(match);
+    expect(seen.classic).toBe(match);
+    expect(seen.mine).toBe(match);
+    expect(seen.other).toBeUndefined();
+    expect(seen.horizon).toBeUndefined();
+  });
+
+  it('give a plain match of the game back as it is, and the typed answer is usable without a cast', () => {
+    let kills = -1;
+    const extension: Extension = {
+      id: 'typed', title: both('x'), description: both('x'),
+      observe: ({ matchOf }) => { kills = matchOf(ClassicMatch)?.players.length ?? -1; },
+    };
+    new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) }).attach(newMatch());
+    expect(kills).toBe(2);
   });
 
   it('are taken down with the match: the cleanup runs once and the layer goes', () => {
