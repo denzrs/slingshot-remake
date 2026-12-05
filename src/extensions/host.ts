@@ -72,6 +72,9 @@ export class ExtensionHost {
   /** Which mode of an extension each match it started belongs to. */
   private readonly modes = new WeakMap<Match, NonNullable<Extension['mode']>>();
 
+  /** The extensions whose `page.hidden` threw: named once, then asked again quietly. */
+  private readonly failedHidden = new Set<string>();
+
   /** The effect handlers of the extensions (`effectEvent`, `effectFrame`, `effectAlert`); none when the host has no `effects` to draw into. */
   private readonly fx: ExtensionFx | null;
 
@@ -232,9 +235,10 @@ export class ExtensionHost {
         entries.push({
           id: extension.id,
           slot: 'navigation',
-          order: EXTENSION_ORDER.navigation,
+          order: page.order ?? EXTENSION_ORDER.navigation,
           item: () => ({
             kind: 'action', section: 'navigation', className: 'launcher__extension-nav', label,
+            ...(page.hidden ? { hidden: () => this.pageHidden(extension, page.hidden!) } : {}),
             run: () => app.menu.push(() => page.open(app)),
           }),
         });
@@ -269,6 +273,19 @@ export class ExtensionHost {
       }
     }
     return entries;
+  }
+
+  /** Asks an extension's page whether its entry is out of the rail now; a hook that throws is named once and the entry stays. */
+  private pageHidden(extension: Extension, hidden: () => boolean): boolean {
+    try {
+      return hidden();
+    } catch (error) {
+      if (!this.failedHidden.has(extension.id)) {
+        this.failedHidden.add(extension.id);
+        report(extension, error);
+      }
+      return false;
+    }
   }
 
   /** The screen an extension's mode ends its game with, or null when the match is not one of an extension's or the mode has none. */

@@ -8,7 +8,7 @@ import { unregisterMechanic } from '../../src/sim/mechanics';
 import { chooseShipDesigns, shipDesignFor } from '../../src/render/ship-designs';
 import type { Extension } from '../../src/extensions/types';
 import type { App } from '../../src/ui/screens';
-import type { LauncherContext } from '../../src/ui/screens/launcher-entries';
+import { entriesOf, EXTENSION_ORDER, type LauncherContext } from '../../src/ui/screens/launcher-entries';
 
 const both = (text: string) => ({ de: text, en: text });
 const seats: Seat[] = ['human', 'easy', 'off', 'off', 'off', 'off'];
@@ -112,6 +112,49 @@ describe('title screen entries', () => {
     const make = startMatch.mock.calls[0][0] as (s: typeof DEFAULT_SETTINGS) => unknown;
     make(DEFAULT_SETTINGS);
     expect(mode.create).toHaveBeenCalledWith(DEFAULT_SETTINGS, app);
+  });
+
+  describe('of a page that says where it stands and when it is out', () => {
+    const open = vi.fn();
+    const withPage = (id: string, extra: Partial<NonNullable<Extension['page']>>): Extension => ({ id, title: both(id), description: both('x'), page: { hint: both('x'), open, ...extra } });
+    const app = {} as App;
+
+    it('stand between statistics and help when they ask for nothing, as before', () => {
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('plain', {})] }).entries();
+      expect(entry.order).toBe(EXTENSION_ORDER.navigation);
+      expect(entry.item(context(app))).not.toHaveProperty('hidden');
+    });
+
+    it('stand where `order` puts them in the rail, among the game\'s own entries', () => {
+      const host = new ExtensionHost({ app, extensions: [withPage('first', { order: 5 }), withPage('last', { order: 70 }), withPage('plain', {})] });
+      const ids = entriesOf('navigation', host.entries()).map((entry) => entry.id);
+      expect(ids).toEqual(['first', 'local', 'online', 'stats', 'plain', 'help', 'settings', 'last']);
+    });
+
+    it('keep the order of the extensions when they ask for the same place', () => {
+      const host = new ExtensionHost({ app, extensions: [withPage('b', { order: 40 }), withPage('a', { order: 40 })] });
+      expect(entriesOf('navigation', host.entries()).map((entry) => entry.id).filter((id) => id === 'a' || id === 'b')).toEqual(['b', 'a']);
+    });
+
+    it('are left out while `hidden` says so, asked again every time', () => {
+      let offline = true;
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('net', { hidden: () => offline })] }).entries();
+      const item = entry.item(context(app));
+      if (item.kind !== 'action') throw new Error('an action was expected');
+      expect(item.hidden?.()).toBe(true);
+      offline = false;
+      expect(item.hidden?.()).toBe(false);
+    });
+
+    it('stay when `hidden` throws, and the failure is named once', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('broken', { hidden: () => { throw new Error('no'); } })] }).entries();
+      const item = entry.item(context(app));
+      if (item.kind !== 'action') throw new Error('an action was expected');
+      expect(item.hidden?.()).toBe(false);
+      expect(item.hidden?.()).toBe(false);
+      expect(error).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('end a game with the screen of the mode that started it, and only that one', () => {

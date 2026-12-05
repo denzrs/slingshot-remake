@@ -269,6 +269,17 @@ export interface Extension {
   page?: {
     hint: LocalText;
     open(app: App): Screen;
+    /**
+     * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.navigation`, 35, when left out: between statistics and help).
+     * The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); entries with the same number
+     * stand in the order of the extensions. A number that is not finite is refused.
+     */
+    order?: number;
+    /**
+     * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
+     * refreshes, so keep it cheap and let it read what it needs; a throw is named on the console and counts as shown. Left out, the entry is always shown.
+     */
+    hidden?(): boolean;
   };
   /**
    * Colour sets for the players, by name: added to the game when it starts, and chosen with `choosePalette`. The colour-blind

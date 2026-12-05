@@ -64,6 +64,13 @@ A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame).
 
 A `page` adds an entry to the title screen's left rail that opens a page of the menu: `open(app)` returns a `Screen` (`menuPage` is the frame, `h` builds elements). The pieces the game's own pages are made of come from [`api.ts`](../src/extensions/api.ts), so a page does not copy them.
 
+**Where the entry stands, and when it is out.** By default the entry stands in the rail between statistics and help and is always shown. Two optional fields of `page` change that:
+
+| Field | |
+| --- | --- |
+| `order` | A number: where the entry stands in the rail, smaller first. The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); the default is `EXTENSION_ORDER.navigation`, 35. Entries with the same number keep the order of the extensions. A number that is not finite leaves the extension out, with a message. |
+| `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
+
 **The crew panel.** `crewSection(app)` ([`crew-section.ts`](../src/ui/screens/crew-section.ts)) is the panel the game's own setup page shows under "Spieler": the heading, one coloured ship per seat (grouped by team when teams are in play), the line "1 Mensch · 3 CPUs" and the row "Mitspieler ändern", which opens the players page. The game's setup page is built from the same function, so the two cannot drift apart. It reads `app.settings` only and knows nothing about the mode of the page it stands in.
 
 | Member | |
