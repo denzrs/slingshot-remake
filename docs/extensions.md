@@ -373,6 +373,29 @@ looks: [{
 
 **A look that is not in this build.** The saved choice keeps its name (a visit without `?ext=name` does not wipe it), but this build draws the Simple look, and the picker shows that, until the extension is back; then the choice takes effect without a click. The first-run picker offers only the game's own looks. Nothing in the game changes for the built-in looks: they are found by name as before, and an extension's painter is only called while that look is chosen.
 
+## An overlay over every look
+
+A look replaces the player's choice. An overlay keeps it and draws on top of it, in whatever look is chosen: a season, an event, a theme for a weekend. `setLookOverlay(overlay)` (from [`api.ts`](../src/extensions/api.ts), as are `strokePolyline`, `choosePalette`, `extensionStore` and the `App` type; it lives in [`render/looks/index.ts`](../src/render/looks/index.ts)) lays one on, `setLookOverlay(null)` takes it away. Call it from `start` or later, as often as you like; one overlay is on at a time.
+
+```ts
+setLookOverlay({
+  planet(ctx, { radius, seed }, ps) { … },       // once per planet, cached with its sprite
+  trail(ctx, points, wormholes, color, rank, fade) { … },
+  liveTrail(ctx, points, wormholes, color, plasma, time, ended) { … },
+  sky(ctx, frame) { … },                          // every frame, under the field
+  post(ctx, frame) { … },                         // every frame, over the field
+});
+```
+
+- Every part is optional and is drawn after the look's own, with the same arguments (`LookPainter` in [`painter.ts`](../src/render/looks/painter.ts)). Each runs between `save` and `restore`.
+- `planet` paints once into a layer over the planet's sprite, in field units round (0, 0), with room to `radius * 1.25`. The renderer keeps it with the sprite, so a frame pays one `drawImage` a planet. Putting an overlay on or off makes the sprites again.
+- `sky`, `post`, `trail` and `liveTrail` run every frame. Keep them cheap. Something that does not move belongs in a DOM layer of your own over the canvas, which the compositor lays on for nothing. `strokePolyline(ctx, points, wormholes)` strokes a track and breaks it at a wormhole or a loop, as the looks do.
+- A part that throws is named once on the console and the overlay is taken away; the frame goes on.
+- With no overlay, `painterFor` returns the look's painter as before and a frame costs nothing more.
+- Like a look, it changes pixels on this device only. Nothing is sent to the relay or the other players.
+
+`choosePalette(name)` (see [colour sets](#colour-sets-and-ship-designs)) and `extensionStore` (see [remembering things](#remembering-things)) go with it: the [`winter`](../src/extensions/local/winter.ts) extension in `local/` lays ice on the planets and sparkles on the tracks, dresses the players in its colours, puts its own CSS on the menu and remembers whether the player turned it off. It is on for everybody in December; `?season=winter` turns it on outside December, `?season=off` keeps it off for a visit.
+
 ## Languages of your own
 
 `languages: [pack]` adds a language beyond German and English. It stands beside them in the language picker (the title screen's switch, Settings, the introduction), under its own name, and is remembered like them. [`language-nl`](../src/extensions/bundled/language-nl.ts) is the example: about fifty menu texts in Dutch, switched on with `/?ext=language-nl`.

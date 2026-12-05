@@ -30,10 +30,15 @@ export { parseSector, serializeSector } from '../sim/sector-file';
 
 // What the player has set, and the language.
 export type { Settings } from '../data/settings';
+export { choosePalette } from '../data/palette';
+export { extensionStore } from '../data/extension-store';
 export { getLang, getLangCode, type Lang } from '../platform/i18n';
 
 // Drawing: colours, the ship's hull, and the registered kinds of world and sun, for a page that lists them.
 export { rgba } from '../render/color';
+export { setLookOverlay, type LookOverlay } from '../render/looks';
+export type { FrameInfo } from '../render/looks/painter';
+export { strokePolyline } from '../render/polyline';
 export { hullPath } from '../render/ship';
 export { registeredPlanetStyleArts } from '../render/planet-style-art';
 export { registeredSunKinds } from '../render/sun-kinds';
@@ -41,3 +46,4 @@ export { registeredSunKinds } from '../render/sun-kinds';
 // A page of the menu.
 export { h, type Screen } from '../ui/menu/menu';
 export { menuPage } from '../ui/menu/menu-page';
+export type { App } from '../ui/screens';
