@@ -282,6 +282,18 @@ class MyMatch extends ClassicMatch {
 
 Both are about the picture on this screen. What the viewer's client *knows* is another matter: every client of a room gets the same state from the host, so these hooks hide things on the screen, they do not keep a secret from a player who reads the traffic.
 
+**The banner at the end of a round.** The banner that opens a round's end on the field has three texts: the title ("Niemand übrig"), the line under it (who won the round and what it paid, or that no ship survived) and the small line (the last kill). They fit the game's own rules, and a mode with other rules may need to say something else. Override `roundText(summary)` and return only what differs; a part left out stays the game's own text, and the default, `{}`, changes nothing:
+
+```ts
+class Elimination extends ClassicMatch {
+  roundText(summary: RoundSummary): { title?: string; line?: string; detail?: string } {
+    return summary.survivor === null ? { line: pick({ de: 'Der Himmel ist leer.', en: 'The sky is clear.' }) } : {};
+  }
+}
+```
+
+It is asked each frame the banner is up, so keep it cheap and a function of the summary and the match; the texts are shown as given, so write them in the language in force (`pick`, `t`). It is for the banner on the field only: the awards under it, the pause page and the game-over page keep their own texts (a single-player run says its title and line through `heading()`, above). `RoundSummary` (`title`, `survivor`, `team`, `bonus`, `lastKill`) is exported from [`api.ts`](../src/extensions/api.ts).
+
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
 
 **Online** a mode is the identity of a room, so the smallest-set rule of power-ups does not apply. The relay creates a room of it only when its operator named it (`EXTRA_GAME_MODES=double-stakes:stakes`, see [multiplayer](multiplayer.md)), and only a client that announced it (`?g=` on its address) can create, join or watch such a room. The room list shows the room to the others with a mark ("Braucht eine Erweiterung") and without a join or watch button, and a relay turns an attempt away with an error; a host cannot change a waiting room to the mode while somebody in it lacks it. A client that lacks a mode cannot fly a replay of its games either (the statistics list says so). The statistics keep each round under the mode's own name, and the page counts the modes of extensions together.

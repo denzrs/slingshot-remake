@@ -316,6 +316,19 @@ export abstract class Match {
   }
   protected abstract roundTitle(survivor: number | null): RoundTitle;
 
+  /**
+   * The texts of the banner that opens a round's end on the field, in place of the game's own where a match gives one: `title` (the big
+   * line: "Treffer", "Niemand übrig"), `line` (under it: who won the round and what it paid, or that nobody survived) and `detail` (the small
+   * line: the last kill). A part left out is the game's own text, so the default, `{}`, changes nothing, and a match with other rules
+   * says only what differs (a mode in which "nobody survived" does not mean what it means in Classic gives its own `line`). The texts are
+   * shown as they are, so give them in the language in force (`t`, `pick`). Asked for every frame the banner is on: keep it cheap and a function of the summary and
+   * the match. The scorecard under the banner, the pause page and the game-over page have their own texts and do not ask this.
+   * (`heading()` of a run does the same for a single-player run's title and line.)
+   */
+  roundText(_summary: RoundSummary): { title?: string; line?: string; detail?: string } {
+    return {};
+  }
+
   on(listener: (e: GameEvent) => void): void {
     this.listeners.push(listener);
   }

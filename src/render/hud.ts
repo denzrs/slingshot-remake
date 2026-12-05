@@ -1917,7 +1917,8 @@ export class Hud {
     if (fade <= 0) return;
     const survivor = s.survivor !== null ? match.players[s.survivor] : null;
     const color = s.team !== null ? teamColor(s.team) : survivor?.color ?? dangerColor();
-    const title = s.title === 'teamWin' ? t('title.teamWin', { team: teamTitle(s.team!).toUpperCase() }) : t(`title.${s.title}`);
+    const custom = match.roundText(s);
+    const title = custom.title ?? (s.title === 'teamWin' ? t('title.teamWin', { team: teamTitle(s.team!).toUpperCase() }) : t(`title.${s.title}`));
     const cx = field.x + field.w / 2;
     const { cy, h, scale } = this.roundOverBox();
 
@@ -1946,10 +1947,10 @@ export class Hud {
     }
     ctx.fillStyle = COLORS.bone;
     ctx.font = `700 ${17 * scale * k}px ${FONTS.body}`;
-    ctx.fillText(fitText(ctx, line1, field.w - 32 * k), cx, cy + 42 * scale * k);
+    ctx.fillText(fitText(ctx, custom.line ?? line1, field.w - 32 * k), cx, cy + 42 * scale * k);
     ctx.fillStyle = COLORS.boneDim;
     ctx.font = `400 ${12.5 * scale * k}px ${FONTS.mono}`;
-    ctx.fillText(fitText(ctx, line2, field.w - 32 * k), cx, cy + 62 * scale * k);
+    ctx.fillText(fitText(ctx, custom.detail ?? line2, field.w - 32 * k), cx, cy + 62 * scale * k);
     ctx.globalAlpha = 1;
   }
 
