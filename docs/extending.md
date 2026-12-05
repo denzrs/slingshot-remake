@@ -95,7 +95,7 @@ rules: [{
 }]
 ```
 
-A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`).
+A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`). It may also override `ownHud` to draw its own top HUD in place of the game's; it then shows the scores itself ([reference](extensions.md#game-modes-of-your-own)).
 
 ## Online
 

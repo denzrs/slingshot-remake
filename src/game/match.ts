@@ -386,6 +386,11 @@ export abstract class Match {
     return false;
   }
 
+  /** A subclass or mode that draws its own overview (round, clock, scores) returns true: the HUD then leaves out its top block and the kill feed. */
+  get ownHud(): boolean {
+    return false;
+  }
+
   get isHumanTurn(): boolean {
     if (this.replaying || this.phase !== 'aiming' || this.current < 0 || this.revealing) return false;
     const p = this.players[this.current];
