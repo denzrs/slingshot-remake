@@ -29,6 +29,7 @@ import { registerExtensionLooks } from './looks';
 import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
+import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, MatchView, PlayerInfo } from './types';
 
 export interface HostOptions {
@@ -40,6 +41,11 @@ export interface HostOptions {
   layer?: (id: string) => HTMLElement;
   /** The game's effects, which the effect handlers of the extensions draw into (through the narrow `Fx`). Without it they have nothing to draw with and are not called. */
   effects?: Effects;
+  /**
+   * Where the renderer has the field on the screen right now (`Renderer.placement`), or null where no place stays put. Without it an
+   * observer's `fieldPoint` and `fieldScale` answer null.
+   */
+  field?: () => FieldPlacement | null;
 }
 
 function report(extension: Extension, error: unknown): void {
@@ -337,6 +343,11 @@ export class ExtensionHost {
         const done = extension.observe?.({
           match: view,
           overlay,
+          fieldPoint: (x, y) => {
+            const placement = this.options.field?.();
+            return placement ? fieldToScreen(placement, x, y) : null;
+          },
+          fieldScale: () => this.options.field?.()?.scale ?? null,
           raw: match,
           matchOf: <T extends Match>(type: abstract new (...args: never[]) => T): T | undefined => (match instanceof type ? match : undefined),
         });

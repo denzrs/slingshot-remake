@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIELD } from '../../src/sim/config';
-import { fieldTransform, plateUnits, portraitLayout, rayHitsRect } from '../../src/render/layout';
+import { fieldToScreen, fieldTransform, plateUnits, portraitLayout, rayHitsRect } from '../../src/render/layout';
 
 const NO_INSET = { top: 0, bottom: 0 };
 const UI = 1.2;
@@ -101,5 +101,34 @@ describe('rayHitsRect', () => {
     expect(rayHitsRect(from, slant, 300, 150, 20, 40, 40)).toBe(true);
     expect(rayHitsRect(from, { x: 0, y: -1 }, 300, 80, 0, 40, 40)).toBe(true);
     expect(rayHitsRect(from, { x: 0, y: -1 }, 300, 160, 0, 40, 40)).toBe(false);
+  });
+});
+
+describe('where a field point is on the screen', () => {
+  const straight = { scale: 0.8, offsetX: 128, offsetY: 80 };
+  const turned = { scale: 0.45, offsetX: 6, offsetY: 120, rotated: true };
+
+  it('is the plate\'s corner for the origin, and a scale away for the opposite corner (straight)', () => {
+    expect(fieldToScreen(straight, 0, 0)).toEqual({ x: 128, y: 80 });
+    const far = fieldToScreen(straight, FIELD.width, FIELD.height);
+    expect(far.x).toBeCloseTo(128 + FIELD.width * 0.8);
+    expect(far.y).toBeCloseTo(80 + FIELD.height * 0.8);
+  });
+
+  it('runs the field\'s x up the screen and its y to the right when the field is turned', () => {
+    // The field's left side is at the bottom, its bottom edge at the left (`fieldTransform`).
+    expect(fieldToScreen(turned, 0, 0)).toEqual({ x: 6, y: 120 + FIELD.width * 0.45 });
+    expect(fieldToScreen(turned, FIELD.width, 0)).toEqual({ x: 6, y: 120 });
+    expect(fieldToScreen(turned, 0, FIELD.height).x).toBeCloseTo(6 + FIELD.height * 0.45);
+  });
+
+  it.each([['straight', straight], ['turned', turned]])('agrees with the canvas transform the field is drawn with (%s)', (_name, placement) => {
+    const dpr = 2;
+    const [a, b, c, d, e, f] = fieldTransform({ ...placement, dpr });
+    for (const [x, y] of [[0, 0], [640, 400], [1280, 800], [123, 777]]) {
+      const at = fieldToScreen(placement, x, y);
+      expect(at.x).toBeCloseTo((a * x + c * y + e) / dpr);
+      expect(at.y).toBeCloseTo((b * x + d * y + f) / dpr);
+    }
   });
 });

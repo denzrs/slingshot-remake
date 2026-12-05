@@ -66,6 +66,33 @@ describe('observers', () => {
     expect(seen.horizon).toBeUndefined();
   });
 
+  it('place a point of the field over the overlay as the renderer does, and say so when there is no such place', () => {
+    const seen: { point: unknown; scale: unknown }[] = [];
+    const extension: Extension = {
+      id: 'over', title: both('x'), description: both('x'),
+      observe: ({ fieldPoint, fieldScale }) => {
+        // Asked later, as an overlay does each frame, not when the match starts.
+        queueMicrotask(() => seen.push({ point: fieldPoint(100, 50), scale: fieldScale() }));
+      },
+    };
+    const placement = { scale: 0.5, offsetX: 20, offsetY: 30 };
+    const withField = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]), field: () => placement });
+    withField.attach(newMatch());
+    const without = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) });
+    without.attach(newMatch());
+    return Promise.resolve().then(() => {
+      expect(seen[0]).toEqual({ point: { x: 70, y: 55 }, scale: 0.5 });
+      expect(seen[1]).toEqual({ point: null, scale: null });
+    });
+  });
+
+  it('answer null for a point while the renderer has no place for the field (a menu over it, the killcam)', () => {
+    let answer: unknown = 'unset';
+    const extension: Extension = { id: 'none', title: both('x'), description: both('x'), observe: ({ fieldPoint }) => { answer = fieldPoint(0, 0); } };
+    new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]), field: () => null }).attach(newMatch());
+    expect(answer).toBeNull();
+  });
+
   it('give a plain match of the game back as it is, and the typed answer is usable without a cast', () => {
     let kills = -1;
     const extension: Extension = {

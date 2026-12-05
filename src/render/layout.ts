@@ -90,6 +90,17 @@ export function fieldTransform(
   return [a * P, b * P, c * P, d * P, e, f];
 }
 
+/** What places the field on the screen: the part of a `View` that says where a field point lands. */
+export type FieldPlacement = Pick<View, 'scale' | 'offsetX' | 'offsetY' | 'rotated'>;
+
+/**
+ * Where a field point is on the screen (CSS px of the canvas), with the field as it fits the plate (no camera, not stretched over the
+ * window). The renderer places everything with this, and an overlay of an extension gets the same through `ObserverContext.fieldPoint`.
+ */
+export function fieldToScreen({ scale, offsetX, offsetY, rotated }: FieldPlacement, x: number, y: number): { x: number; y: number } {
+  return rotated ? { x: offsetX + y * scale, y: offsetY + (FIELD.width - x) * scale } : { x: offsetX + x * scale, y: offsetY + y * scale };
+}
+
 // ————————————————————————————— The HUD's margins —————————————————————————————
 
 /**

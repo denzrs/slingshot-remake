@@ -73,6 +73,17 @@ export interface ObserverContext {
    * made here is not seen by a guest online and puts that game out of step. The other fields of the context stay read-only.
    */
   matchOf<T extends Match>(type: abstract new (...args: never[]) => T): T | undefined;
+  /**
+   * Where a point of the field is in the coordinates of `overlay` (CSS px from its top left corner), with the field placed as the renderer
+   * places it: the plate centred with its margin, the touch layout, a phone held upright with the field turned. The overlay's size is
+   * the window's, so a thing placed at the returned point (`left` and `top` of an absolutely positioned element) lies over that point
+   * of the field. Field units are those of the match (`FIELD`: 1280 × 800). `null` while no such place exists: before the first frame,
+   * while a menu is open over the field and its picture is stretched over the window, and while the killcam's camera moves. Ask again
+   * every frame or after every resize: the place follows the window.
+   */
+  fieldPoint(x: number, y: number): { x: number; y: number } | null;
+  /** CSS px of the overlay per field unit, to size something with the field (a ring round a ship), or `null` where `fieldPoint` is. */
+  fieldScale(): number | null;
   /** The real match, whatever its class: the same wide door as `matchOf`, for an observer that only needs to read something every match has. */
   readonly raw: Match;
 }

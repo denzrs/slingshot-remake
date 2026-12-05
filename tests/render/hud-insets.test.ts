@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMatch } from '../../src/game';
 import { DEFAULT_SETTINGS } from '../../src/data/settings';
 import { Hud } from '../../src/render/hud';
-import { HUD_TOP, hudField, hudInsets, hudScale } from '../../src/render/layout';
+import { HUD_TOP, fieldToScreen, hudField, hudInsets, hudScale } from '../../src/render/layout';
 import type { View } from '../../src/render/backdrop';
 
 vi.mock('../../src/render/layout', async (original) => ({
@@ -128,5 +128,29 @@ describe('the margins in the stylesheet', () => {
   it('keep the upright button as wide as the round label\'s dodge assumes', () => {
     expect(css).toMatch(new RegExp(`--hud-pause-size: 36px;\\s*--hud-pause-gap: 10px;`));
     expect(12 + 36 + 10).toBe(HUD_TOP.pauseReach);
+  });
+});
+
+describe('where the renderer says the field stands', () => {
+  function rendererWith(width: number, height: number) {
+    vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('document', { documentElement: { style: { setProperty: () => {} } } });
+    const canvas = { width, height, style: {}, getContext: () => ({}) } as unknown as HTMLCanvasElement;
+    return new Renderer(canvas, () => ({ width, height }));
+  }
+
+  it('is nowhere before a frame has drawn the field', () => {
+    expect(rendererWith(1440, 900).placement()).toBeNull();
+  });
+
+  it('is the plate\'s scale and place once a frame drew it so, and the same place the renderer puts ships at', () => {
+    const renderer = rendererWith(1440, 900) as unknown as { plateShown: boolean; placement(): import('../../src/render/layout').FieldPlacement | null; screenOf(x: number, y: number): { x: number; y: number } };
+    renderer.plateShown = true;
+    const placement = renderer.placement()!;
+    // A margin of 3 % of the width, at most 28 px: the plate is the window less 2 × 28, whichever side is tighter (the height here), centred.
+    expect(placement.scale).toBeCloseTo((900 - 56) / 800);
+    expect(placement.offsetX).toBeCloseTo((1440 - 1280 * placement.scale) / 2);
+    expect(placement.offsetY).toBeCloseTo(28);
+    for (const [x, y] of [[0, 0], [300, 700], [1280, 800]]) expect(fieldToScreen(placement, x, y)).toEqual(renderer.screenOf(x, y));
   });
 });

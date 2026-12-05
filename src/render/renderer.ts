@@ -9,7 +9,7 @@ import { aimDirection, inPowerUpNebula, nextWormholeId, stormCloudAt, type World
 import { anomaliesOf } from '../sim/anomalies';
 import { POWER_UP, PREVIEW_POINTS } from '../sim/powerups';
 import { renderBackdrop, type View } from './backdrop';
-import { applyUpright, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale } from './layout';
+import { applyUpright, fieldToScreen, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale, type FieldPlacement } from './layout';
 import { fillTextUpright, isTurned, strokeTextUpright, screenOffset, setTurned, uprightFrame } from './orientation';
 import { orbitOf, solarCenter } from '../sim/world';
 import { drawLens } from './blackhole';
@@ -202,8 +202,21 @@ export class Renderer {
 
   /** Where a field point is on the screen (CSS px on the canvas). */
   private screenOf(x: number, y: number): { x: number; y: number } {
+    return fieldToScreen(this.view, x, y);
+  }
+
+  /** Whether the last frame drew the field as it fits the plate: not stretched over the window behind a menu, not through a camera. */
+  private plateShown = false;
+
+  /**
+   * Where the field stands on the screen as the last frame drew it, for something placed over the canvas (an overlay of an extension:
+   * `fieldToScreen` with this), or null while the field is not drawn as it fits the plate (nothing drawn yet, a menu open over it, the
+   * killcam's camera), when no field point has a place that stays put.
+   */
+  placement(): FieldPlacement | null {
+    if (!this.plateShown) return null;
     const { scale, offsetX, offsetY, rotated } = this.view;
-    return rotated ? { x: offsetX + y * scale, y: offsetY + (FIELD.width - x) * scale } : { x: offsetX + x * scale, y: offsetY + y * scale };
+    return { scale, offsetX, offsetY, rotated };
   }
 
   /**
@@ -246,6 +259,7 @@ export class Renderer {
   drawEmpty(): void {
     this.resizeIfNeeded();
     if (this.noArea()) return;
+    this.plateShown = false;
     this.painter = painterFor(getLook());
     if (this.emptyDrawn && this.emptyLook === this.painter.id) return;
     this.emptyDrawn = true;
@@ -301,6 +315,7 @@ export class Renderer {
     const fieldView = opts.fullScreen ? this.fullScreenView() : view;
     const { dpr, scale, offsetX, offsetY } = fieldView;
     const scene = match.scene();
+    this.plateShown = !opts.fullScreen && !scene.camera;
     const edges = match.rules.edges;
 
     if (!this.backdrop || this.backdrop.edges !== edges || this.backdrop.fullScreen !== opts.fullScreen || this.backdrop.look !== this.painter.id) {

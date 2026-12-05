@@ -734,7 +734,7 @@ const app: App = {
 };
 
 /** The extensions this build carries, those that are on: they watch every match and put cards on the launcher. */
-const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects });
+const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects, field: () => renderer.placement() });
 extensions.start();
 // A feature unlocked while the game runs (granted by the host the game runs in) turns its extensions on from then on; the rest are left as they are.
 platform().entitlements.onChange(() => extensions.add(enabledExtensions(installedExtensions, location.search)));

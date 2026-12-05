@@ -70,6 +70,25 @@ observe({ matchOf, overlay }) {
 
 `matchOf(Class)` answers an instance of that class or of a subclass, otherwise `undefined`, so the check and the type go together (`matchOf(ClassicMatch)`, `matchOf(HorizonMatch)`; `Match`, `ClassicMatch`, `HorizonMatch`, `SolarMatch` and `ChallengeMatch` are in `api.ts`). `raw` is the same match whatever its class, typed as `Match`. **This is a deliberately wide door.** The view cannot change the game; the real match can: nothing stops an observer from calling a method that does. Keep to the observer rule and only read, or what you change is changed on this device alone and an online game is out of step. The rest of the context (`match`, `overlay`) stays as it was, and a match started through your own `mode` or `page` is the usual one to ask for, so you need no registry of your own to find it.
 
+**Over a ship.** To lay something over a point of the field, ask where it is instead of working out the renderer's layout (the centred plate and its margin, the touch layout, a phone held upright with the field turned): the context has `fieldPoint(x, y)`, the point in the overlay's coordinates (CSS px from its top left corner), and `fieldScale()`, CSS px per field unit.
+
+```ts
+observe({ match, overlay, matchOf, fieldPoint, fieldScale }) {
+  const ring = document.createElement('div');
+  overlay.append(ring);
+  const place = () => {
+    const at = fieldPoint(ship.x, ship.y);   // null while there is no place (see below)
+    const scale = fieldScale();
+    ring.hidden = !at || scale === null;
+    if (at && scale !== null) ring.style.transform = `translate(${at.x}px, ${at.y}px) …`;
+    requestAnimationFrame(place);
+  };
+  place();
+}
+```
+
+The answer is the renderer's own: it positions the ships and the rest of the field with the same function (`fieldToScreen` in [`layout.ts`](../src/render/layout.ts)), so it follows when the window, the touch layout or the turn of the field changes. Ask again each frame or after each resize, never once. It is `null` while the field has no place that stays put: before the first frame, while a menu is open over it (the picture is then stretched over the whole window), and during the killcam's camera moves. A ship's field position is in the match (`matchOf(ClassicMatch)?.world.ships`).
+
 A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
 
 ## Keeping clear of the HUD
