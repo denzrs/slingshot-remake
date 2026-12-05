@@ -605,3 +605,31 @@ The examples: [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) (help text
 ## Test one
 
 `tests/extensions/` shows how: keep what an extension computes in a plain function and test it (`tickerSegments`), and run an observer against a real match as `host.test.ts` does. The registry test goes through every extension in the build and fails on one that is broken.
+
+### Testing a match of your own
+
+A subclass of one of the game's matches needs a match with no browser that a test can lead through its rounds by command. [`src/extensions/testing.ts`](../src/extensions/testing.ts) is that, for tests only: nothing in the game imports it and [`api.ts`](../src/extensions/api.ts) does not export it, so it reaches no bundle. It uses the game's own code (`update`, `setAim`, `adjust`, `commit`, `advance`), so a match under test takes the paths it takes in the game.
+
+```ts
+import { startSession, testSettings } from '../../src/extensions/testing';
+
+const session = startSession((settings) => new MyMatch(settings, { seed: 7 }), testSettings({ rounds: 2 }));
+session.until((match) => match.isHumanTurn);   // the announcement is over, the human may aim
+session.shoot(30, 55);                         // aim, fire, run until the flight is over
+session.press('ArrowLeft');                    // a key, as the page maps it
+session.playRound();                           // the CPUs shoot, a human on turn fires as aimed
+session.nextRound();                           // from the round's end to the next round
+expect(session.events.map((event) => event.type)).toContain('roundEnd');
+```
+
+| Member | |
+| --- | --- |
+| `testSettings(patch?)` | The game's settings with no sounds and no animated menu, a human and a CPU, three rounds; `patch` is laid over them. |
+| `startSession(make, settings?)` | Starts the match `make(settings)` returns (with `newMatch()` if it has not been) and returns a session. `make` is what a page hands `app.startMatch`. |
+| `session.match`, `session.events` | The match, and every event it told, in order. |
+| `run(seconds)`, `until(done, limit?)` | Runs frames of 1/30 s; `until` runs until `done(match)` holds and says false when `limit` seconds (120 by default) passed first. |
+| `aim(angle, power)`, `fire()`, `shoot(angle, power)` | The game's `setAim` and `commit`; `shoot` does both and runs until the flight is over (false when it is not a human's turn to aim). |
+| `press(code, { shift? })` | A key by `KeyboardEvent.code`, as the page's keyboard handler applies it offline: the arrows aim (shift: large steps), Enter and Space fire, skip the announcement or go on from a round's end, `KeyP` arms a power-up, Escape takes a placement back. True when the key did something. |
+| `playRound(limit?)`, `nextRound()`, `finish(limit?)` | Play a round out (CPUs by themselves, a human on turn fires as aimed, a killcam is skipped), go on from its end (after the game's own pause), and play to the end of the game. |
+
+It leads a match on this device. An online game, the relay and the wire are not part of it (`tests/net/` is where those are tested).

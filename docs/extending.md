@@ -173,6 +173,7 @@ Either way, check these before you ship:
 ## Testing and measuring
 
 - Keep the logic in plain functions and test those. `tests/extensions/host.test.ts` runs an observer against a real match, and `tests/extensions/walkthrough.test.ts` installs an extension and reads the registries.
+- A match of your own is led through its rounds with `src/extensions/testing.ts` (`startSession`: aim, fire, press a key, play a round; for tests only, see [Testing a match of your own](extensions.md#testing-a-match-of-your-own)).
 - Try it in the browser with `?nointro&debug&ext=my-ext`. The dev pages take `?ext=` too: `/dev/looks.html` lists your look, `/dev/planets.html` and `/dev/suns.html` your styles.
 - A mechanic runs in every step of a flight, thousands of times while the CPU plans. Run `npm run bench:sim` before and after your change: it measures what a hook costs.
 - Measure anything you draw per frame (`/dev/perf.html`, on a phone too). A cached sprite is cheaper than live drawing.
