@@ -618,7 +618,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     // Falling ships go under the hole too, which takes them bit by bit.
     for (const f of falling.values()) {
-      if (f.ship === undefined) continue;
+      if (f.ship === undefined || !match.shipVisible(f.ship)) continue;
       const { ship: id, color } = f;
       this.painter.falling(ctx, f, PHYSICS.SHIP_RADIUS * 2.6, ps, (c) => {
         c.rotate((-match.players[id].angle * Math.PI) / 180);
@@ -1182,7 +1182,7 @@ export class Renderer {
     const darkAimer = this.darkAimer(match, scene);
 
     scene.world.ships.forEach((ship, i) => {
-      if (!ship.alive) return;
+      if (!ship.alive || !match.shipVisible(i)) return;
       const player = match.players[i];
       const color = player.color;
       if (player.target) return this.painter.target(ctx, ship.x, ship.y, color, this.time);

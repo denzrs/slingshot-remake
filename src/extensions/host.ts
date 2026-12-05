@@ -331,7 +331,7 @@ export class ExtensionHost {
       const view: MatchView = {
         mode: match.mode,
         players: () => infoOf(match),
-        on: (listener) => match.on((event) => {
+        on: (listener) => match.onShown((event) => {
           try {
             listener(event);
           } catch (error) {

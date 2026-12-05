@@ -266,6 +266,22 @@ gameModes: [{
 
 **Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true` (the margins to keep clear of are in "Keeping clear of the HUD"). The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
 
+**What a viewer is shown.** A mode that keeps something from the person at the screen (what only another player was meant to see) has two public, narrow hooks on the match to override. Both default to "yes, show it", so a match that overrides neither draws as it always did, and neither touches the simulation, the snapshot, the scores or `tests/golden/`.
+
+| Hook | Asked | Says |
+| --- | --- | --- |
+| `mayShow(event): boolean` | for every event, on the display side: the game's own display (the effect and the sound of the event) and the `match.on` of an observer's view (`onShown`). | Whether this viewer is shown the event. `emit` still tells every other listener: the host still reports the event to the relay, the statistics and a replay in full; `raw.on` of an observer still hears everything. Cheap and pure, since it runs for every event; a throw is named once and counts as yes. |
+| `shipVisible(id): boolean` | for each ship, each frame, by the renderer (as `aimVisible(id)` is for the aim). | Whether the ship is drawn for this viewer, with what stands round it: the selection ring, the shot clock, the aim marks, a ping, also while it falls into a black hole. The ship stays in the world, the snapshot and the scores, and a shot in the air is still drawn. |
+
+```ts
+class MyMatch extends ClassicMatch {
+  shipVisible(id: number): boolean { return id === this.viewer || !this.hiddenNow(id); }
+  mayShow(event: GameEvent): boolean { return event.type !== 'fire' || this.shotIsKnown(event.player); }
+}
+```
+
+Both are about the picture on this screen. What the viewer's client *knows* is another matter: every client of a room gets the same state from the host, so these hooks hide things on the screen, they do not keep a secret from a player who reads the traffic.
+
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
 
 **Online** a mode is the identity of a room, so the smallest-set rule of power-ups does not apply. The relay creates a room of it only when its operator named it (`EXTRA_GAME_MODES=double-stakes:stakes`, see [multiplayer](multiplayer.md)), and only a client that announced it (`?g=` on its address) can create, join or watch such a room. The room list shows the room to the others with a mark ("Braucht eine Erweiterung") and without a join or watch button, and a relay turns an attempt away with an error; a host cannot change a waiting room to the mode while somebody in it lacks it. A client that lacks a mode cannot fly a replay of its games either (the statistics list says so). The statistics keep each round under the mode's own name, and the page counts the modes of extensions together.

@@ -191,7 +191,7 @@ function wire(m: Match): void {
   const color = (id: number) => m.players[id].color;
   // The first round of a Mayhem match, or of one with anomalies, is announced before anybody is listening for the round event.
   if (audible && m.revealing) announce(m);
-  m.on((e) => {
+  m.onShown((e) => {
     if (active() !== m) return;
     // The effect handlers of extensions: true when one replaces the game's own effect and sound for a pickup.
     if (extensions.effectEvent(m, e, audible)) return;

@@ -51,7 +51,7 @@ export interface MatchView {
   readonly mode: Mode;
   /** The players now (a seat's name and colour are fixed for the whole match). */
   players(): readonly PlayerInfo[];
-  /** Listen to the match's events (`GameEvent`). Listeners go when the match does. */
+  /** Listen to the match's events (`GameEvent`) that the viewer may be shown (`Match.mayShow`: all of them, unless the match holds some back). Listeners go when the match does. */
   on(listener: (event: GameEvent) => void): void;
 }
 
