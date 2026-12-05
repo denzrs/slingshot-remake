@@ -47,3 +47,5 @@ export { registeredSunKinds } from '../render/sun-kinds';
 export { h, type Screen } from '../ui/menu/menu';
 export { menuPage } from '../ui/menu/menu-page';
 export type { App } from '../ui/screens';
+// The crew panel of the game's own setup page ("Spieler": the ships, the line of humans and CPUs, the row that changes them).
+export { crewSection, type CrewSection } from '../ui/screens/crew-section';

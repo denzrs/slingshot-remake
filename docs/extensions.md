@@ -60,6 +60,27 @@ The `match` of an observer lists the players (`players()`: name, colour, team) a
 
 A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
 
+## Pages of your own
+
+A `page` adds an entry to the title screen's left rail that opens a page of the menu: `open(app)` returns a `Screen` (`menuPage` is the frame, `h` builds elements). The pieces the game's own pages are made of come from [`api.ts`](../src/extensions/api.ts), so a page does not copy them.
+
+**The crew panel.** `crewSection(app)` ([`crew-section.ts`](../src/ui/screens/crew-section.ts)) is the panel the game's own setup page shows under "Spieler": the heading, one coloured ship per seat (grouped by team when teams are in play), the line "1 Mensch · 3 CPUs" and the row "Mitspieler ändern", which opens the players page. The game's setup page is built from the same function, so the two cannot drift apart. It reads `app.settings` only and knows nothing about the mode of the page it stands in.
+
+| Member | |
+| --- | --- |
+| `el` | The panel. Put it into the page, for example in `aside`. |
+| `item` | The row that opens the players page (`openPlayers`). Add it to the screen's `items`: the menu fills the panel's slot (`data-section="players"`) with it. |
+| `update()` | Draws the ships and the line again from `app.settings`. Call it from the screen's `update`, which the menu runs after a change (and when the page is shown again after the players page). |
+
+```ts
+const crew = crewSection(app);
+return {
+  build: () => menuPage({ title: 'Mine', body: [], aside: [crew.el] }),
+  items: [crew.item],
+  update: () => crew.update(),
+};
+```
+
 ## A single-player run of your own
 
 A mode can return a `ChallengeMatch` (the daily challenge's kind of match: one pilot, stationary targets, a limited number of shots, sector after sector) and change what makes a run what it is, by subclassing it:

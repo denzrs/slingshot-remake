@@ -12,6 +12,10 @@ export class FakeElement {
   parent: FakeElement | null = null;
   children: (FakeElement | string)[] = [];
   attributes = new Map<string, string>();
+  /** Inline style: properties set directly (`style.color`) and custom properties (`setProperty`). */
+  style: Record<string, string> & { setProperty(name: string, value: string): void } = Object.assign({} as Record<string, string>, {
+    setProperty(this: Record<string, string>, name: string, value: string) { this[name] = value; },
+  });
 
   constructor(tag: string) {
     this.tagName = tag.toUpperCase();

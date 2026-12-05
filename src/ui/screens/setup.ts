@@ -1,10 +1,8 @@
-import { seatColor, teamColor } from '../../data/palette';
 import { loadCustomPresets } from '../../data/customPresets';
-import { pick, t, tn } from '../../platform/i18n';
+import { pick, t } from '../../platform/i18n';
 import { extraValue } from '../../data/extraRules';
 import { allGameModes, baseMode, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
-import { activeSeats, seatTeamsFor, type Settings } from '../../data/settings';
 import { changedExtraRules, changedRules, presetRules } from '../presets/match-presets';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
@@ -14,40 +12,10 @@ import { PresetCards, type PresetCard, type PresetHost, type PresetSelection } f
 import { extraValueText, ruleItems, ruleValueText } from '../menu/rules';
 import type { App } from './app';
 import { enablePagerNavigation, modePagerHeader, positionModeCarousel, type ModeTransition } from './mode-pager';
-import { openPlayers } from './players';
+import { crewSection } from './crew-section';
 import { rulesScreen } from './rules-page';
 import { presetCarousel } from '../presets/preset-carousel';
 import { hintText } from '../../platform/input-device';
-
-/** One ship per seat; when teams are in play the ships group under their team's colour. */
-function crewMarkers(s: Settings): HTMLElement[] {
-  const seats = activeSeats(s);
-  const ship = (color: string) => {
-    const marker = h('span.briefing__ship', null, '▲');
-    marker.style.color = color;
-    return marker;
-  };
-  const teams = seatTeamsFor(s, seats);
-  if (!teams) return seats.map((i) => ship(seatColor(i)));
-  return Array.from({ length: s.teamMode }, (_, team) => {
-    const members = seats.filter((_, k) => teams[k] === team);
-    if (!members.length) return null;
-    const group = h('span.briefing__team', null, ...members.map((_, k) => ship(teamColor(team, k))));
-    group.style.setProperty('--team-tone', teamColor(team));
-    return group;
-  }).filter((group): group is HTMLElement => group !== null);
-}
-
-function lineup(s: Settings): string {
-  const seats = activeSeats(s).map((i) => s.seats[i]);
-  const humans = seats.filter((x) => x === 'human').length;
-  const cpus = seats.length - humans;
-  const parts = [];
-  if (humans) parts.push(`${humans} ${tn('lineup.human', humans)}`);
-  if (cpus) parts.push(`${cpus} ${tn('lineup.cpu', cpus)}`);
-  if (seatTeamsFor(s, activeSeats(s))) parts.push(t('lineup.teams', { n: s.teamMode }));
-  return parts.join(' · ');
-}
 
 const localPresetSelections = new WeakMap<App, Map<AnyGameMode, { current?: PresetSelection }>>();
 
@@ -131,8 +99,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
   // The rounds, the shot clock and the power-ups sit in the page itself: the summary lists what else differs from the standard.
   const shownInPage: readonly string[] = ['rounds', 'shotTime', 'powerUpKinds', 'powerUpAmount'];
   const standard = presetRules('standard', base);
-  const crew = h('div.briefing__crew', { 'aria-hidden': 'true' });
-  const crewLabel = h('p.briefing__lineup', null);
+  const crew = crewSection(app);
   const quickKeys = ['rounds', 'shotTime'] as const;
   const powerups = powerUpSummary(() => s, {
     mode: base,
@@ -151,8 +118,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
   // The strength of Mayhem shows up under the sliders while Mayhem is on.
   const mayhem = rules.find(({ key }) => key === 'mayhem')!;
   const update = (): void => {
-    crewLabel.textContent = lineup(s);
-    crew.replaceChildren(...crewMarkers(s));
+    crew.update();
     const rules = rulesOf(s);
     const changes = changedRules(rules, standard, base).filter(({ key }) => !shownInPage.includes(key));
     // The rules of extensions that differ, after the game's own.
@@ -180,7 +146,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
     ...presets.cards().map(presetItem),
     ...quick.map(({ item }): MenuItem => ({ ...item, section: 'quick' })),
     { ...mayhem.item, section: 'quick-mayhem' },
-    { kind: 'action', section: 'players', label: t('briefing.editCrew'), run: () => openPlayers(app) },
+    crew.item,
     { kind: 'action', section: 'edit', label: t('briefing.editRules'), run: () => app.menu.push(() => rulesScreen(app, base, { reset: () => presets.resetToStandard() })) },
     { kind: 'action', section: 'actions', label: t('common.back'), run: () => app.menu.back() },
     { kind: 'action', section: 'actions', label: t('setup.start'), primary: true, run: () => app.start(mode) },
@@ -205,9 +171,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
           ),
         ],
         aside: [
-          h('section.briefing__crew-section', null,
-            h('h3.setup__title', null, t('briefing.crew')), crew, crewLabel,
-            h('div.items.briefing__players', { 'data-section': 'players' })),
+          crew.el,
           h('section.briefing__rules-section', null,
             rulesHeading, rulesLabel, summary,
             h('div.items.briefing__edit', { 'data-section': 'edit' })),
