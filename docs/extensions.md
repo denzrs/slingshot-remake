@@ -11,7 +11,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | Part | What it does | Example |
 | --- | --- | --- |
 | `observe` | Looks at every match that starts and shows something about it. It gets a read-only view of the match and a layer over the field. It reads, it never changes the game. | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts) |
-| `page` | Adds an entry to the menu's left rail that opens a page of the menu. | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) |
+| `page` | Adds an entry to the menu's left rail that opens a page of the menu (see "Pages of your own"). | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts), [`match-setup`](../src/extensions/bundled/match-setup.ts) |
 | `mode` | Adds a card to the launcher that plays a match of its own, a subclass of one of the game's matches. | [`heavy-planets`](../src/extensions/bundled/heavy-planets.ts) |
 | `gameModes` | A game mode of your own, like Classic or the Solar System: offered in the setup and the create-room pagers, played offline and in rooms (see below). | [`double-stakes`](../src/extensions/bundled/double-stakes.ts) |
 | `powerUps` | Power-ups of your own: a pickup, armed with the key, carried by the next shot (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) |
@@ -80,6 +80,21 @@ return {
   update: () => crew.update(),
 };
 ```
+
+**What `api.ts` gives a page.** A page of your own needs no import from inside the game:
+
+| Name | What for |
+| --- | --- |
+| `menuPage`, `menuGroup`, `h` | The frame of a page, a labelled group of rows (`menuGroup(title, section)`: the rows whose `section` is that name go in), and element building. |
+| `MenuItem`, `Screen` | The types of a row (`action`, `choice`, `toggle`, `slider`, `segmented`, …) and of a page. |
+| `openPlayers(app)` | Opens the players page, as the crew panel's row does. |
+| `activeSeats(settings)`, `seatTeamsFor(settings, seats)`, `Settings` | Which seats take part and which team each is in. |
+| `seatColor(seat)`, `teamColor(team, shade?)` | The colour of a seat or a team (a chosen palette and the colour-blind setting apply). |
+| `t`, `tn`, `pick` | The game's own texts by key (`t('common.back')`), a count in the right form (`tn('lineup.human', 2)`), and a `{ de, en }` pair in the language in force (`pick(text)`, or `localized`). Never read `text[getLang()]`. |
+
+**Starting a match from a page.** `app.settings` is what the player has set (seats, teams, rules); a page may read it and, like the game's own pages, change it and call `app.settingsChanged()`. `app.startMatch(make)` plays a match of your own: it closes the menu and calls `make` with a copy of the settings, and `make` returns a match, usually a subclass of one of the game's (`ClassicMatch`, `SolarMatch`). A new game (a rematch) calls `make` again. Call `newMatch()` on the match before returning it, as the `mode` examples do. Such a match stays on this device (no room, no statistics) and flies under the mechanics of extensions. The same `startMatch` is what a `mode` card calls; a page gives you the choice of rules before it starts.
+
+[`match-setup`](../src/extensions/bundled/match-setup.ts) is the example of the whole chain: an entry in the rail, a page that picks a rule, shows `crewSection` and starts a subclass of `ClassicMatch` with `app.startMatch` (`/?ext=match-setup`). `tests/extensions/match-setup.test.ts` runs it from the entry to the match.
 
 ## A single-player run of your own
 
