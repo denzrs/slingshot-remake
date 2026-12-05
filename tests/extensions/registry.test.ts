@@ -41,6 +41,14 @@ describe('what makes an extension broken', () => {
     expect(problemsWith(observer('a', { page: { hint: { de: 'x', en: '' }, open: () => { throw new Error('unused'); } } }))).toHaveLength(1);
   });
 
+  it('needs the order and the condition of a page to be a number and a function', () => {
+    const page = (extra: object) => observer('a', { page: { hint: { de: 'x', en: 'x' }, open: () => { throw new Error('unused'); }, ...extra } as Extension['page'] });
+    expect(problemsWith(page({ order: 5, hidden: () => false }))).toEqual([]);
+    expect(problemsWith(page({ order: Number.NaN }))).toEqual(['page.order must be a finite number']);
+    expect(problemsWith(page({ order: Infinity }))).toEqual(['page.order must be a finite number']);
+    expect(problemsWith(page({ hidden: true }))).toEqual(['page.hidden must be a function']);
+  });
+
   it('needs a bonus to be well formed: both languages, a colour, whole points and a detect', () => {
     const bonus = { id: 'far', name: both('x'), hint: both('x'), color: '#aabbcc', points: 50, detect: () => true };
     expect(problemsWith(observer('a', { bonuses: [bonus] }))).toEqual([]);

@@ -51,7 +51,7 @@ export interface MatchView {
   readonly mode: Mode;
   /** The players now (a seat's name and colour are fixed for the whole match). */
   players(): readonly PlayerInfo[];
-  /** Listen to the match's events (`GameEvent`). Listeners go when the match does. */
+  /** Listen to the match's events (`GameEvent`) that the viewer may be shown (`Match.mayShow`: all of them, unless the match holds some back). Listeners go when the match does. */
   on(listener: (event: GameEvent) => void): void;
 }
 
@@ -59,6 +59,33 @@ export interface ObserverContext {
   match: MatchView;
   /** A layer over the field that lets every click through: show what you have in here. Removed with the match. */
   overlay: HTMLElement;
+  /**
+   * The match itself when it is one of this class (an instance of it or of a subclass), otherwise `undefined`: for an observer that
+   * belongs to a match of its own and shows what that match keeps beyond what `match` tells.
+   *
+   * ```ts
+   * const mine = matchOf(MyMatch);
+   * if (!mine) return; // some other match: this overlay has nothing to say
+   * ```
+   *
+   * This is a deliberately wide door: what you get is the real match, with everything a match has, and nothing stops you from
+   * calling what changes it. The observer rule ("it reads, it never changes the game") is then yours to keep, since a change
+   * made here is not seen by a guest online and puts that game out of step. The other fields of the context stay read-only.
+   */
+  matchOf<T extends Match>(type: abstract new (...args: never[]) => T): T | undefined;
+  /**
+   * Where a point of the field is in the coordinates of `overlay` (CSS px from its top left corner), with the field placed as the renderer
+   * places it: the plate centred with its margin, the touch layout, a phone held upright with the field turned. The overlay's size is
+   * the window's, so a thing placed at the returned point (`left` and `top` of an absolutely positioned element) lies over that point
+   * of the field. Field units are those of the match (`FIELD`: 1280 × 800). `null` while no such place exists: before the first frame,
+   * while a menu is open over the field and its picture is stretched over the window, and while the killcam's camera moves. Ask again
+   * every frame or after every resize: the place follows the window.
+   */
+  fieldPoint(x: number, y: number): { x: number; y: number } | null;
+  /** CSS px of the overlay per field unit, to size something with the field (a ring round a ship), or `null` where `fieldPoint` is. */
+  fieldScale(): number | null;
+  /** The real match, whatever its class: the same wide door as `matchOf`, for an observer that only needs to read something every match has. */
+  readonly raw: Match;
 }
 
 /**
@@ -269,6 +296,17 @@ export interface Extension {
   page?: {
     hint: LocalText;
     open(app: App): Screen;
+    /**
+     * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.navigation`, 35, when left out: between statistics and help).
+     * The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); entries with the same number
+     * stand in the order of the extensions. A number that is not finite is refused.
+     */
+    order?: number;
+    /**
+     * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
+     * refreshes, so keep it cheap and let it read what it needs; a throw is named on the console and counts as shown. Left out, the entry is always shown.
+     */
+    hidden?(): boolean;
   };
   /**
    * Colour sets for the players, by name: added to the game when it starts, and chosen with `choosePalette`. The colour-blind

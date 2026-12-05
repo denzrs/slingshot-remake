@@ -12,7 +12,7 @@ import { awards } from '../data/stats';
 import type { View } from './backdrop';
 import { drawAvatar } from './avatar';
 import { rgba } from './color';
-import { plateUnits, rayHitsRect } from './layout';
+import { HUD_TOP, hudField, hudScale, rayHitsRect } from './layout';
 import { BetHud, type BetTap, type CardFrame } from './bets';
 import { SkipVoteHud, type SkipAnswer } from './skip-vote';
 import { drawMarkSymbol, MARK_COLORS } from './mark-art';
@@ -97,10 +97,9 @@ export class Hud {
     this.portrait = !!view.stage;
     this.rotated = !!view.rotated;
     // On a phone the field is small, but its labels must stay readable: they get a higher floor.
-    this.k = Math.min(1.2, Math.max(opts.touch ? 0.95 : 0.72, view.scale));
+    this.k = hudScale(view.scale, opts.touch);
     this.screen = { w: view.cssWidth, h: view.cssHeight };
-    const plate = plateUnits(!!view.rotated);
-    this.field = view.stage ?? { x: view.offsetX, y: view.offsetY, w: plate.w * view.scale, h: plate.h * view.scale };
+    this.field = hudField(view);
 
     const focus = match.focus;
     if (focus !== this.lastTurn) {
@@ -188,8 +187,8 @@ export class Hud {
     const warning = left !== null && left <= SUDDEN_DEATH.WARNING ? `  ·  ${left ? t('hud.suddenDeathIn', { n: left }) : t('hud.suddenDeath')}` : '';
     const headerWidth = ctx.measureText(label).width + (warning ? ctx.measureText(warning).width : 0);
     // On a narrow phone the centered heading can reach into the pause button's expanded hit area.
-    const cx = this.portrait ? Math.max(field.x + field.w / 2, 58 + headerWidth / 2) : field.x + field.w / 2;
-    const y = field.y + 18 * k;
+    const cx = this.portrait ? Math.max(field.x + field.w / 2, HUD_TOP.pauseReach + headerWidth / 2) : field.x + field.w / 2;
+    const y = field.y + HUD_TOP.rowTop * k;
     if (!warning) ctx.fillText(label, cx, y);
     else {
       const a = ctx.measureText(label).width;
@@ -1918,7 +1917,8 @@ export class Hud {
     if (fade <= 0) return;
     const survivor = s.survivor !== null ? match.players[s.survivor] : null;
     const color = s.team !== null ? teamColor(s.team) : survivor?.color ?? dangerColor();
-    const title = s.title === 'teamWin' ? t('title.teamWin', { team: teamTitle(s.team!).toUpperCase() }) : t(`title.${s.title}`);
+    const custom = match.roundText(s);
+    const title = custom.title ?? (s.title === 'teamWin' ? t('title.teamWin', { team: teamTitle(s.team!).toUpperCase() }) : t(`title.${s.title}`));
     const cx = field.x + field.w / 2;
     const { cy, h, scale } = this.roundOverBox();
 
@@ -1947,10 +1947,10 @@ export class Hud {
     }
     ctx.fillStyle = COLORS.bone;
     ctx.font = `700 ${17 * scale * k}px ${FONTS.body}`;
-    ctx.fillText(fitText(ctx, line1, field.w - 32 * k), cx, cy + 42 * scale * k);
+    ctx.fillText(fitText(ctx, custom.line ?? line1, field.w - 32 * k), cx, cy + 42 * scale * k);
     ctx.fillStyle = COLORS.boneDim;
     ctx.font = `400 ${12.5 * scale * k}px ${FONTS.mono}`;
-    ctx.fillText(fitText(ctx, line2, field.w - 32 * k), cx, cy + 62 * scale * k);
+    ctx.fillText(fitText(ctx, custom.detail ?? line2, field.w - 32 * k), cx, cy + 62 * scale * k);
     ctx.globalAlpha = 1;
   }
 
@@ -2007,12 +2007,12 @@ export class Hud {
     const { ctx, k, field } = this;
     ctx.fillStyle = rgba(COLORS.danger, 0.55 + 0.45 * Math.sin(this.time * 6));
     ctx.beginPath();
-    ctx.arc(field.x + field.w - 60 * k, field.y + 30 * k, 5 * k, 0, Math.PI * 2);
+    ctx.arc(field.x + field.w - HUD_TOP.recDot * k, field.y + HUD_TOP.recY * k, 5 * k, 0, Math.PI * 2);
     ctx.fill();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = `700 ${12 * k}px ${FONTS.mono}`;
-    ctx.fillText('REC', field.x + field.w - 50 * k, field.y + 30 * k);
+    ctx.fillText('REC', field.x + field.w - HUD_TOP.recText * k, field.y + HUD_TOP.recY * k);
   }
 
   // ————————————————————————————— Hints —————————————————————————————

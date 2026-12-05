@@ -14,7 +14,7 @@ export { localized } from './text';
 export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo } from './types';
 
 // Matches to build a game mode on, and what they report.
-export { ChallengeMatch, ClassicMatch, SolarMatch, type KillRecord } from '../game';
+export { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, type GameEvent, type KillRecord, type Match, type RoundSummary } from '../game';
 
 // The flight and the world: shots, planets, things in the world, sectors and the random numbers that lay them out.
 export type { Shot, World } from '../sim/physics';
@@ -28,11 +28,11 @@ export { clearOfBodies, type ObjectGenerator, type WorldObject } from '../sim/ob
 export { buildSector, dailyChallenge, layoutSector, proveSector, type Challenge, type Sector, type SectorProof } from '../sim/challenge';
 export { parseSector, serializeSector } from '../sim/sector-file';
 
-// What the player has set, and the language.
-export type { Settings } from '../data/settings';
-export { choosePalette } from '../data/palette';
+// What the player has set (and which seats and teams that makes), the colours of seats and teams, and the language.
+export { activeSeats, seatTeamsFor, type Settings } from '../data/settings';
+export { choosePalette, seatColor, teamColor } from '../data/palette';
 export { extensionStore } from '../data/extension-store';
-export { getLang, getLangCode, type Lang } from '../platform/i18n';
+export { getLang, getLangCode, pick, t, tn, type Lang } from '../platform/i18n';
 
 // Drawing: colours, the ship's hull, and the registered kinds of world and sun, for a page that lists them.
 export { rgba } from '../render/color';
@@ -43,7 +43,11 @@ export { hullPath } from '../render/ship';
 export { registeredPlanetStyleArts } from '../render/planet-style-art';
 export { registeredSunKinds } from '../render/sun-kinds';
 
-// A page of the menu.
-export { h, type Screen } from '../ui/menu/menu';
-export { menuPage } from '../ui/menu/menu-page';
+// A page of the menu: the frame, the rows it is made of, a labelled group of rows, the players page, and the app it runs in
+// (`app.settings` is what the player has set, `app.startMatch(make)` plays a match of your own; see "Pages of your own").
+export { h, type MenuItem, type Screen } from '../ui/menu/menu';
+export { menuGroup, menuPage } from '../ui/menu/menu-page';
 export type { App } from '../ui/screens';
+export { openPlayers } from '../ui/screens/players';
+// The crew panel of the game's own setup page ("Spieler": the ships, the line of humans and CPUs, the row that changes them).
+export { crewSection, type CrewSection } from '../ui/screens/crew-section';

@@ -11,7 +11,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | Part | What it does | Example |
 | --- | --- | --- |
 | `observe` | Looks at every match that starts and shows something about it. It gets a read-only view of the match and a layer over the field. It reads, it never changes the game. | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts) |
-| `page` | Adds an entry to the menu's left rail that opens a page of the menu. | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) |
+| `page` | Adds an entry to the menu's left rail that opens a page of the menu (see "Pages of your own"). | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts), [`match-setup`](../src/extensions/bundled/match-setup.ts) |
 | `mode` | Adds a card to the launcher that plays a match of its own, a subclass of one of the game's matches. | [`heavy-planets`](../src/extensions/bundled/heavy-planets.ts) |
 | `gameModes` | A game mode of your own, like Classic or the Solar System: offered in the setup and the create-room pagers, played offline and in rooms (see below). | [`double-stakes`](../src/extensions/bundled/double-stakes.ts) |
 | `powerUps` | Power-ups of your own: a pickup, armed with the key, carried by the next shot (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) |
@@ -58,7 +58,102 @@ export default defineExtension({
 
 The `match` of an observer lists the players (`players()`: name, colour, team) and sends the match's events (`on`, the `GameEvent` type in [`match-types.ts`](../src/game/match-types.ts)). `overlay` is a layer over the field that lets every click through; it goes away with the match. Return a function from `observe` to clean up what you started, such as timers: it runs once when the match ends.
 
+**The real match.** `match` is a read-only view. An observer that belongs to a match of its own (a subclass with state the view does not show) asks for the match itself:
+
+```ts
+observe({ matchOf, overlay }) {
+  const mine = matchOf(MyMatch);   // MyMatch (or a subclass of it), or undefined for any other match
+  if (!mine) return;               // not this extension's match: nothing to show
+  overlay.append(…);               // read mine.something, listen with match.on
+}
+```
+
+`matchOf(Class)` answers an instance of that class or of a subclass, otherwise `undefined`, so the check and the type go together (`matchOf(ClassicMatch)`, `matchOf(HorizonMatch)`; `Match`, `ClassicMatch`, `HorizonMatch`, `SolarMatch` and `ChallengeMatch` are in `api.ts`). `raw` is the same match whatever its class, typed as `Match`. **This is a deliberately wide door.** The view cannot change the game; the real match can: nothing stops an observer from calling a method that does. Keep to the observer rule and only read, or what you change is changed on this device alone and an online game is out of step. The rest of the context (`match`, `overlay`) stays as it was, and a match started through your own `mode` or `page` is the usual one to ask for, so you need no registry of your own to find it.
+
+**Over a ship.** To lay something over a point of the field, ask where it is instead of working out the renderer's layout (the centred plate and its margin, the touch layout, a phone held upright with the field turned): the context has `fieldPoint(x, y)`, the point in the overlay's coordinates (CSS px from its top left corner), and `fieldScale()`, CSS px per field unit.
+
+```ts
+observe({ match, overlay, matchOf, fieldPoint, fieldScale }) {
+  const ring = document.createElement('div');
+  overlay.append(ring);
+  const place = () => {
+    const at = fieldPoint(ship.x, ship.y);   // null while there is no place (see below)
+    const scale = fieldScale();
+    ring.hidden = !at || scale === null;
+    if (at && scale !== null) ring.style.transform = `translate(${at.x}px, ${at.y}px) …`;
+    requestAnimationFrame(place);
+  };
+  place();
+}
+```
+
+The answer is the renderer's own: it positions the ships and the rest of the field with the same function (`fieldToScreen` in [`layout.ts`](../src/render/layout.ts)), so it follows when the window, the touch layout or the turn of the field changes. Ask again each frame or after each resize, never once. It is `null` while the field has no place that stays put: before the first frame, while a menu is open over it (the picture is then stretched over the whole window), and during the killcam's camera moves. A ship's field position is in the match (`matchOf(ClassicMatch)?.world.ships`).
+
 A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
+
+## Keeping clear of the HUD
+
+An overlay or a match with its own top display (`ownHud`) has to stay out of what the core puts at the top of the screen: the pause button on the left and the recording mark on the right. Do not work out the margins with numbers of your own (`100vw - 132px`): the core publishes them as three CSS variables on the page's root, so every overlay inherits them.
+
+| Variable | Is | From |
+| --- | --- | --- |
+| `--hud-inset-left` | How far the pause button reaches in from the left edge of the screen, with a gap: the button's own left, width and the gap. | The stylesheet (`touch.css`): the button is placed by the same variables (`--hud-pause-left`, `--hud-pause-size`, `--hud-pause-gap`), so this is where it stands, upright and on a tablet too. |
+| `--hud-inset-right` | How far the recording mark in the top right corner reaches in from the right edge of the screen, counted from the screen's edge, so the margin of the field's plate is in it. | The HUD: the numbers it draws the mark with (`HUD_TOP` in [`layout.ts`](../src/render/layout.ts)), written by the renderer whenever the window or the field changes size. |
+| `--hud-inset-top` | Where the HUD's top row starts, in px from the top of the screen: the line the round label is drawn on, below the notch and the plate's margin. | The same. |
+
+```css
+.my-top-bar {
+  position: absolute;
+  top: var(--hud-inset-top);
+  left: var(--hud-inset-left);
+  right: var(--hud-inset-right);
+}
+```
+
+The reservation is always there, whether or not the recording mark is showing, so a display does not jump when a clip starts. The variables are set on the root before the first frame and follow every resize; in the upright phone layout the field is turned and the numbers are those of the HUD's box, not of the plate. Read them with `var()` and not once in script: they change. They describe the core's HUD only, not the controls at the foot of a touch screen.
+
+## Pages of your own
+
+A `page` adds an entry to the title screen's left rail that opens a page of the menu: `open(app)` returns a `Screen` (`menuPage` is the frame, `h` builds elements). The pieces the game's own pages are made of come from [`api.ts`](../src/extensions/api.ts), so a page does not copy them.
+
+**Where the entry stands, and when it is out.** By default the entry stands in the rail between statistics and help and is always shown. Two optional fields of `page` change that:
+
+| Field | |
+| --- | --- |
+| `order` | A number: where the entry stands in the rail, smaller first. The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); the default is `EXTENSION_ORDER.navigation`, 35. Entries with the same number keep the order of the extensions. A number that is not finite leaves the extension out, with a message. |
+| `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
+
+**The crew panel.** `crewSection(app)` ([`crew-section.ts`](../src/ui/screens/crew-section.ts)) is the panel the game's own setup page shows under "Spieler": the heading, one coloured ship per seat (grouped by team when teams are in play), the line "1 Mensch · 3 CPUs" and the row "Mitspieler ändern", which opens the players page. The game's setup page is built from the same function, so the two cannot drift apart. It reads `app.settings` only and knows nothing about the mode of the page it stands in.
+
+| Member | |
+| --- | --- |
+| `el` | The panel. Put it into the page, for example in `aside`. |
+| `item` | The row that opens the players page (`openPlayers`). Add it to the screen's `items`: the menu fills the panel's slot (`data-section="players"`) with it. |
+| `update()` | Draws the ships and the line again from `app.settings`. Call it from the screen's `update`, which the menu runs after a change (and when the page is shown again after the players page). |
+
+```ts
+const crew = crewSection(app);
+return {
+  build: () => menuPage({ title: 'Mine', body: [], aside: [crew.el] }),
+  items: [crew.item],
+  update: () => crew.update(),
+};
+```
+
+**What `api.ts` gives a page.** A page of your own needs no import from inside the game:
+
+| Name | What for |
+| --- | --- |
+| `menuPage`, `menuGroup`, `h` | The frame of a page, a labelled group of rows (`menuGroup(title, section)`: the rows whose `section` is that name go in), and element building. |
+| `MenuItem`, `Screen` | The types of a row (`action`, `choice`, `toggle`, `slider`, `segmented`, …) and of a page. |
+| `openPlayers(app)` | Opens the players page, as the crew panel's row does. |
+| `activeSeats(settings)`, `seatTeamsFor(settings, seats)`, `Settings` | Which seats take part and which team each is in. |
+| `seatColor(seat)`, `teamColor(team, shade?)` | The colour of a seat or a team (a chosen palette and the colour-blind setting apply). |
+| `t`, `tn`, `pick` | The game's own texts by key (`t('common.back')`), a count in the right form (`tn('lineup.human', 2)`), and a `{ de, en }` pair in the language in force (`pick(text)`, or `localized`). Never read `text[getLang()]`. |
+
+**Starting a match from a page.** `app.settings` is what the player has set (seats, teams, rules); a page may read it and, like the game's own pages, change it and call `app.settingsChanged()`. `app.startMatch(make)` plays a match of your own: it closes the menu and calls `make` with a copy of the settings, and `make` returns a match, usually a subclass of one of the game's (`ClassicMatch`, `SolarMatch`). A new game (a rematch) calls `make` again. Call `newMatch()` on the match before returning it, as the `mode` examples do. Such a match stays on this device (no room, no statistics) and flies under the mechanics of extensions. The same `startMatch` is what a `mode` card calls; a page gives you the choice of rules before it starts.
+
+[`match-setup`](../src/extensions/bundled/match-setup.ts) is the example of the whole chain: an entry in the rail, a page that picks a rule, shows `crewSection` and starts a subclass of `ClassicMatch` with `app.startMatch` (`/?ext=match-setup`). `tests/extensions/match-setup.test.ts` runs it from the entry to the match.
 
 ## A single-player run of your own
 
@@ -169,7 +264,35 @@ gameModes: [{
 
 [`double-stakes`](../src/extensions/bundled/double-stakes.ts) overrides `killPoints` and nothing else. **What a mode needs to play online:** the host runs the match and the guests rebuild it from the host's state patches (`snapshot()` / `restoreSnapshot()`, [`netsync.ts`](../src/net/netsync.ts)), so everything a guest has to see must be in the snapshot. The base match sends everything the modes share (players, world, trails, scores, power-ups, events); a mode that keeps state of its own overrides both and adds it, as `SolarMatch` does with the turn of its system. A mode with no state of its own (a scoring change, a world made another way in `startRound`: the world is in the snapshot) needs nothing. Keep the match a function of its seed, the room's rules and the turns, with no clock and no dice of its own, so a replay flies it again. `tests/game/snapshot-roundtrip.test.ts` and `tests/extensions/game-modes.test.ts` show how to test it.
 
-**Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true`. The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
+**Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true` (the margins to keep clear of are in "Keeping clear of the HUD"). The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
+
+**What a viewer is shown.** A mode that keeps something from the person at the screen (what only another player was meant to see) has two public, narrow hooks on the match to override. Both default to "yes, show it", so a match that overrides neither draws as it always did, and neither touches the simulation, the snapshot, the scores or `tests/golden/`.
+
+| Hook | Asked | Says |
+| --- | --- | --- |
+| `mayShow(event): boolean` | for every event, on the display side: the game's own display (the effect and the sound of the event) and the `match.on` of an observer's view (`onShown`). | Whether this viewer is shown the event. `emit` still tells every other listener: the host still reports the event to the relay, the statistics and a replay in full; `raw.on` of an observer still hears everything. Cheap and pure, since it runs for every event; a throw is named once and counts as yes. |
+| `shipVisible(id): boolean` | for each ship, each frame, by the renderer (as `aimVisible(id)` is for the aim). | Whether the ship is drawn for this viewer, with what stands round it: the selection ring, the shot clock, the aim marks, a ping, also while it falls into a black hole. The ship stays in the world, the snapshot and the scores, and a shot in the air is still drawn. |
+
+```ts
+class MyMatch extends ClassicMatch {
+  shipVisible(id: number): boolean { return id === this.viewer || !this.hiddenNow(id); }
+  mayShow(event: GameEvent): boolean { return event.type !== 'fire' || this.shotIsKnown(event.player); }
+}
+```
+
+Both change the picture on this screen only. Every client of a room still receives the same state from the host, and the hooks do not alter what is sent.
+
+**The banner at the end of a round.** The banner that opens a round's end on the field has three texts: the title ("Niemand übrig"), the line under it (who won the round and what it paid, or that no ship survived) and the small line (the last kill). They fit the game's own rules, and a mode with other rules may need to say something else. Override `roundText(summary)` and return only what differs; a part left out stays the game's own text, and the default, `{}`, changes nothing:
+
+```ts
+class Elimination extends ClassicMatch {
+  roundText(summary: RoundSummary): { title?: string; line?: string; detail?: string } {
+    return summary.survivor === null ? { line: pick({ de: 'Der Himmel ist leer.', en: 'The sky is clear.' }) } : {};
+  }
+}
+```
+
+It is asked each frame the banner is up, so keep it cheap and a function of the summary and the match; the texts are shown as given, so write them in the language in force (`pick`, `t`). It is for the banner on the field only: the awards under it, the pause page and the game-over page keep their own texts (a single-player run says its title and line through `heading()`, above). `RoundSummary` (`title`, `survivor`, `team`, `bonus`, `lastKill`) is exported from [`api.ts`](../src/extensions/api.ts).
 
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
 
@@ -482,3 +605,31 @@ The examples: [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) (help text
 ## Test one
 
 `tests/extensions/` shows how: keep what an extension computes in a plain function and test it (`tickerSegments`), and run an observer against a real match as `host.test.ts` does. The registry test goes through every extension in the build and fails on one that is broken.
+
+### Testing a match of your own
+
+A subclass of one of the game's matches needs a match with no browser that a test can lead through its rounds by command. [`src/extensions/testing.ts`](../src/extensions/testing.ts) is that, for tests only: nothing in the game imports it and [`api.ts`](../src/extensions/api.ts) does not export it, so it reaches no bundle. It uses the game's own code (`update`, `setAim`, `adjust`, `commit`, `advance`), so a match under test takes the paths it takes in the game.
+
+```ts
+import { startSession, testSettings } from '../../src/extensions/testing';
+
+const session = startSession((settings) => new MyMatch(settings, { seed: 7 }), testSettings({ rounds: 2 }));
+session.until((match) => match.isHumanTurn);   // the announcement is over, the human may aim
+session.shoot(30, 55);                         // aim, fire, run until the flight is over
+session.press('ArrowLeft');                    // a key, as the page maps it
+session.playRound();                           // the CPUs shoot, a human on turn fires as aimed
+session.nextRound();                           // from the round's end to the next round
+expect(session.events.map((event) => event.type)).toContain('roundEnd');
+```
+
+| Member | |
+| --- | --- |
+| `testSettings(patch?)` | The game's settings with no sounds and no animated menu, a human and a CPU, three rounds; `patch` is laid over them. |
+| `startSession(make, settings?)` | Starts the match `make(settings)` returns (with `newMatch()` if it has not been) and returns a session. `make` is what a page hands `app.startMatch`. |
+| `session.match`, `session.events` | The match, and every event it told, in order. |
+| `run(seconds)`, `until(done, limit?)` | Runs frames of 1/30 s; `until` runs until `done(match)` holds and says false when `limit` seconds (120 by default) passed first. |
+| `aim(angle, power)`, `fire()`, `shoot(angle, power)` | The game's `setAim` and `commit`; `shoot` does both and runs until the flight is over (false when it is not a human's turn to aim). |
+| `press(code, { shift? })` | A key by `KeyboardEvent.code`, as the page's keyboard handler applies it offline: the arrows aim (shift: large steps), Enter and Space fire, skip the announcement or go on from a round's end, `KeyP` arms a power-up, Escape takes a placement back. True when the key did something. |
+| `playRound(limit?)`, `nextRound()`, `finish(limit?)` | Play a round out (CPUs by themselves, a human on turn fires as aimed, a killcam is skipped), go on from its end (after the game's own pause), and play to the end of the game. |
+
+It leads a match on this device. An online game, the relay and the wire are not part of it (`tests/net/` is where those are tested).

@@ -43,6 +43,8 @@ export function problemsWith(extension: Extension): string[] {
     if (!text?.de?.trim() || !text?.en?.trim()) problems.push(`${field} needs both languages`);
   }
   if (extension.page && (!extension.page.hint?.de?.trim() || !extension.page.hint?.en?.trim())) problems.push('page.hint needs both languages');
+  if (extension.page?.order !== undefined && !Number.isFinite(extension.page.order)) problems.push('page.order must be a finite number');
+  if (extension.page?.hidden !== undefined && typeof extension.page.hidden !== 'function') problems.push('page.hidden must be a function');
   if (extension.mode && (!extension.mode.hint?.de?.trim() || !extension.mode.hint?.en?.trim())) problems.push('mode.hint needs both languages');
   for (const powerUp of extension.powerUps ?? []) {
     if (!powerUp.name?.de?.trim() || !powerUp.name?.en?.trim()) problems.push(`power-up ${powerUp.id} needs a name in both languages`);

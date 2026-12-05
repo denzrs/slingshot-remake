@@ -191,7 +191,7 @@ function wire(m: Match): void {
   const color = (id: number) => m.players[id].color;
   // The first round of a Mayhem match, or of one with anomalies, is announced before anybody is listening for the round event.
   if (audible && m.revealing) announce(m);
-  m.on((e) => {
+  m.onShown((e) => {
     if (active() !== m) return;
     // The effect handlers of extensions: true when one replaces the game's own effect and sound for a pickup.
     if (extensions.effectEvent(m, e, audible)) return;
@@ -734,7 +734,7 @@ const app: App = {
 };
 
 /** The extensions this build carries, those that are on: they watch every match and put cards on the launcher. */
-const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects });
+const extensions = new ExtensionHost({ app, extensions: enabledExtensions(installedExtensions, location.search), effects, field: () => renderer.placement() });
 extensions.start();
 // A feature unlocked while the game runs (granted by the host the game runs in) turns its extensions on from then on; the rest are left as they are.
 platform().entitlements.onChange(() => extensions.add(enabledExtensions(installedExtensions, location.search)));

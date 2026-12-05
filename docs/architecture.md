@@ -12,7 +12,7 @@
 | `render/` | The picture of the game: the field, the HUD, planets, effects, `world-objects` (the objects of extensions). Knows nothing of net | platform, sim, data, game |
 | `debug/` | Tools for developing (the aim predictor, `?preview=` screens) | everything below `ui/` |
 | `ui/` | Menus, lobby and controls, grouped by feature (below) | everything below |
-| `extensions/` | What is added to the game from outside its files (see [extensions.md](extensions.md)): the host that gives observers each match and puts cards on the launcher, the registry that says which are on, `api` (the one list of what an extension may import from the game) and the examples. Only `main.ts` imports it | everything below |
+| `extensions/` | What is added to the game from outside its files (see [extensions.md](extensions.md)): the host that gives observers each match and puts cards on the launcher, the registry that says which are on, `api` (the one list of what an extension may import from the game), `testing` (a session that leads a match through its rounds, for tests only: nothing imports it) and the examples. Only `main.ts` imports it | everything below |
 
 `main.ts` wires the lot together.
 
@@ -37,7 +37,7 @@ Online, the relay keeps its own list of names: the operator's manifest (`server/
 | --- | --- |
 | `menu/` | The menu itself: `menu`, `controls` (rows, sliders, tiles), the page frame (`menu-page`), `rules` (what the rules page lists), mode art |
 | `presets/` | Match presets: `match-presets`, the shared card controller `preset-cards`, today's pick |
-| `screens/` | The pages of the main menu: `title` (built from the list in `launcher-entries`: the rail, the mode cards and the online cards, with the entries extensions add), `setup`, `players`, `rules-page`, `settings`, `tutorial`, `pause`, `game-over`; `index.ts` exports `App` and the four entry points |
+| `screens/` | The pages of the main menu: `title` (built from the list in `launcher-entries`: the rail, the mode cards and the online cards, with the entries extensions add), `setup`, `crew-section` (the crew panel of a setup page, which extensions use too), `players`, `rules-page`, `settings`, `tutorial`, `pause`, `game-over`; `index.ts` exports `App` and the four entry points |
 | `lobby/` | Online: `index.ts` is the frame, with `connection`, `browse`, `open-room`, `room`, `briefing`, `rules-form`, `widgets` |
 | `room/` | What a room shows: seats, teams, chat, the room's symbol |
 | `daily/`, `stats/`, `touch/` | The daily challenge and its board, the statistics and the fact ticker, touch controls |

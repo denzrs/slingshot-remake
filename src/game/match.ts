@@ -316,9 +316,63 @@ export abstract class Match {
   }
   protected abstract roundTitle(survivor: number | null): RoundTitle;
 
+  /**
+   * The texts of the banner that opens a round's end on the field, in place of the game's own where a match gives one: `title` (the big
+   * line: "Treffer", "Niemand übrig"), `line` (under it: who won the round and what it paid, or that nobody survived) and `detail` (the small
+   * line: the last kill). A part left out is the game's own text, so the default, `{}`, changes nothing, and a match with other rules
+   * says only what differs (a mode in which "nobody survived" does not mean what it means in Classic gives its own `line`). The texts are
+   * shown as they are, so give them in the language in force (`t`, `pick`). Asked for every frame the banner is on: keep it cheap and a function of the summary and
+   * the match. The scorecard under the banner, the pause page and the game-over page have their own texts and do not ask this.
+   * (`heading()` of a run does the same for a single-player run's title and line.)
+   */
+  roundText(_summary: RoundSummary): { title?: string; line?: string; detail?: string } {
+    return {};
+  }
+
   on(listener: (e: GameEvent) => void): void {
     this.listeners.push(listener);
   }
+
+  /**
+   * Whether the renderer draws this player's ship for this viewer: the ship itself and what is drawn round it (the selection ring, the shot clock, the
+   * aim marks, a ping). The default is yes for every ship; a match that keeps a ship from the person at the screen overrides this, as `aimVisible`
+   * does for the aim. It is a question of the picture only: the ship is still in the world, the simulation, the snapshot and the scores,
+   * and a shot in the air is still drawn. The scoreboard, the aim readout and the other text of the HUD read the players and do not ask this.
+   */
+  shipVisible(_id: number): boolean {
+    return true;
+  }
+
+  /**
+   * Whether this viewer may be shown the event: the effect, the sound and what an observer's overlay draws for it. A match that keeps
+   * something from the person at the screen (what only another player was meant to see) overrides this to say no for those events;
+   * the default is yes for everything, so a match that does not override it behaves as it always did. It is asked per event, on the
+   * display side only (`onShown`): `emit` still tells every listener, so the host still reports the event to the relay, the statistics
+   * and a replay in full. It must be a cheap pure function of the event and the match, since it is asked for every event on every frame it fires.
+   */
+  mayShow(_event: GameEvent): boolean {
+    return true;
+  }
+
+  /**
+   * `on` for what goes on the screen: the listener hears an event only while `mayShow` says yes. The game's own display and the observers
+   * of extensions listen this way; the net, the statistics and the replay listen with `on` and hear everything. A `mayShow` that throws is named
+   * once on the console and counts as yes.
+   */
+  onShown(listener: (e: GameEvent) => void): void {
+    this.on((event) => {
+      let show = true;
+      try {
+        show = this.mayShow(event);
+      } catch (error) {
+        if (!this.mayShowFailed) console.error('Match.mayShow failed:', error);
+        this.mayShowFailed = true;
+      }
+      if (show) listener(event);
+    });
+  }
+
+  private mayShowFailed = false;
 
   /** Told when a CPU has something to say about how a shot went. Kept off the wire: the host is the one who speaks for the CPUs. */
   onBanter(listener: (cue: BanterCue) => void): void {

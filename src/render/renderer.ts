@@ -9,7 +9,7 @@ import { aimDirection, inPowerUpNebula, nextWormholeId, stormCloudAt, type World
 import { anomaliesOf } from '../sim/anomalies';
 import { POWER_UP, PREVIEW_POINTS } from '../sim/powerups';
 import { renderBackdrop, type View } from './backdrop';
-import { applyUpright, fieldTransform, plateUnits, portraitLayout, safeArea, touchScale } from './layout';
+import { applyUpright, fieldToScreen, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale, type FieldPlacement } from './layout';
 import { fillTextUpright, isTurned, strokeTextUpright, screenOffset, setTurned, uprightFrame } from './orientation';
 import { orbitOf, solarCenter } from '../sim/world';
 import { drawLens } from './blackhole';
@@ -202,8 +202,21 @@ export class Renderer {
 
   /** Where a field point is on the screen (CSS px on the canvas). */
   private screenOf(x: number, y: number): { x: number; y: number } {
+    return fieldToScreen(this.view, x, y);
+  }
+
+  /** Whether the last frame drew the field as it fits the plate: not stretched over the window behind a menu, not through a camera. */
+  private plateShown = false;
+
+  /**
+   * Where the field stands on the screen as the last frame drew it, for something placed over the canvas (an overlay of an extension:
+   * `fieldToScreen` with this), or null while the field is not drawn as it fits the plate (nothing drawn yet, a menu open over it, the
+   * killcam's camera), when no field point has a place that stays put.
+   */
+  placement(): FieldPlacement | null {
+    if (!this.plateShown) return null;
     const { scale, offsetX, offsetY, rotated } = this.view;
-    return rotated ? { x: offsetX + y * scale, y: offsetY + (FIELD.width - x) * scale } : { x: offsetX + x * scale, y: offsetY + y * scale };
+    return { scale, offsetX, offsetY, rotated };
   }
 
   /**
@@ -246,6 +259,7 @@ export class Renderer {
   drawEmpty(): void {
     this.resizeIfNeeded();
     if (this.noArea()) return;
+    this.plateShown = false;
     this.painter = painterFor(getLook());
     if (this.emptyDrawn && this.emptyLook === this.painter.id) return;
     this.emptyDrawn = true;
@@ -301,6 +315,7 @@ export class Renderer {
     const fieldView = opts.fullScreen ? this.fullScreenView() : view;
     const { dpr, scale, offsetX, offsetY } = fieldView;
     const scene = match.scene();
+    this.plateShown = !opts.fullScreen && !scene.camera;
     const edges = match.rules.edges;
 
     if (!this.backdrop || this.backdrop.edges !== edges || this.backdrop.fullScreen !== opts.fullScreen || this.backdrop.look !== this.painter.id) {
@@ -371,9 +386,23 @@ export class Renderer {
     }
 
     if (opts.hud) {
+      this.publishHudInsets(view, opts.touch);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.hud.draw(match, view, opts, this.time, (i) => this.screenOf(match.world.ships[i].x, match.world.ships[i].y));
     }
+  }
+
+  /** The margins the HUD uses (`hudInsets`), as the page's `--hud-inset-top` and `--hud-inset-right`; written when they change, not every frame. */
+  private publishedInsets = '';
+
+  private publishHudInsets(view: View, touch: boolean): void {
+    const { top, right } = hudInsets(view, touch);
+    const key = `${top}px ${right}px`;
+    if (key === this.publishedInsets || typeof document === 'undefined') return;
+    this.publishedInsets = key;
+    const style = document.documentElement?.style;
+    style?.setProperty('--hud-inset-top', `${top}px`);
+    style?.setProperty('--hud-inset-right', `${right}px`);
   }
 
   private fullScreenView(): View {
@@ -589,7 +618,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     // Falling ships go under the hole too, which takes them bit by bit.
     for (const f of falling.values()) {
-      if (f.ship === undefined) continue;
+      if (f.ship === undefined || !match.shipVisible(f.ship)) continue;
       const { ship: id, color } = f;
       this.painter.falling(ctx, f, PHYSICS.SHIP_RADIUS * 2.6, ps, (c) => {
         c.rotate((-match.players[id].angle * Math.PI) / 180);
@@ -1153,7 +1182,7 @@ export class Renderer {
     const darkAimer = this.darkAimer(match, scene);
 
     scene.world.ships.forEach((ship, i) => {
-      if (!ship.alive) return;
+      if (!ship.alive || !match.shipVisible(i)) return;
       const player = match.players[i];
       const color = player.color;
       if (player.target) return this.painter.target(ctx, ship.x, ship.y, color, this.time);

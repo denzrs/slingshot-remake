@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
-import { createMatch } from '../../src/game';
+import { ClassicMatch, HorizonMatch, createMatch } from '../../src/game';
 import { choosePalette } from '../../src/data/palette';
 import { ExtensionHost } from '../../src/extensions/host';
 import { fieldLayers, unregisterFieldLayer } from '../../src/render/field-layers';
@@ -8,7 +8,7 @@ import { unregisterMechanic } from '../../src/sim/mechanics';
 import { chooseShipDesigns, shipDesignFor } from '../../src/render/ship-designs';
 import type { Extension } from '../../src/extensions/types';
 import type { App } from '../../src/ui/screens';
-import type { LauncherContext } from '../../src/ui/screens/launcher-entries';
+import { entriesOf, EXTENSION_ORDER, type LauncherContext } from '../../src/ui/screens/launcher-entries';
 
 const both = (text: string) => ({ de: text, en: text });
 const seats: Seat[] = ['human', 'easy', 'off', 'off', 'off', 'off'];
@@ -39,6 +39,68 @@ describe('observers', () => {
     match.applyRemoteEvent({ type: 'volley' });
     expect(seen).toEqual(['round', 'volley']);
     expect(names).toHaveLength(2);
+  });
+
+  it('can ask for the real match by its class: the match itself for its class and subclasses, nothing for any other', () => {
+    class Mine extends ClassicMatch {}
+    class Other extends ClassicMatch {}
+    const seen: Record<string, unknown> = {};
+    const extension: Extension = {
+      id: 'wide', title: both('x'), description: both('x'),
+      observe: ({ matchOf, raw }) => {
+        seen.raw = raw;
+        seen.classic = matchOf(ClassicMatch);
+        seen.mine = matchOf(Mine);
+        seen.other = matchOf(Other);
+        seen.horizon = matchOf(HorizonMatch);
+      },
+    };
+    const host = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) });
+    const match = new Mine({ ...DEFAULT_SETTINGS, seats }, { seats, seed: 3 });
+    match.newMatch();
+    host.attach(match);
+    expect(seen.raw).toBe(match);
+    expect(seen.classic).toBe(match);
+    expect(seen.mine).toBe(match);
+    expect(seen.other).toBeUndefined();
+    expect(seen.horizon).toBeUndefined();
+  });
+
+  it('place a point of the field over the overlay as the renderer does, and say so when there is no such place', () => {
+    const seen: { point: unknown; scale: unknown }[] = [];
+    const extension: Extension = {
+      id: 'over', title: both('x'), description: both('x'),
+      observe: ({ fieldPoint, fieldScale }) => {
+        // Asked later, as an overlay does each frame, not when the match starts.
+        queueMicrotask(() => seen.push({ point: fieldPoint(100, 50), scale: fieldScale() }));
+      },
+    };
+    const placement = { scale: 0.5, offsetX: 20, offsetY: 30 };
+    const withField = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]), field: () => placement });
+    withField.attach(newMatch());
+    const without = new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) });
+    without.attach(newMatch());
+    return Promise.resolve().then(() => {
+      expect(seen[0]).toEqual({ point: { x: 70, y: 55 }, scale: 0.5 });
+      expect(seen[1]).toEqual({ point: null, scale: null });
+    });
+  });
+
+  it('answer null for a point while the renderer has no place for the field (a menu over it, the killcam)', () => {
+    let answer: unknown = 'unset';
+    const extension: Extension = { id: 'none', title: both('x'), description: both('x'), observe: ({ fieldPoint }) => { answer = fieldPoint(0, 0); } };
+    new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]), field: () => null }).attach(newMatch());
+    expect(answer).toBeNull();
+  });
+
+  it('give a plain match of the game back as it is, and the typed answer is usable without a cast', () => {
+    let kills = -1;
+    const extension: Extension = {
+      id: 'typed', title: both('x'), description: both('x'),
+      observe: ({ matchOf }) => { kills = matchOf(ClassicMatch)?.players.length ?? -1; },
+    };
+    new ExtensionHost({ app: {} as App, extensions: [extension], layer: fakeLayer([]) }).attach(newMatch());
+    expect(kills).toBe(2);
   });
 
   it('are taken down with the match: the cleanup runs once and the layer goes', () => {
@@ -112,6 +174,49 @@ describe('title screen entries', () => {
     const make = startMatch.mock.calls[0][0] as (s: typeof DEFAULT_SETTINGS) => unknown;
     make(DEFAULT_SETTINGS);
     expect(mode.create).toHaveBeenCalledWith(DEFAULT_SETTINGS, app);
+  });
+
+  describe('of a page that says where it stands and when it is out', () => {
+    const open = vi.fn();
+    const withPage = (id: string, extra: Partial<NonNullable<Extension['page']>>): Extension => ({ id, title: both(id), description: both('x'), page: { hint: both('x'), open, ...extra } });
+    const app = {} as App;
+
+    it('stand between statistics and help when they ask for nothing, as before', () => {
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('plain', {})] }).entries();
+      expect(entry.order).toBe(EXTENSION_ORDER.navigation);
+      expect(entry.item(context(app))).not.toHaveProperty('hidden');
+    });
+
+    it('stand where `order` puts them in the rail, among the game\'s own entries', () => {
+      const host = new ExtensionHost({ app, extensions: [withPage('first', { order: 5 }), withPage('last', { order: 70 }), withPage('plain', {})] });
+      const ids = entriesOf('navigation', host.entries()).map((entry) => entry.id);
+      expect(ids).toEqual(['first', 'local', 'online', 'stats', 'plain', 'help', 'settings', 'last']);
+    });
+
+    it('keep the order of the extensions when they ask for the same place', () => {
+      const host = new ExtensionHost({ app, extensions: [withPage('b', { order: 40 }), withPage('a', { order: 40 })] });
+      expect(entriesOf('navigation', host.entries()).map((entry) => entry.id).filter((id) => id === 'a' || id === 'b')).toEqual(['b', 'a']);
+    });
+
+    it('are left out while `hidden` says so, asked again every time', () => {
+      let offline = true;
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('net', { hidden: () => offline })] }).entries();
+      const item = entry.item(context(app));
+      if (item.kind !== 'action') throw new Error('an action was expected');
+      expect(item.hidden?.()).toBe(true);
+      offline = false;
+      expect(item.hidden?.()).toBe(false);
+    });
+
+    it('stay when `hidden` throws, and the failure is named once', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const [entry] = new ExtensionHost({ app, extensions: [withPage('broken', { hidden: () => { throw new Error('no'); } })] }).entries();
+      const item = entry.item(context(app));
+      if (item.kind !== 'action') throw new Error('an action was expected');
+      expect(item.hidden?.()).toBe(false);
+      expect(item.hidden?.()).toBe(false);
+      expect(error).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('end a game with the screen of the mode that started it, and only that one', () => {
