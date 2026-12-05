@@ -129,16 +129,19 @@ export class Hud {
 
     const duel = match.mode === 'classic' && match.players.length === 2;
     this.drop = duel && view.stage ? DUEL_DROP * this.k : 0;
-    this.drawRoundLabel(match);
-    this.drawTwistChips(match);
-    // Worked out once a frame: the blocks, the cards and their outline all read the same.
-    const marks = match.phase === 'aiming' ? match.cardMarks : [];
-    if (duel) {
-      this.drawDuelBlock(match, match.players[0], 'left', marks);
-      this.drawDuelBlock(match, match.players[1], 'right', marks);
-    } else {
-      this.drawScoreboard(match, marks);
-      this.drawKillFeed(match);
+    // A match with its own overview leaves the top block out: the round label, the twist chips, the scores and the kill feed.
+    if (!match.ownHud) {
+      this.drawRoundLabel(match);
+      this.drawTwistChips(match);
+      // Worked out once a frame: the blocks, the cards and their outline all read the same.
+      const marks = match.phase === 'aiming' ? match.cardMarks : [];
+      if (duel) {
+        this.drawDuelBlock(match, match.players[0], 'left', marks);
+        this.drawDuelBlock(match, match.players[1], 'right', marks);
+      } else {
+        this.drawScoreboard(match, marks);
+        this.drawKillFeed(match);
+      }
     }
     if (match.phase === 'aiming' && focus >= 0 && match.aimVisible(focus)) this.drawReadout(match, match.players[focus], shipPos(focus), opts.aimCardDodge);
     this.drawNotice(match);
