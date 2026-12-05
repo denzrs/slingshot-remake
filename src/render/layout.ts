@@ -1,4 +1,5 @@
 import { FIELD } from '../sim/config';
+import type { View } from './backdrop';
 
 export interface Box {
   x: number;
@@ -87,6 +88,36 @@ export function fieldTransform(
     f = dpr * (offsetY + (plate.h * scale) / 2) - (b * camera.x + d * camera.y) * P;
   }
   return [a * P, b * P, c * P, d * P, e, f];
+}
+
+// ————————————————————————————— The HUD's margins —————————————————————————————
+
+/**
+ * Where the HUD draws its top row, in the HUD's own unit `k` (see `hudScale`): the round label stands `rowTop` below the top of the
+ * field, and the recording mark's dot `recDot` and its text `recText` in from the field's right edge, `recY` down. `recReach` is how far
+ * the mark reaches in from that edge. `pauseReach` is how far the pause button reaches from the left edge of the screen when the field
+ * is held upright (`html.upright #pause-button` in `touch.css` stands there: 12 + 36 + 10).
+ */
+export const HUD_TOP = { rowTop: 18, recDot: 60, recText: 50, recY: 30, recReach: 66, pauseReach: 58 } as const;
+
+/** The unit the HUD draws in: the field's scale, kept between a floor (higher on a touch screen, where labels must stay readable) and 1.2. */
+export const hudScale = (scale: number, touch: boolean): number => Math.min(1.2, Math.max(touch ? 0.95 : 0.72, scale));
+
+/** The box the HUD lays itself out in: the stage held upright on a phone, otherwise the field's plate. */
+export function hudField(view: View): Box {
+  const plate = plateUnits(!!view.rotated);
+  return view.stage ?? { x: view.offsetX, y: view.offsetY, w: plate.w * view.scale, h: plate.h * view.scale };
+}
+
+/**
+ * The margins the core's HUD uses at the top of the screen, in CSS px from the screen's edges: `top` is where its top row starts (the
+ * round label), `right` how far the corner mark reaches in from the right edge. The renderer publishes them as `--hud-inset-top` and
+ * `--hud-inset-right` (`docs/extensions.md`); the left one is the pause button, a DOM element, and comes from the stylesheet.
+ */
+export function hudInsets(view: View, touch: boolean): { top: number; right: number } {
+  const k = hudScale(view.scale, touch);
+  const field = hudField(view);
+  return { top: field.y + HUD_TOP.rowTop * k, right: view.cssWidth - (field.x + field.w) + HUD_TOP.recReach * k };
 }
 
 // ————————————————————————————— The page —————————————————————————————

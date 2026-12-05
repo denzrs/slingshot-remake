@@ -9,7 +9,7 @@ import { aimDirection, inPowerUpNebula, nextWormholeId, stormCloudAt, type World
 import { anomaliesOf } from '../sim/anomalies';
 import { POWER_UP, PREVIEW_POINTS } from '../sim/powerups';
 import { renderBackdrop, type View } from './backdrop';
-import { applyUpright, fieldTransform, plateUnits, portraitLayout, safeArea, touchScale } from './layout';
+import { applyUpright, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale } from './layout';
 import { fillTextUpright, isTurned, strokeTextUpright, screenOffset, setTurned, uprightFrame } from './orientation';
 import { orbitOf, solarCenter } from '../sim/world';
 import { drawLens } from './blackhole';
@@ -371,9 +371,23 @@ export class Renderer {
     }
 
     if (opts.hud) {
+      this.publishHudInsets(view, opts.touch);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.hud.draw(match, view, opts, this.time, (i) => this.screenOf(match.world.ships[i].x, match.world.ships[i].y));
     }
+  }
+
+  /** The margins the HUD uses (`hudInsets`), as the page's `--hud-inset-top` and `--hud-inset-right`; written when they change, not every frame. */
+  private publishedInsets = '';
+
+  private publishHudInsets(view: View, touch: boolean): void {
+    const { top, right } = hudInsets(view, touch);
+    const key = `${top}px ${right}px`;
+    if (key === this.publishedInsets || typeof document === 'undefined') return;
+    this.publishedInsets = key;
+    const style = document.documentElement?.style;
+    style?.setProperty('--hud-inset-top', `${top}px`);
+    style?.setProperty('--hud-inset-right', `${right}px`);
   }
 
   private fullScreenView(): View {

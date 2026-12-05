@@ -72,6 +72,27 @@ observe({ matchOf, overlay }) {
 
 A page returns a `Screen`, as the game's own pages do (`menuPage` is the frame). A mode returns a match from `create(settings, app)`; the settings are the player's own, and a new game calls `create` again.
 
+## Keeping clear of the HUD
+
+An overlay or a match with its own top display (`ownHud`) has to stay out of what the core puts at the top of the screen: the pause button on the left and the recording mark on the right. Do not work out the margins with numbers of your own (`100vw - 132px`): the core publishes them as three CSS variables on the page's root, so every overlay inherits them.
+
+| Variable | Is | From |
+| --- | --- | --- |
+| `--hud-inset-left` | How far the pause button reaches in from the left edge of the screen, with a gap: the button's own left, width and the gap. | The stylesheet (`touch.css`): the button is placed by the same variables (`--hud-pause-left`, `--hud-pause-size`, `--hud-pause-gap`), so this is where it stands, upright and on a tablet too. |
+| `--hud-inset-right` | How far the recording mark in the top right corner reaches in from the right edge of the screen, counted from the screen's edge, so the margin of the field's plate is in it. | The HUD: the numbers it draws the mark with (`HUD_TOP` in [`layout.ts`](../src/render/layout.ts)), written by the renderer whenever the window or the field changes size. |
+| `--hud-inset-top` | Where the HUD's top row starts, in px from the top of the screen: the line the round label is drawn on, below the notch and the plate's margin. | The same. |
+
+```css
+.my-top-bar {
+  position: absolute;
+  top: var(--hud-inset-top);
+  left: var(--hud-inset-left);
+  right: var(--hud-inset-right);
+}
+```
+
+The reservation is always there, whether or not the recording mark is showing, so a display does not jump when a clip starts. The variables are set on the root before the first frame and follow every resize; in the upright phone layout the field is turned and the numbers are those of the HUD's box, not of the plate. Read them with `var()` and not once in script: they change. They describe the core's HUD only, not the controls at the foot of a touch screen.
+
 ## Pages of your own
 
 A `page` adds an entry to the title screen's left rail that opens a page of the menu: `open(app)` returns a `Screen` (`menuPage` is the frame, `h` builds elements). The pieces the game's own pages are made of come from [`api.ts`](../src/extensions/api.ts), so a page does not copy them.
@@ -224,7 +245,7 @@ gameModes: [{
 
 [`double-stakes`](../src/extensions/bundled/double-stakes.ts) overrides `killPoints` and nothing else. **What a mode needs to play online:** the host runs the match and the guests rebuild it from the host's state patches (`snapshot()` / `restoreSnapshot()`, [`netsync.ts`](../src/net/netsync.ts)), so everything a guest has to see must be in the snapshot. The base match sends everything the modes share (players, world, trails, scores, power-ups, events); a mode that keeps state of its own overrides both and adds it, as `SolarMatch` does with the turn of its system. A mode with no state of its own (a scoring change, a world made another way in `startRound`: the world is in the snapshot) needs nothing. Keep the match a function of its seed, the room's rules and the turns, with no clock and no dice of its own, so a replay flies it again. `tests/game/snapshot-roundtrip.test.ts` and `tests/extensions/game-modes.test.ts` show how to test it.
 
-**Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true`. The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
+**Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true` (the margins to keep clear of are in "Keeping clear of the HUD"). The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
 
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
 

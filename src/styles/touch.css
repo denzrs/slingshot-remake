@@ -12,10 +12,25 @@
   /* The menu button, and the height of the fire button and of the bar across the foot: the sizes the portrait layout reserves (`render/layout.ts`). */
   --menu: calc(38px * var(--ui));
   --row: calc(46px * var(--ui));
+  /*
+   * What the HUD takes at the top of the screen, for an extension that draws its own display there (`docs/extensions.md`).
+   * Left: how far the pause button reaches in from the left edge, with a gap. Top and right are set on the root by the renderer from the
+   * values the HUD draws with (`hudInsets` in `render/layout.ts`: where its top row starts, how far its corner mark reaches); these are
+   * what stands until its first frame.
+   */
+  --hud-pause-left: max(12px, env(safe-area-inset-left));
+  --hud-pause-size: var(--menu);
+  --hud-pause-gap: 12px;
+  --hud-inset-left: calc(var(--hud-pause-left) + var(--hud-pause-size) + var(--hud-pause-gap));
+  --hud-inset-top: 18px;
+  --hud-inset-right: 66px;
 }
 
 html.upright {
   --wheel: min(46vw, 184px);
+  /* Held upright the button is smaller and stands beside the round label (`HUD_TOP.pauseReach` in `render/layout.ts`). */
+  --hud-pause-size: 36px;
+  --hud-pause-gap: 10px;
 }
 
 /* A tablet has the room: bigger controls, and a wheel that fills the thumb's reach. */
@@ -371,10 +386,10 @@ html.upright.wheel-left #touch-power {
 #pause-button {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  left: var(--hud-pause-left);
   z-index: 5;
-  width: var(--menu);
-  height: var(--menu);
+  width: var(--hud-pause-size);
+  height: var(--hud-pause-size);
   border: 1px solid rgb(232 228 216 / 0.5);
   border-radius: 2px;
   background: rgb(11 26 51 / 0.85);
@@ -397,8 +412,6 @@ html.upright.wheel-left #touch-power {
 /* Held upright it stands beside the round label, in the row the label has to itself, so the field gets the room the button had. */
 html.upright #pause-button {
   top: calc(max(12px, env(safe-area-inset-top)) + 6px);
-  width: 36px;
-  height: 36px;
 }
 
 /* A 48 × 44 px touch target expands above and beside the button, clear of the HUD below it. */
