@@ -2,15 +2,103 @@ import { addLookName, getLook, isExtraLookName, type BuiltInLook, type Look, typ
 import { classic } from './classic';
 import { forged } from './forged';
 import { holo } from './holo';
-import type { LookPainter } from './painter';
+import type { Planet } from '../../sim/physics';
+import type { PlanetSprite } from '../planet-common';
+import type { FrameInfo, LookPainter } from './painter';
 
 export type { LookPainter } from './painter';
 
 /** Every look this build draws, found by name: the built-in ones, then the painters extensions registered (a `Map`, so no name can reach into `Object`). */
 const painters = new Map<string, LookPainter>(Object.entries({ classic, forged, holo } satisfies Record<BuiltInLook, LookPainter>));
 
+/**
+ * Something drawn over every look at once, such as a season's snow: after the look's own `sky` and `post`. It changes pixels
+ * only, like a look. Null (the default) leaves every painter as it is, so a frame without one costs nothing more.
+ */
+export interface LookOverlay {
+  sky?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+  post?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+  /** Drawn over the look's own finished trail, with the same arguments (`LookPainter.trail`). */
+  trail?: LookPainter['trail'];
+  /** Drawn over the look's own track of a shot in flight (`LookPainter.liveTrail`). */
+  liveTrail?: LookPainter['liveTrail'];
+  /**
+   * Painted once over every planet's sprite, in field units with the planet's middle at (0, 0) and room to `radius * 1.25`
+   * round it; cached with the sprite, so a frame pays one `drawImage` a planet for it.
+   */
+  planet?(ctx: CanvasRenderingContext2D, planet: { radius: number; seed: number; style: string }, ps: number): void;
+}
+
+let overlay: LookOverlay | null = null;
+let wrapped = new WeakMap<LookPainter, LookPainter>();
+
+/** Lays `next` over every look, or takes it away with null. */
+export function setLookOverlay(next: LookOverlay | null): void {
+  overlay = next;
+  wrapped = new WeakMap();
+}
+
+/** Runs a part of the overlay; one that throws is named once on the console and the overlay is taken away, so the frame goes on. */
+function guarded(ctx: CanvasRenderingContext2D, draw: () => void): void {
+  ctx.save();
+  try {
+    draw();
+  } catch (error) {
+    console.error('The look overlay was taken away: it threw.', error);
+    setLookOverlay(null);
+  } finally {
+    ctx.restore();
+  }
+}
+
+function withOverlay(base: LookPainter, over: LookOverlay): LookPainter {
+  let painter = wrapped.get(base);
+  if (painter) return painter;
+  painter = Object.create(base) as LookPainter;
+  Object.assign(painter, {
+    sky(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
+      base.sky(ctx, frame);
+      if (over.sky) guarded(ctx, () => over.sky!(ctx, frame));
+    },
+    post(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
+      base.post(ctx, frame);
+      if (over.post) guarded(ctx, () => over.post!(ctx, frame));
+    },
+    trail(...args: Parameters<LookPainter['trail']>) {
+      base.trail(...args);
+      if (over.trail) guarded(args[0], () => over.trail!(...args));
+    },
+    planet(p: Planet, ps: number): PlanetSprite {
+      const sprite = base.planet(p, ps);
+      if (!over.planet || typeof document === 'undefined') return sprite;
+      const size = Math.ceil(p.radius * 1.25 * ps * 2 + 4);
+      const layer = Object.assign(document.createElement('canvas'), { width: size, height: size });
+      const c = layer.getContext('2d');
+      if (!c) return sprite;
+      c.setTransform(ps, 0, 0, ps, size / 2, size / 2);
+      guarded(c, () => over.planet!(c, p, ps));
+      return {
+        size: Math.max(sprite.size, size),
+        draw(ctx, x, y, scale, time, planet, scars, turn) {
+          sprite.draw(ctx, x, y, scale, time, planet, scars, turn);
+          ctx.drawImage(layer, x - layer.width / scale / 2, y - layer.height / scale / 2, layer.width / scale, layer.height / scale);
+        },
+      };
+    },
+    liveTrail(...args: Parameters<LookPainter['liveTrail']>) {
+      base.liveTrail(...args);
+      if (over.liveTrail) guarded(args[0], () => over.liveTrail!(...args));
+    },
+  });
+  wrapped.set(base, painter);
+  return painter;
+}
+
 /** The painter of `look`: how every element of the field is drawn in it. A look this build does not have is drawn as the fallback is. */
-export const painterFor = (look: Look): LookPainter => painters.get(look) ?? classic;
+export const painterFor = (look: Look): LookPainter => {
+  const base = painters.get(look) ?? classic;
+  return overlay ? withOverlay(base, overlay) : base;
+};
 
 /** What an extension hands over to add a look (see `registerLook`). */
 export interface LookRegistration {

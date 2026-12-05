@@ -96,6 +96,8 @@ export class Renderer {
   private readonly trailIds = new WeakMap<Trail, number>();
   private spritePs = 0;
   private spriteLook: Look = getLook();
+  /** The painter the sprites were made with: the same look with or without an overlay (`setLookOverlay`) is another painter. */
+  private spritePainter: unknown = null;
   /** Suns and black holes counter-turn only in the rotated mobile portrait layout. */
   private keepCelestialArtworkUpright = false;
   /** How the chosen look draws each element, read once a frame so a frame is never drawn in two looks. */
@@ -536,10 +538,11 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
-    if (this.spritePs !== ps || this.spriteLook !== this.painter.id || this.sprites.size > 64) {
+    if (this.spritePs !== ps || this.spriteLook !== this.painter.id || this.spritePainter !== this.painter || this.sprites.size > 64) {
       this.sprites.clear();
       this.spritePs = ps;
       this.spriteLook = this.painter.id;
+      this.spritePainter = this.painter;
     }
     const falling = new Map(scene.camera && match.replaying ? [] : match.falling().map((f) => [f.key, f]));
     const sun = match.mode === 'solar' ? world.planets.find((q) => q.sun) : undefined;

@@ -74,7 +74,9 @@ describe('the extensions in this build', () => {
   it('include the examples, which stay off until asked for', () => {
     const ids = installedExtensions.map((e) => e.id);
     expect(ids).toEqual(expect.arrayContaining(['kill-ticker', 'heavy-planets', 'planet-lexicon']));
-    expect(enabledExtensions(installedExtensions, '')).toEqual([]);
+    // Without `?ext` only the build's own extensions (`local/`, on for everybody) are on, never an example.
+    const on = enabledExtensions(installedExtensions, '').map((e) => e.id);
+    expect(on).toEqual(['winter']);
   });
 });
 
