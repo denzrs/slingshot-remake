@@ -280,7 +280,7 @@ class MyMatch extends ClassicMatch {
 }
 ```
 
-Both are about the picture on this screen. What the viewer's client *knows* is another matter: every client of a room gets the same state from the host, so these hooks hide things on the screen, they do not keep a secret from a player who reads the traffic.
+Both change the picture on this screen only. Every client of a room still receives the same state from the host, and the hooks do not alter what is sent.
 
 **The banner at the end of a round.** The banner that opens a round's end on the field has three texts: the title ("Niemand übrig"), the line under it (who won the round and what it paid, or that no ship survived) and the small line (the last kill). They fit the game's own rules, and a mode with other rules may need to say something else. Override `roundText(summary)` and return only what differs; a part left out stays the game's own text, and the default, `{}`, changes nothing:
 
