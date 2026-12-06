@@ -7,6 +7,12 @@ import type { Menu } from '../menu/menu';
 import type { Pwa } from '../../platform/pwa';
 import type { LauncherEntry } from './launcher-entries';
 
+/** What a page tells the game about a match it starts with `App.startMatch`. */
+export interface StartMatchOptions {
+  /** Runs when the player chooses "Neues Spiel" in the pause menu; left out, that choice is not offered. */
+  newGame?: () => void;
+}
+
 export interface App {
   menu: Menu;
   /** The entries the extensions in this build add to the title screen, beside the game's own (`LAUNCHER_ENTRIES`). */
@@ -23,8 +29,14 @@ export interface App {
   today(): string;
   /** Play a mode by the settings, or as a quick game by settings of its own, which leave the player's setup as it is. */
   start(mode: AnyGameMode, quick?: Settings): void;
-  /** Play a match the caller builds from the player's settings (an extension's own). A new game asks `make` again; nothing is reported to the statistics. */
-  startMatch(make: (settings: Settings) => Match): void;
+  /**
+   * Play a match the caller builds from the player's settings (an extension's own). A rematch asks `make` again; nothing is reported to the statistics.
+   * `options.newGame` is what the pause menu's "Neues Spiel" runs for this match (push your own setup page, or start it again); without it the
+   * pause menu offers none, since the setup of a mode the match does not play is never the right one.
+   */
+  startMatch(make: (settings: Settings) => Match, options?: StartMatchOptions): void;
+  /** Set while the match on screen was started with `startMatch`: what it asked for. The pause menu reads it; null for the game's own matches. */
+  readonly ownMatch: StartMatchOptions | null;
   startDaily(): void;
   /** True while an online match is on screen. */
   readonly online: boolean;

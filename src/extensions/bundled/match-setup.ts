@@ -48,7 +48,7 @@ function setupPage(app: App): Screen {
     { kind: 'action', section: 'actions', label: label('Zurück', 'Back'), run: () => app.menu.back() },
     {
       kind: 'action', section: 'actions', primary: true, label: label('Starten', 'Start'),
-      run: () => app.startMatch(makeMatch(pull)),
+      run: () => app.startMatch(makeMatch(pull), { newGame: () => app.menu.push(() => setupPage(app)) }),
     },
   ];
   return {

@@ -71,10 +71,13 @@ export function pauseScreen(app: App, match: Match | null): Screen {
   const hostPause = app.online && !!match?.canAdvance;
   const daily = app.mode === 'challenge';
   const mode = app.mode === 'classic' || app.mode === 'solar' || app.mode === 'horizon' ? app.mode : null;
+  // A match a page started has no setup of the game's modes: its own page says what a new game is, or there is none.
+  const own = app.ownMatch;
+  const newGame: (() => void) | null = app.online ? null : own ? own.newGame ?? null : mode ? () => app.menu.push(prepareModeScreen(app, mode)) : null;
   // The way on is the last button, at the right edge, where the eye ends up.
   const items: MenuItem[] = [
     // Online, the room decides: no restarts from the pause menu. The daily challenge has no setup, only a retry.
-    ...(mode && !app.online ? [{ kind: 'action', section: 'actions', label: t('pause.newGame'), run: () => app.menu.push(prepareModeScreen(app, mode)) } satisfies MenuItem] : []),
+    ...(newGame ? [{ kind: 'action', section: 'actions', label: t('pause.newGame'), run: newGame } satisfies MenuItem] : []),
     ...(daily ? [{ kind: 'action', section: 'actions', label: t('daily.retry'), run: () => app.rematch() } satisfies MenuItem] : []),
     ...(app.skipOffer === 'skip' || app.skipOffer === 'call'
       ? [{ kind: 'action', section: 'actions', label: t(app.skipOffer === 'skip' ? 'skip.action' : 'skip.call'), run: () => app.skipRound() } satisfies MenuItem]
