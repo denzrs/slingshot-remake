@@ -96,7 +96,7 @@ rules: [{
 }]
 ```
 
-A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`). It may also override `ownHud` to draw its own top HUD in place of the game's; it then shows the scores itself ([reference](extensions.md#game-modes-of-your-own)).
+A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`). It may also override `ownHud` to draw its own top HUD in place of the game's; it then shows the scores itself ([reference](extensions.md#game-modes-of-your-own)). A mode that plans a CPU's shot by itself sets the aim on the player and fires it with the protected `fireFor(id)`, which does not need the seat to be a person ([reference](extensions.md#game-modes-of-your-own)). 
 
 ## Online
 

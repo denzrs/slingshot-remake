@@ -294,6 +294,25 @@ class Elimination extends ClassicMatch {
 
 It is asked each frame the banner is up, so keep it cheap and a function of the summary and the match; the texts are shown as given, so write them in the language in force (`pick`, `t`). It is for the banner on the field only: the awards under it, the pause page and the game-over page keep their own texts (a single-player run says its title and line through `heading()`, above). `RoundSummary` (`title`, `survivor`, `team`, `bonus`, `lastKill`) is exported from [`api.ts`](../src/extensions/api.ts).
 
+**Firing a CPU seat's own aim.** A mode that plans a CPU's shot by itself (it searches with less than the core's planner knows, say) sets `angle` and `power` on the player and then has to fire them. `commitPlayer(id)` will not do it: it asks `canAim`, which is false for every CPU seat so that the human input paths (`adjustPlayer`, `setPlayerAim`, the fire key) can never steer one. A `ClassicMatch` (and so `SolarMatch` and the other subclasses of it) has a protected `fireFor(id)` for this. It does what `commitPlayer(id)` does for a seat on turn in the aiming phase and fires the aim that is set on the player, but the seat need not be a person and nothing about it is touched: `p.cpu` stays what it was before, during and after the shot, so the banter, the events and the host's online handling see a CPU throughout.
+
+```ts
+class Hunter extends ClassicMatch {
+  protected updatePhase(dt: number): void {
+    const p = this.players[this.current];
+    if (this.phase === 'aiming' && p?.cpu && this.searchDone(p)) {
+      p.angle = this.found.angle;
+      p.power = this.found.power;
+      this.fireFor(p.id);
+      return;
+    }
+    if (!p?.cpu) super.updatePhase(dt); // a CPU's turn is this mode's own
+  }
+}
+```
+
+Every other guard stays: it does nothing for a seat that is not on turn (in a simultaneous salvo: one that has locked in, is out or is away), or in a replay; while a round's announcement is up it ends the announcement instead; in a flight it forks an armed splitter; a ship that aims a placement lays it and spends its shot; and the bet window and a salvo's lock go the way they go for a person, so the shot leaves through the same `fire()` or `lock()`. `canAim` is not asked (overriding it changes nothing here, and human input keeps going through it alone). The hook is local to the host's simulation: it adds nothing to the wire, the room's rules or the relay, and a match that does not call it plays as before. It is `ClassicMatch`'s only: `HorizonMatch` has none. `tests/game/fire-for.test.ts` pins it.
+
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.
 
 **Online** a mode is the identity of a room, so the smallest-set rule of power-ups does not apply. The relay creates a room of it only when its operator named it (`EXTRA_GAME_MODES=double-stakes:stakes`, see [multiplayer](multiplayer.md)), and only a client that announced it (`?g=` on its address) can create, join or watch such a room. The room list shows the room to the others with a mark ("Braucht eine Erweiterung") and without a join or watch button, and a relay turns an attempt away with an error; a host cannot change a waiting room to the mode while somebody in it lacks it. A client that lacks a mode cannot fly a replay of its games either (the statistics list says so). The statistics keep each round under the mode's own name, and the page counts the modes of extensions together.

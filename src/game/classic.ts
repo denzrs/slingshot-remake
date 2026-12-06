@@ -167,13 +167,38 @@ export class ClassicMatch extends Match {
   }
 
   commitPlayer(id: number): void {
+    this.commitSeat(id, () => this.canAim(id));
+  }
+
+  /**
+   * Fires the aim that is set on a seat of this match, a CPU's included: the same as `commitPlayer(id)` for a seat on turn in the aiming
+   * phase, except that the seat need not be a person, and nothing about it (`cpu` included) is touched. A subclass that plans a CPU's
+   * shot by itself sets `angle` and `power` on the player and calls this to fire them. It does nothing for a seat that is not on turn
+   * (in a simultaneous salvo: that has locked in, is out or away), while the round's announcement is up (it ends it instead) or in a replay,
+   * and in a flight it forks an armed splitter, as the fire key does. A placement, the bet window and the salvo's lock go the usual way.
+   * `canAim` is not asked, so overriding it changes nothing here; human input still goes through `canAim` alone.
+   */
+  protected fireFor(id: number): void {
+    this.commitSeat(id, () => this.onTurn(id));
+  }
+
+  /** `canAim` without "a person": whether this seat is the one that may shoot now. */
+  private onTurn(id: number): boolean {
+    const p = this.players[id];
+    if (this.replaying || this.phase !== 'aiming' || this.revealing || !p || p.locked) return false;
+    if (this.salvo && this.simultaneous) return p.alive && !p.away;
+    return this.current === id;
+  }
+
+  /** What `commitPlayer` and `fireFor` share; `may` is the caller's own question whether this seat may shoot now, asked after the announcement and the flight are dealt with. */
+  private commitSeat(id: number, may: () => boolean): void {
     if (this.skipReveal()) return;
     // The fire key during a flight: an armed splitter forks the shot.
     if (this.phase === 'flying') {
       this.splitInFlight(id);
       return;
     }
-    if (!this.canAim(id)) return;
+    if (!may()) return;
     // While a ship aims a teleport or a black hole, fire places it; the placement spends its shot, so it shoots nothing after.
     if (this.placingFor(id)) {
       if (this.confirmPlacement(id)) this.spend(id);
