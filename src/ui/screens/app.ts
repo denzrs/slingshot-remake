@@ -2,6 +2,7 @@ import type { Match, Mode } from '../../game';
 import type { AnyGameMode } from '../../sim/modes';
 import type { ShotOfDay, StatsReplay } from '../../net/net';
 import type { Settings } from '../../data/settings';
+import type { LocalizedText } from '../../platform/i18n';
 import type { LobbyEntry } from '../lobby';
 import type { Menu } from '../menu/menu';
 import type { Pwa } from '../../platform/pwa';
@@ -11,6 +12,12 @@ import type { LauncherEntry } from './launcher-entries';
 export interface StartMatchOptions {
   /** Runs when the player chooses "Neues Spiel" in the pause menu; left out, that choice is not offered. */
   newGame?: () => void;
+  /**
+   * What the pause page calls the match, in place of the name of the mode it is built on (a subclass of `ClassicMatch` would say "Klassisch").
+   * A text in both languages or a plain string; read each time the page is built, so a language change is followed. Left out, the pause page
+   * names the mode family as before.
+   */
+  title?: LocalizedText | string;
 }
 
 export interface App {
@@ -32,7 +39,7 @@ export interface App {
   /**
    * Play a match the caller builds from the player's settings (an extension's own). A rematch asks `make` again; nothing is reported to the statistics.
    * `options.newGame` is what the pause menu's "Neues Spiel" runs for this match (push your own setup page, or start it again); without it the
-   * pause menu offers none, since the setup of a mode the match does not play is never the right one.
+   * pause menu offers none, since the setup of a mode the match does not play is never the right one. `options.title` names the match on the pause page.
    */
   startMatch(make: (settings: Settings) => Match, options?: StartMatchOptions): void;
   /** Set while the match on screen was started with `startMatch`: what it asked for. The pause menu reads it; null for the game's own matches. */

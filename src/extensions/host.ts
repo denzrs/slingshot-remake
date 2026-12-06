@@ -30,7 +30,7 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
-import type { Extension, MatchView, PlayerInfo } from './types';
+import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
 export interface HostOptions {
   app: App;
@@ -216,19 +216,19 @@ export class ExtensionHost {
         title: page.title,
         body: page.body.map((block): ResolvedBlock => (block.kind === 'preview' ? { ...block, powerUp: qualify(block.powerUp), anomaly: qualify(block.anomaly) } : block)),
       })),
-      mode: mode ? { hint: mode.hint, play: () => this.playMode(mode) } : undefined,
+      mode: mode ? { hint: mode.hint, play: () => this.playMode(extension.title, mode) } : undefined,
     });
   }
 
-  private playMode(mode: NonNullable<Extension['mode']>): void {
-    // A mode card has no setup page of its own: a new game is the same mode again, from the player's settings.
+  private playMode(title: LocalText, mode: NonNullable<Extension['mode']>): void {
+    // A mode card has no setup page of its own: a new game is the same mode again, from the player's settings. The pause page names the match by the card.
     this.options.app.startMatch(
       (settings) => {
         const match = mode.create(settings, this.options.app);
         this.modes.set(match, mode);
         return match;
       },
-      { newGame: () => this.playMode(mode) },
+      { newGame: () => this.playMode(title, mode), title },
     );
   }
 
@@ -277,7 +277,7 @@ export class ExtensionHost {
             kind: 'action', section: 'modes', label, hint: localized(mode.hint, lang),
             icon: () => modeArt('extension'),
             hidden: () => section() !== 'local',
-            run: () => this.playMode(mode),
+            run: () => this.playMode(extension.title, mode),
           }),
         });
       }

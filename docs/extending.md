@@ -78,7 +78,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | Something to run once when the game starts, such as putting a saved choice back | `start` | none yet: the reference shows it | [Remembering things](extensions.md#remembering-things) |
 | Effects and sounds for your power-ups and anomalies | `effects`, `sounds` | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) | [Effects and sounds](extensions.md#effects-and-sounds) |
 | Something that watches a match, or a page in the menu | `observe`, `page`, `mode` | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts), [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts) | the top of the reference |
-| A page that picks rules, shows the crew and starts a match of your own | `page` | [`match-setup`](../src/extensions/bundled/match-setup.ts) | [Pages of your own](extensions.md#pages-of-your-own) |
+| A page that picks rules, shows the crew and starts a match of your own, with a name for the pause page | `page` | [`match-setup`](../src/extensions/bundled/match-setup.ts) | [Pages of your own](extensions.md#pages-of-your-own) |
 
 One extension can use several fields: one id, one file. The examples in `src/extensions/bundled/` (development only) are larger versions of these, with effects, help scenes and a proven map.
 

@@ -3,7 +3,7 @@ import { teamColor } from '../../data/palette';
 import { ChallengeMatch, ShotReplay, teamTitle, type Match } from '../../game';
 import { oddsOf, PICK_DRAW } from '../../game/bets';
 import { oddsLabel } from '../../render/bets';
-import { fmtInt, t, tn } from '../../platform/i18n';
+import { fmtInt, pick, t, tn } from '../../platform/i18n';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { modeName } from '../menu/mode-name';
@@ -94,9 +94,15 @@ export function pauseScreen(app: App, match: Match | null): Screen {
       ? { kind: 'action', section: 'actions', label: t('pause.resumeGame'), primary: true, run: () => (match!.resumeGame(), app.resume()) }
       : { kind: 'action', section: 'actions', label: t('pause.resume'), primary: true, run: () => app.resume() },
   ];
+  // What the page says it is above "Pause": the name a page gave its match, else the mode family's. Read at each build, for a language change.
+  const eyebrow = (): string => {
+    const named = own?.title === undefined ? null : typeof own.title === 'string' ? own.title : pick(own.title);
+    if (daily) return named ?? (match instanceof ChallengeMatch && !match.reportsAsDaily ? match.heading().title : t('mode.daily'));
+    return `${named ?? modeName(app.mode === 'horizon' || app.mode === 'solar' ? app.mode : 'classic')}${app.mayhem ? ` · ${t('mode.mayhem')}` : ''}`;
+  };
   return {
     build: () => menuPage({
-      title: t('pause.title'), eyebrow: app.mode === 'challenge' ? (match instanceof ChallengeMatch && !match.reportsAsDaily ? match.heading().title : t('mode.daily')) : `${modeName(app.mode === 'horizon' || app.mode === 'solar' ? app.mode : 'classic')}${app.mayhem ? ` · ${t('mode.mayhem')}` : ''}`,
+      title: t('pause.title'), eyebrow: eyebrow(),
       className: 'menu-page--pause',
       // Over the standings, in the room they leave free, what bends the rules right now; beside them, what the symbols on the cards mean.
       body: match ? pauseBody(match, app.online) : [],
