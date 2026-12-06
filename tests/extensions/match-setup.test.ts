@@ -5,7 +5,7 @@ import matchSetup, { PlanetPullMatch, PULLS, makeMatch } from '../../src/extensi
 import { ExtensionHost } from '../../src/extensions/host';
 import { setLang } from '../../src/platform/i18n';
 import type { MenuItem, Screen } from '../../src/ui/menu/menu';
-import type { App } from '../../src/ui/screens';
+import type { App, StartMatchOptions } from '../../src/ui/screens';
 import type { LauncherContext } from '../../src/ui/screens/launcher-entries';
 import { installFakeDom, removeFakeDom, type FakeElement } from '../fake-dom';
 
@@ -16,13 +16,14 @@ const settings: Settings = { ...DEFAULT_SETTINGS, seats, maxPlanets: 5 };
 function fakeApp() {
   const pushed: (() => Screen)[] = [];
   const started: ((settings: Settings) => unknown)[] = [];
+  const startOptions: StartMatchOptions[] = [];
   let back = 0;
   const app = {
     settings,
     menu: { push: (screen: () => Screen) => pushed.push(screen), back: () => back++ },
-    startMatch: (make: (settings: Settings) => unknown) => started.push(make),
+    startMatch: (make: (settings: Settings) => unknown, options?: StartMatchOptions) => (started.push(make), startOptions.push(options ?? {})),
   } as unknown as App;
-  return { app, pushed, started, backs: () => back };
+  return { app, pushed, started, startOptions, backs: () => back };
 }
 
 const action = (item: MenuItem): Extract<MenuItem, { kind: 'action' }> => {
@@ -80,6 +81,12 @@ describe('the page that sets up a match of its own', () => {
     expect(match.mode).toBe('classic');
     // It is asked again for a new game, and starts a fresh match each time.
     expect(started[0](settings)).not.toBe(match);
+  });
+
+  it('names the match it starts, so the pause page does not call it Classic', () => {
+    const { app, startOptions } = fakeApp();
+    action(matchSetup.page!.open(app).items[3]).run();
+    expect(startOptions[0].title).toEqual(matchSetup.title);
   });
 
   it('plays Classic on a field whose planets pull as many times as hard as the rule says', () => {

@@ -175,9 +175,12 @@ describe('title screen entries', () => {
     make(DEFAULT_SETTINGS);
     expect(mode.create).toHaveBeenCalledWith(DEFAULT_SETTINGS, app);
     // A new game from the pause menu plays the mode again: its card has no setup page to open.
-    const options = startMatch.mock.calls[0][1] as { newGame: () => void };
+    const options = startMatch.mock.calls[0][1] as { newGame: () => void; title: unknown };
     options.newGame();
     expect(startMatch).toHaveBeenCalledTimes(2);
+    // The pause page names the match by its card, on the first game and on a new one.
+    expect(options.title).toEqual(extension.title);
+    expect(startMatch.mock.calls[1][1]).toMatchObject({ title: extension.title });
   });
 
   describe('of a page that says where it stands and when it is out', () => {

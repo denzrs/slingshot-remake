@@ -44,7 +44,7 @@ export { registeredPlanetStyleArts } from '../render/planet-style-art';
 export { registeredSunKinds } from '../render/sun-kinds';
 
 // A page of the menu: the frame, the rows it is made of, a labelled group of rows, the players page, and the app it runs in
-// (`app.settings` is what the player has set, `app.startMatch(make, { newGame })` plays a match of your own; see "Pages of your own").
+// (`app.settings` is what the player has set, `app.startMatch(make, { newGame, title })` plays a match of your own; see "Pages of your own").
 export { h, type MenuItem, type Screen } from '../ui/menu/menu';
 export { menuGroup, menuPage } from '../ui/menu/menu-page';
 export type { App, StartMatchOptions } from '../ui/screens';
