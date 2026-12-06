@@ -297,7 +297,7 @@ It is asked each frame the banner is up, so keep it cheap and a function of the 
 **Firing a CPU seat's own aim.** A mode that plans a CPU's shot by itself (it searches with less than the core's planner knows, say) sets `angle` and `power` on the player and then has to fire them. `commitPlayer(id)` will not do it: it asks `canAim`, which is false for every CPU seat so that the human input paths (`adjustPlayer`, `setPlayerAim`, the fire key) can never steer one. A `ClassicMatch` (and so `SolarMatch` and the other subclasses of it) has a protected `fireFor(id)` for this. It does what `commitPlayer(id)` does for a seat on turn in the aiming phase and fires the aim that is set on the player, but the seat need not be a person and nothing about it is touched: `p.cpu` stays what it was before, during and after the shot, so the banter, the events and the host's online handling see a CPU throughout.
 
 ```ts
-class Hunter extends ClassicMatch {
+class OwnPlanner extends ClassicMatch {
   protected updatePhase(dt: number): void {
     const p = this.players[this.current];
     if (this.phase === 'aiming' && p?.cpu && this.searchDone(p)) {
