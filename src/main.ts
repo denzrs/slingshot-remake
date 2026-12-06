@@ -68,7 +68,7 @@ import { TouchPower } from './ui/touch/touch-power';
 import { TouchWheel } from './ui/touch/touch-wheel';
 import { TouchStick } from './ui/touch/touch-stick';
 import { clearFade, fadeOverShips } from './ui/touch/ship-cover';
-import { gameOverScreen, pauseScreen, skipVoteScreen, titleScreen, type App } from './ui/screens';
+import { gameOverScreen, pauseScreen, skipVoteScreen, titleScreen, type App, type StartMatchOptions } from './ui/screens';
 import { runResultScreen } from './ui/screens/run-result';
 import { statsAvailable, statsScreen } from './ui/stats/stats';
 import { isPrivacyPath, privacyScreen } from './ui/screens/privacy';
@@ -144,6 +144,8 @@ const attract = createMatch(
   { attract: true, seats: ['medium', 'medium', 'medium', 'medium', 'off', 'off'] },
 );
 let match: Match | null = null;
+/** What the pages that started a match with `app.startMatch` asked for it, by match. */
+const ownMatches = new WeakMap<Match, StartMatchOptions>();
 let training: Training | null = null;
 let trainingGuide: ReturnType<typeof mountTrainingGuide> | null = null;
 let restartTraining: (() => void) | null = null;
@@ -720,10 +722,15 @@ const app: App = {
   get extraEntries() {
     return extensions.entries();
   },
-  startMatch(make) {
+  get ownMatch() {
+    return screen === 'play' && match ? ownMatches.get(match) ?? null : null;
+  },
+  startMatch(make, options = {}) {
     stopTraining();
     match?.dispose();
     match = make(cloneSettings(settings));
+    // Keyed by the match: a match that is replaced or let go takes its options with it, and a rematch (the same match) keeps them.
+    ownMatches.set(match, options);
     // A match of an extension stays on this device, so it may fly under mechanics from outside the game.
     match.extraMechanics = true;
     wire(match);

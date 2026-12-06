@@ -174,6 +174,10 @@ describe('title screen entries', () => {
     const make = startMatch.mock.calls[0][0] as (s: typeof DEFAULT_SETTINGS) => unknown;
     make(DEFAULT_SETTINGS);
     expect(mode.create).toHaveBeenCalledWith(DEFAULT_SETTINGS, app);
+    // A new game from the pause menu plays the mode again: its card has no setup page to open.
+    const options = startMatch.mock.calls[0][1] as { newGame: () => void };
+    options.newGame();
+    expect(startMatch).toHaveBeenCalledTimes(2);
   });
 
   describe('of a page that says where it stands and when it is out', () => {

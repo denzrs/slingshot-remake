@@ -221,11 +221,15 @@ export class ExtensionHost {
   }
 
   private playMode(mode: NonNullable<Extension['mode']>): void {
-    this.options.app.startMatch((settings) => {
-      const match = mode.create(settings, this.options.app);
-      this.modes.set(match, mode);
-      return match;
-    });
+    // A mode card has no setup page of its own: a new game is the same mode again, from the player's settings.
+    this.options.app.startMatch(
+      (settings) => {
+        const match = mode.create(settings, this.options.app);
+        this.modes.set(match, mode);
+        return match;
+      },
+      { newGame: () => this.playMode(mode) },
+    );
   }
 
   /** The entries for the title screen, in the order of the extensions: a page into the rail, a mode among the mode cards. */
