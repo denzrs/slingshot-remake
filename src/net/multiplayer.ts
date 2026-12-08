@@ -116,6 +116,8 @@ export class MultiplayerSession {
   notice: string | null = null;
   /** The notice, when it is the relay refusing the name: it belongs under the name field, not in the general message. */
   private nameError: string | null = null;
+  /** A free name close to the one the relay refused as taken, when it found one. */
+  private nameOffer: string | null = null;
   /** The notice, when it is the relay refusing the room password: it belongs at the password field. */
   private passwordError: string | null = null;
   match: NetMatch | null = null;
@@ -141,6 +143,11 @@ export class MultiplayerSession {
 
   get nameNotice(): string | null {
     return this.notice !== null && this.notice === this.nameError ? this.notice : null;
+  }
+
+  /** A free name the relay offers in place of a taken one: only while the refusal is the notice. */
+  get nameSuggestion(): string | null {
+    return this.nameNotice !== null ? this.nameOffer : null;
   }
 
   get passwordNotice(): string | null {
@@ -655,6 +662,7 @@ export class MultiplayerSession {
         if (!(aboutChat && this.room)) this.notice = message.message;
         if (this.tournament && !this.room) this.tournamentNotice = message.message;
         this.nameError = message.field === 'name' ? message.message : null;
+        this.nameOffer = message.field === 'name' && message.suggestion ? message.suggestion : null;
         this.passwordError = message.field === 'password' ? message.message : null;
         break;
       }

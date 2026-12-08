@@ -19,7 +19,7 @@ use crate::command::{Parsed, TournamentCommand};
 use crate::protocol::{parse_room_look, RoomLook};
 use crate::tournament::{
     new_code, normalize_code, MatchId, MatchState, PersonId, Phase, Settings, Tournament,
-    MAX_TEAM_SIZE, SKIP_AFTER,
+    MAX_TEAM_SIZE, NAME_TAKEN, SKIP_AFTER,
 };
 use crate::wire::{Avatar, RoomColor, RoomMode};
 
@@ -367,11 +367,15 @@ impl RoomManager {
             self.error(conn, "Tournament not found");
             return;
         };
-        match tournament.join(name, conn, &mut rand::thread_rng()) {
+        match tournament.join(name.clone(), conn, &mut rand::thread_rng()) {
             Ok(me) => {
                 tournament.people[me].avatar = avatar;
                 self.tournaments.of_conn.insert(conn, (code.clone(), me));
                 self.broadcast_tournament(&code);
+            }
+            Err(refusal) if refusal == NAME_TAKEN => {
+                let suggestion = tournament.free_name(&name);
+                self.name_taken_error(conn, refusal, suggestion);
             }
             Err(refusal) => self.error(conn, refusal),
         }

@@ -504,6 +504,11 @@ impl RoomManager {
     pub fn error(&self, conn: u64, message: &str) {
         self.net.error(conn, message);
     }
+
+    /// `message` about a name somebody holds, with a free one to offer instead.
+    pub fn name_taken_error(&self, conn: u64, message: &str, suggestion: Option<String>) {
+        self.net.name_taken_error(conn, message, suggestion);
+    }
 }
 
 fn day_json(d: &crate::stats::DayTotals) -> Value {

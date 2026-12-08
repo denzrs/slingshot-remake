@@ -21,8 +21,8 @@ export interface BrowseContext {
   prefs: LobbyPrefs;
   /** The invite the page was opened with: its code and password start in the fields. */
   invited: Invite | null;
-  /** The player's name, noted as sent; null (with a message) when empty. */
-  takeName(): string | null;
+  /** Runs the action with the player's name, asking for it first when there is none. */
+  withName(action: (name: string) => void): void;
   /** The player wants to open a room of their own instead. */
   onOpenCreate(): void;
 }
@@ -43,7 +43,7 @@ export interface Browse {
 }
 
 /** Finding a room to join: the list of open rooms, with a button for each, and the page to join one by its code. */
-export function createBrowse({ app, session, prefs, invited, takeName, onOpenCreate }: BrowseContext): Browse {
+export function createBrowse({ app, session, prefs, invited, withName, onOpenCreate }: BrowseContext): Browse {
   const sound = app.menu.sound;
   /** Join passwords typed so far, per room — the room list is rebuilt whenever it changes. */
   const joinPasswords = new Map<string, string>();
@@ -96,13 +96,13 @@ export function createBrowse({ app, session, prefs, invited, takeName, onOpenCre
       codeInput.focus();
       return;
     }
-    const name = takeName();
-    if (!name) return;
-    showFieldError(codePasswordError, null);
-    codeJoinPending = true;
-    codeNotice = null;
-    passwordTarget = { error: codePasswordError, input: codePassword, reveal: codePasswordBox };
-    session.joinRoom(roomId, name, codePassword.value, prefs.avatar, spectate);
+    withName((name) => {
+      showFieldError(codePasswordError, null);
+      codeJoinPending = true;
+      codeNotice = null;
+      passwordTarget = { error: codePasswordError, input: codePassword, reveal: codePasswordBox };
+      session.joinRoom(roomId, name, codePassword.value, prefs.avatar, spectate);
+    });
   };
   codeJoin.addEventListener('click', () => joinByCode());
   for (const input of [codeInput, codePassword]) {
@@ -151,12 +151,12 @@ export function createBrowse({ app, session, prefs, invited, takeName, onOpenCre
       showFieldError(passError, null);
     });
     const doJoin = (spectate = false) => {
-      const name = takeName();
-      if (!name) return;
-      showFieldError(passError, null);
-      passwordTarget = { error: passError, input: pass };
-      session.joinRoom(room.id, name, pass.value, prefs.avatar, spectate);
-      joinPasswords.delete(room.id);
+      withName((name) => {
+        showFieldError(passError, null);
+        passwordTarget = { error: passError, input: pass };
+        session.joinRoom(room.id, name, pass.value, prefs.avatar, spectate);
+        joinPasswords.delete(room.id);
+      });
     };
     join.addEventListener('click', () => doJoin());
     watch.addEventListener('click', () => doJoin(true));

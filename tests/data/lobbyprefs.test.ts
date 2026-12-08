@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AIM } from '../../src/sim/config';
-import { loadLobbyPrefs } from '../../src/data/lobbyPrefs';
+import { loadLobbyPrefs, onlineName } from '../../src/data/lobbyPrefs';
 import { defaultRoomRules, rulesOf } from '../../src/data/roomRules';
 import { DEFAULT_ROOM_LOOK } from '../../src/data/roomLook';
 import { DEFAULT_SETTINGS } from '../../src/data/settings';
@@ -44,6 +44,19 @@ describe('the lobby has its own state', () => {
     const prefs = loadLobbyPrefs('ws://x');
     expect(prefs).toMatchObject({ name: 'Anna', server: 'ws://there', gameMode: 'horizon', capacity: 6 });
     expect(prefs.rules).toMatchObject({ maxPower: 40, fixedPowerLevel: 75, hiddenAim: true });
+  });
+
+  it('has no name until the player gives one, and does not go online under the placeholder older versions saved', () => {
+    stored({});
+    expect(onlineName(loadLobbyPrefs('ws://x'))).toBe('');
+    stored({ 'slingshot.lobby.v1': { name: '' } });
+    expect(onlineName(loadLobbyPrefs('ws://x'))).toBe('');
+    // The placeholder stays saved, so the daily board still finds a run posted under it.
+    stored({ 'slingshot.lobby.v1': { name: 'Player' } });
+    expect(loadLobbyPrefs('ws://x').name).toBe('Player');
+    expect(onlineName(loadLobbyPrefs('ws://x'))).toBe('');
+    stored({ 'slingshot.lobby.v1': { name: 'Anna' } });
+    expect(onlineName(loadLobbyPrefs('ws://x'))).toBe('Anna');
   });
 
   it('remembers the power-ups of a room, and cleans up what a saved lobby got wrong', () => {

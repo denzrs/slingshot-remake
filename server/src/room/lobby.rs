@@ -8,7 +8,7 @@ use tracing::{debug, info, warn};
 
 use crate::auth::Hashed;
 use crate::command::{CreateRoom, JoinRoom, JoinTarget, Parsed};
-use crate::protocol::{default_room_name, NAME_TAKEN, NO_GAME_MODE};
+use crate::protocol::{default_room_name, free_name, NAME_TAKEN, NO_GAME_MODE};
 
 use super::model::*;
 use super::RoomManager;
@@ -260,7 +260,11 @@ impl RoomManager {
             .get(room_id)
             .is_some_and(|room| name_taken(room, &name, None))
         {
-            self.error(conn, NAME_TAKEN);
+            let suggestion = self
+                .rooms
+                .get(room_id)
+                .and_then(|room| free_name(&name, |n| name_taken(room, n, None)));
+            self.name_taken_error(conn, NAME_TAKEN, suggestion);
             return;
         }
         // A full room gives its newest CPU seat to the human who joins.

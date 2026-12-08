@@ -21,16 +21,27 @@ export interface LobbyPrefs {
 }
 
 const KEY = 'slingshot.lobby.v1';
+/** What older versions started everybody with; a name nobody chose. */
+const LEGACY_NAME = 'Player';
+
+/**
+ * The name to go online with: none while the player has not chosen one, so the lobby asks. The placeholder older
+ * versions saved counts as none here, but stays saved: a daily run posted under it is still found by it.
+ */
+export function onlineName(prefs: LobbyPrefs): string {
+  return prefs.name === LEGACY_NAME ? '' : prefs.name;
+}
 
 export function loadLobbyPrefs(defaultServer: string): LobbyPrefs {
-  const fresh: LobbyPrefs = { server: defaultServer, name: 'Player', autoConnect: false, gameMode: 'classic', capacity: 4, look: { ...DEFAULT_ROOM_LOOK }, avatar: DEFAULT_AVATAR, rules: defaultRoomRules() };
+  const fresh: LobbyPrefs = { server: defaultServer, name: '', autoConnect: false, gameMode: 'classic', capacity: 4, look: { ...DEFAULT_ROOM_LOOK }, avatar: DEFAULT_AVATAR, rules: defaultRoomRules() };
   try {
     const raw = platform().storage.getItem(KEY);
     if (!raw) return fresh;
     const saved = JSON.parse(raw) as Partial<LobbyPrefs>;
     return {
       server: typeof saved.server === 'string' && saved.server && saved.server !== 'ws://localhost:8080' ? saved.server : fresh.server,
-      name: typeof saved.name === 'string' && saved.name ? saved.name : fresh.name,
+      // No name yet: the lobby asks for one on entering (see `onlineName` for the placeholder older versions saved).
+      name: typeof saved.name === 'string' ? saved.name : fresh.name,
       autoConnect: saved.autoConnect === true,
       gameMode: isAnyGameMode(saved.gameMode) ? saved.gameMode : 'classic',
       capacity: Number.isInteger(saved.capacity) && saved.capacity! >= 2 && saved.capacity! <= 6 ? saved.capacity! : fresh.capacity,

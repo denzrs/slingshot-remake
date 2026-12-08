@@ -520,6 +520,28 @@ pub fn parse_player_name(value: Option<&Value>) -> Result<String, &'static str> 
     }
 }
 
+/// A name close to `wanted` that nobody holds: "Anna" becomes "Anna 2", "Anna 2" becomes "Anna 3". `taken` says whether
+/// somebody holds a name; None when the first hundred are all gone. The suffix fits within the longest a name may be.
+pub fn free_name(wanted: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    // "Anna 2" counts on from its number; "Player1" keeps its digit, which is part of the name.
+    let stem = wanted
+        .rsplit_once(' ')
+        .filter(|(stem, number)| {
+            !stem.trim().is_empty()
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        })
+        .map_or(wanted, |(stem, _)| stem.trim_end());
+    (2..=100).find_map(|n| {
+        let suffix = format!(" {n}");
+        let candidate = format!(
+            "{}{suffix}",
+            clean_text(stem, MAX_NAME_LENGTH - suffix.len()).trim_end()
+        );
+        (!taken(&candidate) && is_acceptable_name(&candidate)).then_some(candidate)
+    })
+}
+
 /// What the player is told when the name is missing or empty.
 pub const NAME_REQUIRED: &str = "A non-empty player name is required";
 /// What the player is told when the name fails the profanity check.
@@ -545,7 +567,14 @@ pub fn is_password_refusal(message: &str) -> bool {
 
 /// Whether an error is about the player's name, so the client can put it under the name field.
 pub fn is_name_refusal(message: &str) -> bool {
-    [NAME_REQUIRED, NAME_REFUSED, NAME_TAKEN, RENAME_TOO_FAST].contains(&message)
+    [
+        NAME_REQUIRED,
+        NAME_REFUSED,
+        NAME_TAKEN,
+        crate::tournament::NAME_TAKEN,
+        RENAME_TOO_FAST,
+    ]
+    .contains(&message)
 }
 
 /// The longest a room name may be: room for a full-length player name plus "'s room".
@@ -1180,6 +1209,26 @@ pub fn parse_rules(value: &Value) -> Option<RoomRules> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_taken_name_gets_the_next_free_number() {
+        let held = ["Anna", "Anna 2", "Anna 3"];
+        let taken = |n: &str| held.iter().any(|h| h.eq_ignore_ascii_case(n));
+        assert_eq!(free_name("Anna", taken).as_deref(), Some("Anna 4"));
+        // A number the player already put there is counted on, not piled up.
+        assert_eq!(free_name("anna 2", taken).as_deref(), Some("anna 4"));
+        assert_eq!(free_name("Bea", taken).as_deref(), Some("Bea 2"));
+    }
+
+    #[test]
+    fn a_suggested_name_fits_the_longest_a_name_may_be() {
+        let long = "Mara".repeat(MAX_NAME_LENGTH / 4);
+        let suggestion = free_name(&long, |n| n == long).unwrap();
+        assert_eq!(suggestion, format!("{} 2", &long[..MAX_NAME_LENGTH - 2]));
+        assert_eq!(suggestion.encode_utf16().count(), MAX_NAME_LENGTH);
+        // Nothing free in the first hundred: no suggestion.
+        assert_eq!(free_name("Anna", |_| true), None);
+    }
 
     #[test]
     fn input_validation_matches_wire_contract() {

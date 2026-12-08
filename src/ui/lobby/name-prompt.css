@@ -1,0 +1,32 @@
+/* The player's name, asked in a card over the page: first thing online, and again when the name is taken. */
+.name-prompt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(2 8 18 / 0.72);
+}
+.name-prompt-backdrop[hidden] { display: none; }
+
+.name-prompt {
+  display: grid;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 20px 22px;
+  border: 1px solid rgb(255 173 101 / 0.5);
+  border-radius: 8px;
+  background: #0b1a33;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5), 0 0 30px rgb(255 173 101 / 0.12);
+}
+.name-prompt__title {
+  margin: 0;
+  font: 26px/1.1 var(--font-display);
+  text-transform: uppercase;
+  color: var(--bone);
+  overflow-wrap: anywhere;
+}
+.name-prompt__text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--bone-dim); }
+.name-prompt .lobby__field input { width: 100%; }
+.name-prompt__foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

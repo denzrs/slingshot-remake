@@ -80,8 +80,8 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
   const configuredServer = Boolean(import.meta.env.VITE_MULTIPLAYER_SERVER);
   const hosted = configuredServer && isSecureRelay(DEFAULT_SERVER);
   // The name, the symbol and the connection are the online lobby's own, the same module.
-  const connection = createConnection({ app, session, prefs, save, configuredServer, hosted, invited: null, render: () => render() });
-  const entry = tournamentEntry({ session, takeName: connection.takeName, avatar: () => prefs.avatar, notify, confirm });
+  const connection = createConnection({ app, session, prefs, save, configuredServer, hosted, invited: null, render: () => render(), leave: () => (app.menu.depth > 1 ? app.menu.back() : app.toTitle()) });
+  const entry = tournamentEntry({ session, withName: connection.withName, avatar: () => prefs.avatar, notify, confirm });
 
   const copy = async (text: string, target: HTMLElement) => {
     try {
@@ -349,7 +349,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
     if (field && typed) field.value = typed;
   };
 
-  root.append(editor.el, confirm.el, naming.el);
+  root.append(editor.el, confirm.el, naming.el, connection.dialog);
   const page = root.querySelector<HTMLElement>('.menu-page')!;
   // Inside the page, so the room's seat cards (styled under `.menu-page`) look as they do in a room.
   page.append(teamDialog);
@@ -438,7 +438,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
     goTo(pages[(pages.indexOf(current) + step + pages.length) % pages.length]);
   };
   /** A dialog over the page keeps the keys to itself. */
-  const dialogOpen = () => naming.isOpen() || confirm.isOpen() || editor.isOpen() || creatingAt !== null || selectedTeam !== null;
+  const dialogOpen = () => naming.isOpen() || connection.dialogOpen() || confirm.isOpen() || editor.isOpen() || creatingAt !== null || selectedTeam !== null;
   const onSectionKey = (event: KeyboardEvent) => {
     if (!root.isConnected || !session.connected || dialogOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target;
@@ -596,6 +596,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
       unsubscribe = null;
     },
     onEscape: () => {
+      if (connection.closeDialog()) return true;
       if (naming.isOpen()) { naming.close(); return true; }
       if (confirm.isOpen()) { confirm.close(); return true; }
       if (editor.isOpen()) { editor.close(); return true; }

@@ -65,7 +65,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   const status = h('p.lobby__status', { role: 'status', 'aria-live': 'polite' });
 
-  const connection = createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render: () => render() });
+  const connection = createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render: () => render(), leave: () => goBack() });
 
   /** Copies a text to the clipboard and says so in the button that asked for it, or says that it could not. Nothing happens for an empty text. */
   const copyText = async (text: string, what: string, target: HTMLElement): Promise<void> => {
@@ -81,7 +81,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   const browse = createBrowse({
     app, session, prefs, invited,
-    takeName: connection.takeName,
+    withName: connection.withName,
     onOpenCreate: () => {
       createFromRooms = true;
       enter('create');
@@ -92,7 +92,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const openRoom = createOpenRoom({
     app, session, prefs, save, copyText,
     playerName: connection.playerName,
-    takeName: connection.takeName,
+    withName: connection.withName,
     onCreated: (password) => roomView.setHostPassword(password),
   });
   /** Opening a room and joining one by code share one slot, so the two boxes are the same size whichever shows. */
@@ -136,6 +136,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     headerTitle: onlineHeader,
     body: [lobbyEl], footer: footerActions, keys: hintText('flow.tabKeys'),
   });
+  root.append(connection.dialog);
   const page = root.querySelector<HTMLElement>('.menu-page')!;
   const selectRoomTab = (tab: 'setup' | 'lobby') => {
     page.dataset.roomTab = tab;
@@ -238,18 +239,13 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     const browsing = connected && !room;
     if (room) dropInvite();
     // Whoever followed an invite came here to get into that room, so it is joined for them — no second click.
-    // Only a missing player name stops it: then the lobby asks for one and shows the join row as usual.
+    // A missing player name only delays it: the lobby asks for one, then joins.
     const inviteAttempt = inviteJoinAttempt(invited, invitePending, browsing, connection.playerName.value);
     invitePending = inviteAttempt.pending;
-    if (inviteAttempt.kind === 'join') {
-      prefs.name = inviteAttempt.name!;
-      save();
-      session.joinRoom(inviteAttempt.roomId!, inviteAttempt.name!, inviteAttempt.password, prefs.avatar);
+    if (invited && (inviteAttempt.kind === 'join' || inviteAttempt.kind === 'name-required')) {
+      // Without a name the lobby asks for one first, and the invite goes on with the answer.
+      connection.withName((name) => session.joinRoom(invited.roomId, name, invited.password, prefs.avatar));
       inviteNote = null;
-    } else if (inviteAttempt.kind === 'name-required') {
-      inviteNote = t('multiplayer.nameRequired');
-      connection.profile.open = true;
-      connection.playerName.focus();
     }
     // The hosted build says nothing about connecting or being connected; its connect card returns only when that failed.
     const retry = hosted && !connected && !connecting && (connection.failed || session.notice !== null);
@@ -335,7 +331,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     navigateOnlineSection(ONLINE_SECTIONS[(ONLINE_SECTIONS.indexOf(view) + step + ONLINE_SECTIONS.length) % ONLINE_SECTIONS.length], direction);
   };
   const handleOnlineSectionKey = (event: KeyboardEvent): void => {
-    if (!root.isConnected || onlineSectionViewport.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!root.isConnected || onlineSectionViewport.hidden || connection.dialogOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
     const key = event.key.toLowerCase();
@@ -432,6 +428,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     },
     // Escape closes an open look dialog first, and only then leaves the lobby.
     onEscape: () => {
+      if (connection.closeDialog()) return true;
       if (briefing.dialogOpen()) { briefing.closeDialog(); return true; }
       if (openRoom.dialog.isOpen()) { openRoom.dialog.close(); return true; }
       if (roomView.dialogOpen()) { roomView.closeDialog(); return true; }

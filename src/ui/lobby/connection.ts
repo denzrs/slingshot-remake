@@ -1,7 +1,7 @@
 import { ownAvatar, type Avatar } from '../../data/avatars';
 import { relayText, t } from '../../platform/i18n';
 import type { Invite } from '../../net/invite';
-import type { LobbyPrefs } from '../../data/lobbyPrefs';
+import { onlineName, type LobbyPrefs } from '../../data/lobbyPrefs';
 import { DEFAULT_SERVER, type MultiplayerSession } from '../../net/multiplayer';
 import { ConnectError } from '../../net/net';
 import { avatarSvg } from '../room/avatars';
@@ -9,6 +9,7 @@ import { h } from '../menu/menu';
 import { modeArt } from '../menu/mode-icons';
 import { picker } from '../room/roomLook';
 import type { App } from '../screens';
+import { namePrompt } from './name-prompt';
 import { avatarOptions, button, field, textInput } from './widgets';
 
 /** What the connection and the player's own name need of the lobby around them. */
@@ -25,6 +26,8 @@ export interface ConnectionContext {
   invited: Invite | null;
   /** Draws the lobby again. */
   render(): void;
+  /** Leaves the page: where the player goes when they would rather not give a name. */
+  leave(): void;
 }
 
 export interface Connection {
@@ -44,8 +47,17 @@ export interface Connection {
   readonly failed: boolean;
   /** A reconnect the player did not ask for is under way: the page waits for it instead of showing the card for a moment. */
   quiet: boolean;
-  /** The trimmed player name, noted as sent; null (with a message) when empty. */
-  takeName(): string | null;
+  /** The question about the name, a card over the page: mount it where the page's other dialogs are. */
+  dialog: HTMLElement;
+  /** Turns the name question down, as Escape does; false when none is open. */
+  closeDialog(): boolean;
+  /** Whether the name question is on. */
+  dialogOpen(): boolean;
+  /**
+   * Runs `action` with the player's name, which it sends to the relay. With no name yet the player is asked first;
+   * and when the relay says the name is taken, the player is offered a free one and `action` runs again with the one they pick.
+   */
+  withName(action: (name: string) => void): void;
   /** Notes a name that went out (join, create, rename) and has not been answered yet. */
   sendingName(name: string): void;
   /** Redraws the bar for the state of the connection; the page and the lobby take the entrance and the ping. */
@@ -58,10 +70,10 @@ export interface Connection {
 }
 
 /** The player's identity and the connection to the relay: the card to connect with, the bar once connected, the name and symbol. */
-export function createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render }: ConnectionContext): Connection {
+export function createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render, leave }: ConnectionContext): Connection {
   const sound = app.menu.sound;
   const serverAddress = textInput(session.client.address && session.connected ? session.client.address : invited?.server ?? prefs.server, { type: 'url', spellcheck: false });
-  const playerName = textInput(prefs.name, { maxLength: 24 });
+  const playerName = textInput(onlineName(prefs), { maxLength: 24 });
   playerName.setAttribute('autocomplete', 'nickname');
   /** Why the relay turned the name down, right under the field it is about. */
   const nameError = () => h('p.lobby__field-error', { role: 'alert' });
@@ -114,6 +126,50 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
     pendingName = name;
     showNameError(null);
   };
+  const naming = namePrompt();
+  /** What went out with the name, to do again once the relay has refused the name and the player has picked another. */
+  let again: ((name: string) => void) | null = null;
+  /** What waits for the player's first answer to "what is your name?". */
+  let afterFirst: ((name: string) => void) | null = null;
+  /** The player's pick is their name from now on, in the field and for next time. */
+  const adopt = (name: string) => {
+    playerName.value = name;
+    profileLabel.textContent = name;
+    prefs.name = name;
+    save();
+  };
+  /** Sends with the name: the action goes out, and may go out again under another name. */
+  const sendWith = (name: string, action: (name: string) => void) => {
+    again = action;
+    sendingName(name);
+    action(name);
+  };
+  const askFirst = () => {
+    if (naming.isOpen()) return;
+    naming.ask({ kind: 'first' }, (name) => {
+      adopt(name);
+      const run = afterFirst;
+      afterFirst = null;
+      render();
+      run?.(name);
+    }, () => {
+      afterFirst = null;
+      leave();
+    });
+  };
+  /** The relay says the name is taken and has a free one: the player confirms it or types another. */
+  const offerFree = (taken: string, suggested: string, retry: (name: string) => void, refusal: string) => {
+    naming.ask({ kind: 'taken', taken, suggested }, (name) => {
+      adopt(name);
+      render();
+      sendWith(name, retry);
+    }, () => {
+      // Turned away: the refusal stays under the name field, which is open for a better one.
+      showNameError(refusal);
+      profile.open = true;
+      queueMicrotask(() => playerName.focus());
+    });
+  };
 
   /** The name the editor opened with: what an emptied field goes back to when the editor is closed by clicking away. */
   let openedWith = '';
@@ -135,8 +191,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
     }
     if (session.room) {
       // Inside a room the relay has the last word on the name; the field keeps what was typed until it answers.
-      sendingName(name);
-      session.setName(name);
+      sendWith(name, (chosen) => session.setName(chosen));
       render();
       return;
     }
@@ -265,18 +320,19 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
     get quiet() { return state.quiet; },
     set quiet(value) { state.quiet = value; },
     sendingName,
-    takeName: () => {
+    dialog: naming.el,
+    closeDialog: () => naming.dismiss(),
+    dialogOpen: () => naming.isOpen(),
+    withName: (action) => {
       const name = playerName.value.trim();
-      if (!name) {
-        state.message = t('multiplayer.nameRequired');
-        profile.open = true;
-        render();
-        playerName.focus();
-        return null;
+      if (name) {
+        state.message = null;
+        sendWith(name, action);
+        return;
       }
-      state.message = null;
-      sendingName(name);
-      return name;
+      // Nobody gets online without a name: asked now, and what was meant to happen goes on with the answer.
+      afterFirst = (chosen) => sendWith(chosen, action);
+      askFirst();
     },
     paint: (connected, lobby, page) => {
       const { connecting } = session;
@@ -289,6 +345,9 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       link.classList.toggle('is-connecting', connecting && !connected && !hosted);
       if (wasConnected !== null && connected !== wasConnected) flashConnection(connected ? 'is-linked' : 'is-dropped', lobby, page);
       wasConnected = connected;
+      // Connected without a name: it is asked for before anything else. Not while the player is editing it: an
+      // emptied field there is a name being retyped, and the editor sends it back to the old one when closed.
+      if (connected && !session.room && !profile.open && !playerName.value.trim()) askFirst();
       disconnectButton.hidden = hosted || !connected;
       avatarBar.show(ownAvatar(prefs.avatar));
     },
@@ -302,10 +361,17 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       if (pendingName === null) return;
       const self = session.room?.players.find((p) => p.id === session.you.playerId);
       if (session.nameNotice) {
+        const taken = pendingName;
+        const retry = again;
+        pendingName = null;
+        const suggestion = session.nameSuggestion;
+        if (suggestion && retry) {
+          offerFree(taken, suggestion, retry, session.nameNotice);
+          return;
+        }
         showNameError(session.nameNotice);
         profile.open = true;
         queueMicrotask(() => playerName.focus());
-        pendingName = null;
       } else if (self?.name === pendingName) {
         // Taken: only now is it the default for next time.
         prefs.name = pendingName;

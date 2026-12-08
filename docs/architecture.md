@@ -38,7 +38,7 @@ Online, the relay keeps its own list of names: the operator's manifest (`server/
 | `menu/` | The menu itself: `menu`, `controls` (rows, sliders, tiles), the page frame (`menu-page`), `rules` (what the rules page lists), mode art |
 | `presets/` | Match presets: `match-presets`, the shared card controller `preset-cards`, today's pick |
 | `screens/` | The pages of the main menu: `title` (built from the list in `launcher-entries`: the rail, the mode cards and the online cards, with the entries extensions add), `setup`, `crew-section` (the crew panel of a setup page, which extensions use too), `players`, `rules-page`, `settings`, `tutorial`, `pause`, `game-over`; `index.ts` exports `App` and the four entry points |
-| `lobby/` | Online: `index.ts` is the frame, with `connection`, `browse`, `open-room`, `room`, `briefing`, `rules-form`, `widgets` |
+| `lobby/` | Online: `index.ts` is the frame, with `connection`, `name-prompt`, `browse`, `open-room`, `room`, `briefing`, `rules-form`, `widgets` |
 | `room/` | What a room shows: seats, teams, chat, the room's symbol |
 | `daily/`, `stats/`, `touch/` | The daily challenge and its board, the statistics and the fact ticker, touch controls |
 | `gamepad/` | A game controller (standard layout): `mapping` turns a snapshot of the pad into actions (dead zone, edges, hold to repeat) with no browser in it, `gamepad` looks at `navigator.getGamepads()` once per frame and calls `GamepadHandlers`; menus are moved by key events pressed on the focused row |

@@ -637,6 +637,15 @@ impl Connections {
         }
     }
 
+    /// A name that somebody already holds: the error about the name, with a free name close to it to offer in its place.
+    pub fn name_taken_error(&self, conn: u64, message: &str, suggestion: Option<String>) {
+        let mut value = json!({ "type": "error", "message": message, "field": "name" });
+        if let Some(suggestion) = suggestion {
+            value["suggestion"] = json!(suggestion);
+        }
+        self.send_value(conn, &value);
+    }
+
     pub fn error(&self, conn: u64, message: &str) {
         // An error about the name says so, so the client can show it under the name field and nowhere else.
         let value = if is_name_refusal(message) {
