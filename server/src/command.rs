@@ -36,7 +36,8 @@ pub enum Command<'a> {
 
 pub enum DailyCommand {
     Submit(Parsed<DailyScore>),
-    Top(Parsed<String>),
+    /// A day, and the name the caller posts under if they gave one: it finds their own run.
+    Top(Parsed<String>, Option<String>),
     /// The stats page's numbers.
     Stats,
     /// The menu's facts.
@@ -412,6 +413,7 @@ impl<'a> Command<'a> {
             )),
             Some("daily_top") => Command::Daily(DailyCommand::Top(
                 parse_daily_day(message).ok_or("Invalid day"),
+                clean_name_checked(message.get("name")),
             )),
             Some("stats_overview") => Command::Daily(DailyCommand::Stats),
             Some("stats_facts") => Command::Daily(DailyCommand::Facts),

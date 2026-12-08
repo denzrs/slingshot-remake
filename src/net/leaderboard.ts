@@ -32,9 +32,9 @@ export class BoardRejected extends Error {}
 export class Leaderboard {
   constructor(private readonly connection: () => BoardConnection = () => new NetworkClient(DEFAULT_SERVER)) {}
 
-  /** A day's board, without posting anything. */
-  top(day: string): Promise<DailyBoard> {
-    return this.ask({ type: 'daily_top', day }, day);
+  /** A day's board, without posting anything. Your own run is found by the name you posted it under. */
+  top(day: string, name?: string): Promise<DailyBoard> {
+    return this.ask({ type: 'daily_top', day, ...(name ? { name } : {}) }, day);
   }
 
   /** Post a run under a name, with its best shot if it hit anything, and get the board it landed on back. */

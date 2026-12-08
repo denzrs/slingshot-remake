@@ -87,8 +87,8 @@ type ClientMessage =
   | ({ type: 'seat_stats' } & SeatChange)
   /** Post a daily-challenge run to the day's leaderboard; the board comes back either way. */
   | { type: 'daily_submit'; day: string; name: string; score: number; shot?: DailyShot }
-  /** Look at a day's leaderboard without posting anything. */
-  | { type: 'daily_top'; day: string }
+  /** Look at a day's leaderboard without posting anything; the name a run is posted under finds it as `you`. */
+  | { type: 'daily_top'; day: string; name?: string }
   /** The numbers behind the stats page: the totals of every day, and the latest games. */
   | { type: 'stats_overview' }
   | { type: 'stats_facts' }
