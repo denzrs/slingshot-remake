@@ -785,6 +785,7 @@ button.t-setting.is-editable:hover { border-color: var(--t-gold); }
 .t-template__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
 .t-template__name { font: 18px/1.15 var(--font-display); text-transform: uppercase; color: var(--bone); overflow-wrap: anywhere; min-width: 0; }
 .t-template__size { flex: none; font: 11px/1.3 var(--font-mono); color: var(--t-cyan); letter-spacing: 0.08em; }
+.t-template__teams { margin: 0; font-size: 12px; line-height: 1.4; color: var(--t-dim, inherit); overflow-wrap: anywhere; }
 .t-template__levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; }
 .t-template__actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .t-templates__foot { display: flex; justify-content: flex-start; }

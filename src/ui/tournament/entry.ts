@@ -80,7 +80,8 @@ export function tournamentEntry({ session, withName, avatar, notify, confirm }: 
       gameMode: stage.gameMode,
       rules: { ...stage.rules, powerUpKinds: [...stage.rules.powerUpKinds], anomalies: [...stage.rules.anomalies] },
     }));
-    withName((player) => session.createTournament({ name: player, avatar: avatar(), teamSize: template.teamSize, maxTeams: MAX_TEAMS, stages }));
+    const teams = template.teams.map((team) => ({ ...team }));
+    withName((player) => session.createTournament({ name: player, avatar: avatar(), teamSize: template.teamSize, maxTeams: MAX_TEAMS, stages, ...(teams.length ? { teams } : {}) }));
   };
 
   const view = (section: Section): HTMLElement => {

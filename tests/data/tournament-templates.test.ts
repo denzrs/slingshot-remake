@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanTemplateName, deleteTemplate, loadTemplates, MAX_TEMPLATE_FILE_BYTES, MAX_TEMPLATE_NAME, MAX_TEMPLATES, parseTemplateFile,
-  saveTemplate, TEMPLATE_FORMAT, TEMPLATE_VERSION, templateFile, templateFileName, templateFrom, type TournamentTemplate,
+  saveTemplate, TEMPLATE_FORMAT, MAX_TEMPLATE_TEAM_NAME, MAX_TEMPLATE_TEAMS, templateTeamsOf, TEMPLATE_VERSION, templateFile, templateFileName, templateFrom, type TournamentTemplate,
 } from '../../src/data/tournamentTemplates';
 import { defaultRoomRules } from '../../src/data/roomRules';
 
@@ -29,7 +29,7 @@ const error = (value: unknown) => {
 
 describe('a template file', () => {
   it('goes there and back unchanged', () => {
-    const original = { name: 'Freitag', teamSize: 2, stages: stages() };
+    const original = { name: 'Freitag', teamSize: 2, teams: [{ name: 'Rot', emblem: 'crown' as const, color: '#ff5a5a' as const }, { name: 'Blau' }], stages: stages() };
     const result = parseTemplateFile(templateFile(original));
     expect(result).toEqual({ ok: true, template: original });
   });
@@ -54,6 +54,43 @@ describe('a template file', () => {
     expect(error(template({ stages: [...stages(), stages()[0]] }))).toBe('stages');
     expect(error(template({ stages: {} }))).toBe('stages');
     expect(error(withStage(2, 'classic'))).toBe('stages');
+  });
+
+  it('takes a file without teams, as every file before them was, to start with none', () => {
+    const result = templateFrom(template());
+    expect(result.ok && result.template.teams).toEqual([]);
+  });
+
+  it('keeps team names clean and refuses a team list the relay would turn away', () => {
+    const named = templateFrom(template({ teams: [{ name: '  Rote\u0000   Raketen ' }, { name: 'x'.repeat(60) }] }));
+    expect(named.ok && named.template.teams.map((team) => team.name)).toEqual(['Rote Raketen', 'x'.repeat(MAX_TEMPLATE_TEAM_NAME)]);
+    expect(error(template({ teams: 'Rot' }))).toBe('teams');
+    expect(error(template({ teams: [{ name: '' }] }))).toBe('teams');
+    expect(error(template({ teams: [{ name: 7 }] }))).toBe('teams');
+    expect(error(template({ teams: ['Rot'] }))).toBe('teams');
+    expect(error(template({ teams: [{ name: 'Rot' }, { name: 'rot' }] }))).toBe('teams');
+    expect(error(template({ teams: Array.from({ length: MAX_TEMPLATE_TEAMS + 1 }, (_, i) => ({ name: `T${i}` })) }))).toBe('teams');
+    expect(error(template({ teams: Array.from({ length: MAX_TEMPLATE_TEAMS }, (_, i) => ({ name: `T${i}` })) }))).toBeNull();
+    expect(error(template({ teams: [{ name: 'Rot', emblem: 'teapot' }] }))).toBe('teams');
+    expect(error(template({ teams: [{ name: 'Rot', emblem: 'extension:mine' }] }))).toBe('teams');
+    expect(error(template({ teams: [{ name: 'Rot', color: 'red' }] }))).toBe('teams');
+  });
+
+  it('never cuts an emoji in half at the end of a team name', () => {
+    const name = `${'x'.repeat(MAX_TEMPLATE_TEAM_NAME - 1)}🚀`;
+    const result = templateFrom(template({ teams: [{ name }] }));
+    expect(result.ok && result.template.teams[0].name).toBe('x'.repeat(MAX_TEMPLATE_TEAM_NAME - 1));
+  });
+
+  it('keeps only the open teams still in and the looks the game has, of a running tournament', () => {
+    const view = [
+      { name: 'Rot', closed: false, withdrawn: false, emblem: 'crown', color: '#ff5a5a' },
+      { name: 'Weg', closed: false, withdrawn: true, emblem: 'shield', color: '#ff8660' },
+      { name: 'Zu', closed: true, withdrawn: false, emblem: 'shield', color: '#ff8660' },
+      { name: 'Mod', closed: false, withdrawn: false, emblem: 'extension:mine', color: 'extension:mine' },
+    ];
+    expect(templateTeamsOf(view)).toEqual([{ name: 'Rot', emblem: 'crown', color: '#ff5a5a' }, { name: 'Mod' }]);
+    expect(templateFrom(template({ teams: templateTeamsOf(view) })).ok).toBe(true);
   });
 
   it('refuses an unknown mode', () => {
@@ -87,7 +124,7 @@ describe('a template file', () => {
 
   it('keeps nothing of the file beyond the settings', () => {
     const result = templateFrom(template({ id: 'x', extra: '<b>' }));
-    expect(result.ok && Object.keys(result.template)).toEqual(['name', 'teamSize', 'stages']);
+    expect(result.ok && Object.keys(result.template)).toEqual(['name', 'teamSize', 'teams', 'stages']);
   });
 });
 
@@ -121,15 +158,15 @@ describe('templates kept in the browser', () => {
     expect(loadTemplates()).toEqual([]);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
     expect(loadTemplates()).toEqual([]);
-    expect(saveTemplate({ name: 'A', teamSize: 1, stages: stages() })).toBeNull();
+    expect(saveTemplate({ name: 'A', teamSize: 1, teams: [], stages: stages() })).toBeNull();
   });
 
   it('are saved newest first, replaced by name, and deleted', () => {
     storage();
-    const a = saveTemplate({ name: 'Alpha', teamSize: 1, stages: stages() })!;
-    const b = saveTemplate({ name: 'Beta', teamSize: 3, stages: stages() })!;
+    const a = saveTemplate({ name: 'Alpha', teamSize: 1, teams: [], stages: stages() })!;
+    const b = saveTemplate({ name: 'Beta', teamSize: 3, teams: [], stages: stages() })!;
     expect(loadTemplates().map((t) => t.name)).toEqual(['Beta', 'Alpha']);
-    saveTemplate({ name: 'alpha', teamSize: 2, stages: stages() });
+    saveTemplate({ name: 'alpha', teamSize: 2, teams: [], stages: stages() });
     expect(loadTemplates().map((t) => [t.name, t.teamSize])).toEqual([['alpha', 2], ['Beta', 3]]);
     deleteTemplate(b.id);
     expect(loadTemplates().map((t) => t.name)).toEqual(['alpha']);
@@ -138,7 +175,7 @@ describe('templates kept in the browser', () => {
 
   it('stop at the limit, the oldest going', () => {
     storage();
-    for (let i = 0; i < MAX_TEMPLATES + 3; i++) saveTemplate({ name: `T${i}`, teamSize: 1, stages: stages() });
+    for (let i = 0; i < MAX_TEMPLATES + 3; i++) saveTemplate({ name: `T${i}`, teamSize: 1, teams: [], stages: stages() });
     const names = loadTemplates().map((t) => t.name);
     expect(names).toHaveLength(MAX_TEMPLATES);
     expect(names[0]).toBe(`T${MAX_TEMPLATES + 2}`);
@@ -146,12 +183,12 @@ describe('templates kept in the browser', () => {
 
   it('refuse to save what does not pass the checks', () => {
     storage();
-    expect(saveTemplate({ name: '', teamSize: 1, stages: stages() })).toBeNull();
-    expect(saveTemplate({ name: 'A', teamSize: 9, stages: stages() })).toBeNull();
+    expect(saveTemplate({ name: '', teamSize: 1, teams: [], stages: stages() })).toBeNull();
+    expect(saveTemplate({ name: 'A', teamSize: 9, teams: [], stages: stages() })).toBeNull();
   });
 
   it('leave out a tampered entry and keep the rest', () => {
-    const good: TournamentTemplate = { id: 'abc', name: 'Gut', teamSize: 1, stages: stages() };
+    const good: TournamentTemplate = { id: 'abc', name: 'Gut', teamSize: 1, teams: [{ name: 'Rot' }], stages: stages() };
     storage({ [KEY]: JSON.stringify([
       { ...good, id: '"><script>' },
       { ...good, id: 'def', stages: [{ gameMode: 'classic', rules: { rounds: 'x' } }] },

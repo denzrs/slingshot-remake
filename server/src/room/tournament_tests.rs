@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::command::TEMPLATE_TEAMS_REFUSED;
 use crate::protocol::{rules_to_value, DEFAULT_RULES};
 use crate::tournament::{LIFETIME, ORGANIZER_GRACE};
 
@@ -233,6 +234,95 @@ fn malformed_settings_are_refused() {
     rooms.handle(1, &message);
     assert_eq!(errors(&drain(&mut rx)), ["Malformed tournament settings"]);
     assert!(rooms.tournaments_is_empty());
+}
+
+#[test]
+fn a_template_starts_the_tournament_with_its_teams_empty() {
+    let mut rooms = RoomManager::new();
+    let mut rx = connect(&mut rooms, 0);
+    let mut message = create_message("Orga", 1);
+    message["teams"] = json!([
+        {"name": "Rot", "emblem": "crown", "color": "#ff5a5a"},
+        {"name": "Blau"},
+    ]);
+    rooms.handle(0, &message);
+    let sent = drain(&mut rx);
+    assert!(errors(&sent).is_empty(), "{sent:?}");
+    let view = last(&sent, "tournament").expect("a tournament update");
+    let teams = view["teams"].as_array().unwrap();
+    assert_eq!(teams.len(), 2);
+    assert_eq!(teams[0]["name"], "Rot");
+    assert_eq!(teams[0]["emblem"], "crown");
+    assert_eq!(teams[0]["color"], "#ff5a5a");
+    assert_eq!(teams[0]["members"], json!([]));
+    assert_eq!(teams[0]["closed"], false);
+    assert_eq!(teams[1]["name"], "Blau");
+    assert_ne!(
+        teams[1]["emblem"], teams[0]["emblem"],
+        "a look left out is a free one"
+    );
+    assert_ne!(teams[0]["slot"], teams[1]["slot"]);
+}
+
+#[test]
+fn a_template_with_a_bad_team_list_is_refused_whole() {
+    for teams in [
+        json!([{"name": "Rot"}, {"name": "rot"}]),
+        json!([{"name": ""}]),
+        json!([{"name": "xxx"}]),
+        json!([{"name": "Rot", "emblem": "teapot"}]),
+        json!([{"name": "Rot", "color": "red"}]),
+        json!("Rot"),
+        json!((0..17)
+            .map(|n| json!({"name": format!("T{n}")}))
+            .collect::<Vec<_>>()),
+    ] {
+        let mut rooms = RoomManager::new();
+        let mut rx = connect(&mut rooms, 0);
+        let mut message = create_message("Orga", 1);
+        message["teams"] = teams.clone();
+        rooms.handle(0, &message);
+        let sent = drain(&mut rx);
+        // One message for the template, never one about the person's own name (which the client would show at the name field).
+        assert_eq!(errors(&sent), [TEMPLATE_TEAMS_REFUSED], "{teams}");
+        assert!(sent.iter().all(|m| m.get("field").is_none()), "{teams}");
+        assert!(rooms.tournaments_is_empty(), "{teams}");
+    }
+}
+
+#[test]
+fn people_join_a_templates_teams_and_the_empty_ones_drop_at_the_start() {
+    let mut rooms = RoomManager::new();
+    let mut rx = vec![connect(&mut rooms, 0)];
+    let mut message = create_message("Orga", 1);
+    message["teams"] = json!([{"name": "Rot"}, {"name": "Blau"}, {"name": "Gelb"}]);
+    rooms.handle(0, &message);
+    let code = last(&drain(&mut rx[0]), "tournament").unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut table = Table { rooms, rx, code };
+    table.rx.push(connect(&mut table.rooms, 1));
+    let code = table.code.clone();
+    table.send(
+        1,
+        json!({"type": "tournament_join", "code": code, "name": "P1", "avatar": "gem"}),
+    );
+    table.send(0, json!({"type": "tournament_join_team", "team": 0}));
+    table.send(1, json!({"type": "tournament_join_team", "team": 1}));
+    table.start();
+    let view = table.view(0);
+    let names: Vec<_> = view["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].clone())
+        .collect();
+    assert_eq!(
+        names,
+        [json!("Rot"), json!("Blau")],
+        "Gelb had nobody in it"
+    );
 }
 
 #[test]

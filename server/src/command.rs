@@ -17,7 +17,9 @@ use crate::report::{
     parse_local_game, parse_round_report, parse_seat_report, parse_turn_report, LocalGame,
     RoundReport, SeatReport, TurnReport,
 };
-use crate::tournament::{MatchId, Settings, StageRules, MAX_TEAMS, MAX_TEAM_SIZE, STAGES};
+use crate::tournament::{
+    MatchId, Settings, StageRules, TeamSeed, MAX_TEAMS, MAX_TEAM_SIZE, STAGES,
+};
 use crate::wire::{Avatar, CpuLevel, Emblem, GameMode, RoomColor, RoomMode, Wire};
 
 /// The most players a room takes.
@@ -203,7 +205,9 @@ pub enum TournamentCommand {
     Create {
         name: Parsed<String>,
         avatar: Parsed<Avatar>,
-        settings: Parsed<Settings>,
+        settings: Parsed<Box<Settings>>,
+        /// Teams to start with, empty, from a template; none for a tournament that starts bare.
+        teams: Parsed<Vec<TeamSeed>>,
     },
     /// Come in with the tournament's code.
     Join {
@@ -323,13 +327,64 @@ fn parse_settings(message: &Value) -> Option<Settings> {
     })
 }
 
+/// What a person creating a tournament is told when the template's team list will not do. One message for every fault: it names
+/// the template, not the person's own name, so the client does not show it under the name field.
+pub const TEMPLATE_TEAMS_REFUSED: &str = "The template's team list is not allowed";
+
+/// The teams a template starts a tournament with: `[{name, emblem?, color?}]`, none when left out. Names must differ, as teams'
+/// names do; a look left out is the relay's to pick.
+fn parse_team_seeds(value: Option<&Value>) -> Parsed<Vec<TeamSeed>> {
+    team_seeds(value).map_err(|_| TEMPLATE_TEAMS_REFUSED)
+}
+
+fn team_seeds(value: Option<&Value>) -> Parsed<Vec<TeamSeed>> {
+    let Some(list) = value.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let list = list.as_array().ok_or("Malformed team list")?;
+    if list.len() > MAX_TEAMS {
+        return Err("Too many teams in the list");
+    }
+    let mut seeds: Vec<TeamSeed> = Vec::new();
+    for entry in list {
+        let name = parse_team_name(entry.get("name"))?;
+        if seeds
+            .iter()
+            .any(|s| s.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err("Team names must differ");
+        }
+        let emblem = match entry.get("emblem").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(parse_emblem(Some(v)).ok_or("Malformed team emblem")?),
+        };
+        let color = match entry.get("color").filter(|v| !v.is_null()) {
+            None => None,
+            Some(v) => Some(
+                v.as_str()
+                    .and_then(RoomColor::parse)
+                    .ok_or("Malformed team colour")?,
+            ),
+        };
+        seeds.push(TeamSeed {
+            name,
+            emblem,
+            color,
+        });
+    }
+    Ok(seeds)
+}
+
 impl TournamentCommand {
     fn parse(kind: &str, message: &Value) -> Option<Self> {
         Some(match kind {
             "tournament_create" => TournamentCommand::Create {
                 name: parse_player_name(message.get("name")),
                 avatar: parse_avatar(message.get("avatar")).ok_or("Malformed player symbol"),
-                settings: parse_settings(message).ok_or("Malformed tournament settings"),
+                settings: parse_settings(message)
+                    .map(Box::new)
+                    .ok_or("Malformed tournament settings"),
+                teams: parse_team_seeds(message.get("teams")),
             },
             "tournament_join" => TournamentCommand::Join {
                 code: code(message.get("code")).ok_or("A tournament code is needed"),
@@ -441,9 +496,14 @@ impl<'a> RoomCommand<'a> {
                 add(look.color.extra());
             }
             RoomCommand::SetAvatar(avatar) => add(avatar.ok().and_then(Avatar::extra)),
-            RoomCommand::Tournament(
-                TournamentCommand::Create { avatar, .. } | TournamentCommand::Join { avatar, .. },
-            )
+            RoomCommand::Tournament(TournamentCommand::Create { avatar, teams, .. }) => {
+                add(avatar.ok().and_then(Avatar::extra));
+                for seed in teams.as_ref().into_iter().flatten() {
+                    add(seed.emblem.and_then(Emblem::extra));
+                    add(seed.color.and_then(RoomColor::extra));
+                }
+            }
+            RoomCommand::Tournament(TournamentCommand::Join { avatar, .. })
             | RoomCommand::Tournament(TournamentCommand::Enter(avatar)) => {
                 add(avatar.ok().and_then(Avatar::extra))
             }

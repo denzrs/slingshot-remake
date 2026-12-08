@@ -1,10 +1,12 @@
 import { isGameMode, type GameMode } from '../sim/modes';
 import { isLegal, RULE_KEYS, roomRulesFrom, specOf, type RoomRules, type TableRules } from './roomRules';
+import { EMBLEMS, type BuiltinEmblem } from './emblems';
+import { ROOM_COLORS, type BuiltinRoomColor } from './roomLook';
 import { platform } from '../platform/ports';
 
 /**
- * A tournament's general settings, kept to make the next one alike: the team size and what each level of the bracket plays.
- * Kept in this browser, and passed around as a JSON file. A file comes from anybody, so everything in it is checked before it is
+ * A tournament's general settings, kept to make the next one alike: the team size, what each level of the bracket plays, and the
+ * teams (their names and looks, never the people in them). Kept in this browser, and passed around as a JSON file. A file comes from anybody, so everything in it is checked before it is
  * used: only what a tournament can take is kept, and a file with anything wrong in it is refused as a whole, not half used.
  */
 const KEY = 'slingshot.tournamentTemplates.v1';
@@ -15,6 +17,9 @@ export const TEMPLATE_VERSION = 1;
 export const TEMPLATE_STAGES = 4;
 export const MAX_TEMPLATES = 12;
 export const MAX_TEMPLATE_NAME = 32;
+/** As many teams as a tournament holds (`MAX_TEAMS` on the relay), and a name as long as a team's may be. */
+export const MAX_TEMPLATE_TEAMS = 16;
+export const MAX_TEMPLATE_TEAM_NAME = 24;
 export const TEMPLATE_TEAM_SIZES = [1, 2, 3] as const;
 /** A template file is a few kilobytes; anything much bigger is not one. */
 export const MAX_TEMPLATE_FILE_BYTES = 64 * 1024;
@@ -24,15 +29,27 @@ export interface TemplateStage {
   rules: RoomRules;
 }
 
+/**
+ * A team the tournament starts with, empty: people join it. A look left out is the relay's to pick. Only the game's own emblems
+ * and colours are kept: a file travels to people who may not have an extension's.
+ */
+export interface TemplateTeam {
+  name: string;
+  emblem?: BuiltinEmblem;
+  color?: BuiltinRoomColor;
+}
+
 export interface TournamentTemplate {
   id: string;
   name: string;
   teamSize: number;
+  /** In the order they were made; none for a tournament whose teams are made by whoever comes. */
+  teams: TemplateTeam[];
   /** `stages[0]` is the final, as the relay counts them. */
   stages: TemplateStage[];
 }
 
-export type TemplateError = 'tooBig' | 'notJson' | 'notTemplate' | 'version' | 'name' | 'teamSize' | 'stages' | 'mode' | 'rules';
+export type TemplateError = 'tooBig' | 'notJson' | 'notTemplate' | 'version' | 'name' | 'teamSize' | 'teams' | 'stages' | 'mode' | 'rules';
 export type TemplateResult = { ok: true; template: Omit<TournamentTemplate, 'id'> } | { ok: false; error: TemplateError };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -42,15 +59,59 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * A name made safe to show and to save: no control or invisible formatting characters (which could reorder or hide text), no runs of
  * spaces, cut to length. It is only ever set as text, never as markup; this keeps it readable too.
  */
-export function cleanTemplateName(name: string): string {
-  return name
-    .normalize('NFC')
-    .replace(/\s+/g, ' ')
-    .replace(/[\p{Cc}\p{Cf}]/gu, '')
-    .replace(/ {2,}/g, ' ')
-    .trim()
-    .slice(0, MAX_TEMPLATE_NAME)
-    .trim();
+export const cleanTemplateName = (name: string): string => cleanName(name, MAX_TEMPLATE_NAME);
+
+const cleanName = (name: string, max: number): string => name
+  .normalize('NFC')
+  .replace(/\s+/g, ' ')
+  .replace(/[\p{Cc}\p{Cf}]/gu, '')
+  .replace(/ {2,}/g, ' ')
+  .trim()
+  .slice(0, max)
+  // A cut between the halves of a surrogate pair (an emoji) leaves half a character, which no JSON parser on the relay takes.
+  .replace(/[\uD800-\uDBFF]$/, '')
+  .trim();
+
+/** The teams out of a file: cleaned like any name, no two alike (the relay lets no two teams share a name), at most a tournament holds. */
+function teamsFrom(value: unknown): TemplateTeam[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_TEMPLATE_TEAMS) return null;
+  const teams: TemplateTeam[] = [];
+  for (const entry of value) {
+    if (!isObject(entry) || typeof entry.name !== 'string') return null;
+    const name = cleanName(entry.name, MAX_TEMPLATE_TEAM_NAME);
+    if (!name || teams.some((team) => team.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return null;
+    if (entry.emblem !== undefined && !isBuiltinEmblem(entry.emblem)) return null;
+    if (entry.color !== undefined && !isBuiltinColor(entry.color)) return null;
+    teams.push(withLook(name, entry.emblem, entry.color));
+  }
+  return teams;
+}
+
+const isBuiltinEmblem = (value: unknown): value is BuiltinEmblem => (EMBLEMS as readonly unknown[]).includes(value);
+const isBuiltinColor = (value: unknown): value is BuiltinRoomColor => (ROOM_COLORS as readonly unknown[]).includes(value);
+
+/** A team by its name, with the game's own emblem and colour among those given; any other look is left for the relay to pick. */
+const withLook = (name: string, emblem: unknown, color: unknown): TemplateTeam => ({
+  name,
+  ...(isBuiltinEmblem(emblem) ? { emblem } : {}),
+  ...(isBuiltinColor(color) ? { color } : {}),
+});
+
+/**
+ * What a running tournament's teams make of a template's: the open ones still in it, by name and look; an extension's look is left
+ * out. A closed team is not kept: its code goes only to its members, so empty in the next tournament nobody could join it.
+ */
+export function templateTeamsOf(
+  teams: readonly { name: string; closed: boolean; withdrawn: boolean; emblem: string; color: string }[],
+): TemplateTeam[] {
+  const kept: TemplateTeam[] = [];
+  for (const team of teams) {
+    if (kept.length >= MAX_TEMPLATE_TEAMS) break;
+    const name = cleanName(team.name, MAX_TEMPLATE_TEAM_NAME);
+    if (!team.closed && !team.withdrawn && name) kept.push(withLook(name, team.emblem, team.color));
+  }
+  return kept;
 }
 
 /** One level's rules out of a file: every rule there must be one the game has, with a value it allows; rules left out are the standard ones. */
@@ -74,6 +135,8 @@ export function templateFrom(value: unknown): TemplateResult {
   const name = cleanTemplateName(value.name);
   if (!name) return { ok: false, error: 'name' };
   if (!TEMPLATE_TEAM_SIZES.some((size) => size === value.teamSize)) return { ok: false, error: 'teamSize' };
+  const teams = teamsFrom(value.teams);
+  if (!teams) return { ok: false, error: 'teams' };
   if (!Array.isArray(value.stages) || value.stages.length !== TEMPLATE_STAGES) return { ok: false, error: 'stages' };
   const stages: TemplateStage[] = [];
   for (const stage of value.stages) {
@@ -83,7 +146,7 @@ export function templateFrom(value: unknown): TemplateResult {
     if (!rules) return { ok: false, error: 'rules' };
     stages.push({ gameMode: stage.gameMode, rules });
   }
-  return { ok: true, template: { name, teamSize: value.teamSize as number, stages } };
+  return { ok: true, template: { name, teamSize: value.teamSize as number, teams, stages } };
 }
 
 /** A file's text to a template; the size is checked before anything is parsed. */
@@ -105,6 +168,7 @@ export function templateFile(template: Omit<TournamentTemplate, 'id'>): string {
     version: TEMPLATE_VERSION,
     name: template.name,
     teamSize: template.teamSize,
+    teams: template.teams.map((team) => ({ ...team })),
     stages: template.stages.map((stage) => ({ gameMode: stage.gameMode, rules: stage.rules })),
   }, null, 2);
 }
@@ -141,7 +205,7 @@ export function loadTemplates(): TournamentTemplate[] {
 
 function writeTemplates(templates: TournamentTemplate[]): boolean {
   try {
-    platform().storage.setItem(KEY, JSON.stringify(templates.map(({ id, name, teamSize, stages }) => ({ id, name, teamSize, stages }))));
+    platform().storage.setItem(KEY, JSON.stringify(templates.map(({ id, name, teamSize, teams, stages }) => ({ id, name, teamSize, teams, stages }))));
     return true;
   } catch {
     return false;

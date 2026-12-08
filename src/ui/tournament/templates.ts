@@ -87,6 +87,7 @@ export function templateList(options: {
       h('header.t-template__head', null,
         h('strong.t-template__name', null, template.name),
         h('span.t-template__size', null, t('tournament.versus', { n: template.teamSize }))),
+      ...(template.teams.length ? [h('p.t-template__teams', null, t('tournament.templateTeams', { n: template.teams.length, names: template.teams.map((team) => team.name).join(', ') }))] : []),
       h('div.t-template__levels', null, ...levels.map(({ stage, index }) =>
         h('div.t-setting.t-setting--stage', null, h('strong', null, stageName(index, STAGES)), stageSummary(stage)))),
       h('footer.t-template__actions', null, download, remove, use),

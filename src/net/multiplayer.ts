@@ -1,7 +1,7 @@
 import type { GameEvent } from '../game';
 import type { ClassicSnapshot } from '../game/classic';
 import type { HorizonSnapshot } from '../game/horizon';
-import { NetworkClient, type ClientInput, type LobbyRoom, type NetworkCpuLevel, type RoomInfo, type RoomMode, type RoomRules, type ServerMessage, type TournamentStage, type TournamentView } from './net';
+import { NetworkClient, type ClientInput, type LobbyRoom, type NetworkCpuLevel, type RoomInfo, type RoomMode, type RoomRules, type ServerMessage, type TournamentSeedTeam, type TournamentStage, type TournamentView } from './net';
 import { applyTournamentPatch } from './tournament-patch';
 import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '../data/tournamentToken';
 import type { AnyGameMode } from '../sim/modes';
@@ -252,7 +252,7 @@ export class MultiplayerSession {
     return loadTournamentToken()?.server === address;
   }
 
-  createTournament(options: { name: string; avatar: Avatar; teamSize: number; maxTeams: number; stages: TournamentStage[] }): void {
+  createTournament(options: { name: string; avatar: Avatar; teamSize: number; maxTeams: number; stages: TournamentStage[]; teams?: TournamentSeedTeam[] }): void {
     this.tournamentNotice = null;
     this.send({ type: 'tournament_create', ...options });
   }
