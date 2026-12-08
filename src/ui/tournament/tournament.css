@@ -258,6 +258,10 @@
 }
 .tb-head__game:not(.is-editable):hover { border-color: var(--bone-dim); }
 .tb-head__edit { color: var(--t-gold); }
+.tb-head__early {
+  font: 11px/1.2 var(--font-mono);
+  color: var(--bone-dim);
+}
 
 /* The right half reads towards the middle: its heads stand at the right, the final's in the centre. */
 .tb-level--right .tb-head { text-align: right; }

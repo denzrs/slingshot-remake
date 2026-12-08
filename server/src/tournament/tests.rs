@@ -147,7 +147,7 @@ fn only_an_organizer_starts_and_two_teams_with_players_are_needed() {
 }
 
 #[test]
-fn byes_are_spread_one_per_match_and_go_straight_through() {
+fn byes_come_in_pairs_spread_over_the_halves_and_go_straight_through() {
     for teams in 2..=MAX_TEAMS {
         let mut rng = rng();
         let now = Instant::now();
@@ -173,13 +173,25 @@ fn byes_are_spread_one_per_match_and_go_straight_through() {
         let mut drawn: Vec<TeamId> = first.iter().flat_map(|m| m.teams).flatten().collect();
         drawn.sort();
         assert_eq!(drawn, (0..teams).collect::<Vec<_>>());
-        // Two byes side by side meet at once in the next level.
+        // Two byes side by side meet at once in the next level; with that, at most one team has
+        // nothing to play.
         let byes_ahead = bracket
             .matches()
             .filter(|(id, m)| id.level == 1 && m.state == MatchState::Ready)
             .count();
-        let pairs_of_byes = first.chunks(2).filter(|p| p.iter().all(|m| m.bye)).count();
-        assert_eq!(byes_ahead, pairs_of_byes, "{teams} teams");
+        assert_eq!(byes_ahead, byes / 2, "{teams} teams");
+        let waiting = first
+            .chunks(2)
+            .filter(|p| p[0].bye && !p.iter().all(|m| m.bye))
+            .count();
+        assert_eq!(waiting, byes % 2, "{teams} teams");
+        // The pairs of byes are spread: neither half of the bracket has more than one more.
+        let pairs: Vec<bool> = first.chunks(2).map(|p| p.iter().all(|m| m.bye)).collect();
+        if pairs.len() >= 2 {
+            let (upper, lower) = pairs.split_at(pairs.len() / 2);
+            let count = |half: &[bool]| half.iter().filter(|&&p| p).count();
+            assert!(count(upper).abs_diff(count(lower)) <= 1, "{teams} teams");
+        }
     }
 }
 

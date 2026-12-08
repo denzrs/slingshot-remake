@@ -121,6 +121,19 @@ function drawnCards(view: TournamentView): Card[][] {
   })));
 }
 
+/**
+ * The stage (0 is the final) that begins as soon as the tournament starts, if it started now: with two byes or more, two of them meet
+ * in the second level at once (`bye_places` in server/src/tournament/bracket.rs), and its game is fixed from then on. Null otherwise.
+ * Teams nobody is in are dropped at the start, so they do not count.
+ */
+export function stageAtStart(view: TournamentView): number | null {
+  if (view.phase !== 'registration') return null;
+  const teams = view.teams.filter((team) => team.members.length > 0).length;
+  if (teams < 2) return null;
+  const depth = Math.ceil(Math.log2(teams));
+  return 2 ** depth - teams >= 2 ? depth - 2 : null;
+}
+
 /** Whether a level's game may still change: nothing of it has been played. */
 function stageOpen(view: TournamentView, level: number): boolean {
   if (view.phase === 'registration') return true;
@@ -237,7 +250,8 @@ function stageHead(ctx: BracketContext, level: number, depth: number): HTMLEleme
   const chip = h(`button.tb-head__game${editable ? '.is-editable' : ''}`, { type: 'button', 'aria-label': t('tournament.editStage', { stage: stageName(stage, depth) }) },
     game, ...(editable ? [h('span.tb-head__edit', { 'aria-hidden': 'true' }, '✎')] : []));
   chip.addEventListener('click', () => ctx.showStage(stage));
-  return h('header.tb-head', null, h('h3.tb-head__stage', null, stageName(stage, depth)), chip);
+  const early = stage === stageAtStart(ctx.view) ? [h('span.tb-head__early', null, t('tournament.startsAtOnce'))] : [];
+  return h('header.tb-head', null, h('h3.tb-head__stage', null, stageName(stage, depth)), chip, ...early);
 }
 
 /** The stage a level of the bracket is, for the side panel's list. */
