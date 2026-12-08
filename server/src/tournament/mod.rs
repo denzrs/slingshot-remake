@@ -90,6 +90,15 @@ pub struct Person {
     pub gone: bool,
 }
 
+/// A team a tournament starts with, before anybody is in it: what a template keeps of the field. A look left out is picked
+/// as for any new team, one no other team shows yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TeamSeed {
+    pub name: String,
+    pub emblem: Option<Emblem>,
+    pub color: Option<RoomColor>,
+}
+
 #[derive(Debug)]
 pub struct Team {
     pub name: String,
@@ -310,11 +319,42 @@ impl Tournament {
         if self.teams.len() >= self.settings.max_teams {
             return Err(TEAMS_FULL);
         }
-        let wanted = name.to_lowercase();
-        if self.teams.iter().any(|t| t.name.to_lowercase() == wanted) {
+        if self.team_name_taken(&name) {
             return Err(TEAM_NAME_TAKEN);
         }
-        // A new team shows an emblem and a colour no other team shows yet, while there are any.
+        let team = self.push_team(name, closed.then(|| new_code(5, rng)), slot, None, None);
+        self.move_to(person, Some(team));
+        Ok(team)
+    }
+
+    fn team_name_taken(&self, name: &str) -> bool {
+        let wanted = name.to_lowercase();
+        self.teams.iter().any(|t| t.name.to_lowercase() == wanted)
+    }
+
+    /// Put the teams of a template into a tournament still in registration, empty: people join them like any open team.
+    /// A name already taken, and what does not fit under `max_teams`, is left out.
+    pub fn seed_teams(&mut self, seeds: Vec<TeamSeed>) {
+        for seed in seeds {
+            if self.phase != Phase::Registration || self.teams.len() >= self.settings.max_teams {
+                break;
+            }
+            if !self.team_name_taken(&seed.name) {
+                self.push_team(seed.name, None, None, seed.emblem, seed.color);
+            }
+        }
+    }
+
+    /// A new team without members. A look not given is one no other team shows yet, while there are any; the place asked for
+    /// when it is free, else the first free one.
+    fn push_team(
+        &mut self,
+        name: String,
+        code: Option<String>,
+        slot: Option<usize>,
+        emblem: Option<Emblem>,
+        color: Option<RoomColor>,
+    ) -> TeamId {
         let free_emblem = Emblem::ALL
             .iter()
             .copied()
@@ -333,15 +373,13 @@ impl Tournament {
         self.teams.push(Team {
             name,
             slot,
-            code: closed.then(|| new_code(5, rng)),
+            code,
             members: Vec::new(),
             withdrawn: false,
-            emblem: free_emblem,
-            color: free_color,
+            emblem: emblem.unwrap_or(free_emblem),
+            color: color.unwrap_or(free_color),
         });
-        let team = self.teams.len() - 1;
-        self.move_to(person, Some(team));
-        Ok(team)
+        self.teams.len() - 1
     }
 
     /// A member of the team (or an organizer) picks what it shows.

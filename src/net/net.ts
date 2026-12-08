@@ -108,7 +108,7 @@ type ClientMessage =
   /** A new connection asks for the seat that `token` was given for, after the old connection dropped. */
   | { type: 'resume'; token: string }
   /** Make a tournament: the team size, the most teams, and a game for each level of the bracket, the final first. */
-  | { type: 'tournament_create'; name: string; avatar: Avatar; teamSize: number; maxTeams: number; stages: TournamentStage[] }
+  | { type: 'tournament_create'; name: string; avatar: Avatar; teamSize: number; maxTeams: number; stages: TournamentStage[]; teams?: TournamentSeedTeam[] }
   /** Come into a tournament with its code. */
   | { type: 'tournament_join'; code: string; name: string; avatar: Avatar }
   /** A new connection asks for the person that `token` was given to. */
@@ -138,6 +138,13 @@ type ClientMessage =
   | { type: 'tournament_watch'; level: number; index: number }
   /** The host of a tournament match, once its game is over: which of the room's two teams won. */
   | { type: 'match_result'; team: 0 | 1 };
+
+/** A team a tournament starts with, empty, from a template; a look left out is one the relay picks. */
+export interface TournamentSeedTeam {
+  name: string;
+  emblem?: Emblem;
+  color?: RoomColor;
+}
 
 /** What one level of a tournament's bracket plays. */
 export interface TournamentStage {

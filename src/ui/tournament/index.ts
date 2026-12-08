@@ -18,7 +18,7 @@ import { nameDialog } from './templates';
 import { SECTION_TITLE, SECTIONS, tournamentEntry, type Section } from './entry';
 import { arenaView } from './arena';
 import { morph } from './morph';
-import { saveTemplate } from '../../data/tournamentTemplates';
+import { saveTemplate, templateTeamsOf } from '../../data/tournamentTemplates';
 import type { App } from '../screens';
 import { EMBLEMS, ownedExtensionEmblems, type Emblem } from '../../data/emblems';
 import { roomColorCss, type RoomColor } from '../../data/roomLook';
@@ -296,7 +296,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
     if (!view) return;
     naming.ask(`${t('tournament.title')} ${view.code}`, (name) => {
       const now = session.tournament?.settings ?? view.settings;
-      const saved = saveTemplate({ name, teamSize: now.teamSize, stages: now.stages });
+      const saved = saveTemplate({ name, teamSize: now.teamSize, teams: templateTeamsOf((session.tournament ?? view).teams), stages: now.stages });
       notify(saved ? t('tournament.templateSaved', { name: saved.name }) : t('tournament.templateSaveFailed'));
     });
   });

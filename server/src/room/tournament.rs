@@ -18,7 +18,7 @@ use tracing::info;
 use crate::command::{Parsed, TournamentCommand};
 use crate::protocol::{parse_room_look, RoomLook};
 use crate::tournament::{
-    new_code, normalize_code, MatchId, MatchState, PersonId, Phase, Settings, Tournament,
+    new_code, normalize_code, MatchId, MatchState, PersonId, Phase, Settings, TeamSeed, Tournament,
     MAX_TEAM_SIZE, NAME_TAKEN, SKIP_AFTER,
 };
 use crate::wire::{Avatar, RoomColor, RoomMode};
@@ -197,7 +197,8 @@ impl RoomManager {
                 name,
                 avatar,
                 settings,
-            } => self.create_tournament(conn, name, avatar, settings, now),
+                teams,
+            } => self.create_tournament(conn, name, avatar, settings, teams, now),
             TournamentCommand::Join { code, name, avatar } => {
                 self.join_tournament(conn, code, name, avatar)
             }
@@ -307,7 +308,8 @@ impl RoomManager {
         conn: u64,
         name: Parsed<String>,
         avatar: Parsed<Avatar>,
-        settings: Parsed<Settings>,
+        settings: Parsed<Box<Settings>>,
+        teams: Parsed<Vec<TeamSeed>>,
         now: Instant,
     ) {
         let Some(name) = self.accept(conn, name) else {
@@ -317,6 +319,9 @@ impl RoomManager {
             return;
         };
         let Some(settings) = self.accept(conn, settings) else {
+            return;
+        };
+        let Some(teams) = self.accept(conn, teams) else {
             return;
         };
         if self.tournaments.of_conn.contains_key(&conn) {
@@ -334,8 +339,9 @@ impl RoomManager {
             }
         };
         let (mut tournament, me) =
-            Tournament::new(settings, name, conn, now, &mut rand::thread_rng());
+            Tournament::new(*settings, name, conn, now, &mut rand::thread_rng());
         tournament.people[me].avatar = avatar;
+        tournament.seed_teams(teams);
         info!(conn, tournament = %code, "tournament created");
         self.tournaments.by_code.insert(code.clone(), tournament);
         self.tournaments.of_conn.insert(conn, (code.clone(), me));
