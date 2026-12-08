@@ -9,14 +9,15 @@
 //!
 //! A run is reported by the player's own browser, and the relay has no way to fly it again — the
 //! score is taken at face value. What the board does hold to is one row per player and day (a later
-//! run under the same name only overwrites a worse one), the score range the client also enforces, and the name cleanup
-//! in `protocol`; a day's board is then a plain sorted read.
+//! run under the same name only overwrites a worse one), at most `NAMES_PER_CLIENT` names from one
+//! address a day, the score range the client also enforces, and the name cleanup in `protocol`; a
+//! day's board is then a plain sorted read.
 //!
 //! Beside the runs sits the shot of the day: the one shot that paid the most of all the runs posted
 //! that day, whoever fired it. It is what a run brought along, at the same face value: the aim to fly
 //! it again by, and its path to draw without flying it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -58,12 +59,12 @@ const SHOT_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS daily_shots (
      at      INTEGER NOT NULL
  )";
 
-/// A worse run than the one already posted for that day stays out; a better one takes the name and
-/// score with it.
+/// A worse run than the one already posted for that day stays out; a better one takes the score
+/// with it. The name is part of the player, so it never changes in place.
 const UPSERT: &str =
     "INSERT INTO daily_scores (day, player, name, score, at) VALUES (?1, ?2, ?3, ?4, ?5)
  ON CONFLICT(day, player) DO UPDATE
-     SET name = excluded.name, score = excluded.score, at = excluded.at
+     SET score = excluded.score, at = excluded.at
      WHERE excluded.score > daily_scores.score";
 
 /// One row per day: a shot only takes the day from one that paid less, so of equals the first stays.
@@ -148,6 +149,8 @@ pub struct Leaderboard {
     /// How many days a board is kept.
     keep_days: i64,
     last_prune: AtomicI64,
+    /// Who has posted under how many names today, in memory only like the key above.
+    names: parking_lot::Mutex<Names>,
     /// Each day's top list as last read, handed out for `TOP_FRESH`; a run posted to a day drops it.
     tops: parking_lot::Mutex<HashMap<String, TopList>>,
 }
@@ -163,6 +166,14 @@ type TopList = (Instant, Arc<Top>);
 
 /// How long a day's top list is handed out again before it is read anew.
 const TOP_FRESH: Duration = Duration::from_secs(1);
+
+/// How many names one client (an address) may post under on one day. The name tells the people
+/// behind a shared address apart, so the limit has to leave room for a household or a VPN exit, yet
+/// stay well under `BOARD_SIZE`: one address must not be able to fill the board by itself.
+pub const NAMES_PER_CLIENT: usize = 10;
+
+/// The players one client has posted as, by day and then client: what `Leaderboard::admit` counts.
+type Names = HashMap<String, HashMap<String, HashSet<String>>>;
 
 impl Leaderboard {
     /// Open the board in the relay's database, creating its table. A board that cannot be opened is
@@ -194,6 +205,7 @@ impl Leaderboard {
             players: Pseudonyms::new(),
             keep_days: keep_days.max(1),
             last_prune: AtomicI64::new(0),
+            names: parking_lot::Mutex::new(HashMap::new()),
             tops: parking_lot::Mutex::new(HashMap::new()),
         })
     }
@@ -203,6 +215,21 @@ impl Leaderboard {
     /// other day would only be a row the sweeper takes years to reach.
     pub fn keeps(&self, day: &str, today: i64) -> bool {
         day_number(day).is_some_and(|day| (today - self.keep_days..=today + 1).contains(&day))
+    }
+
+    /// Whether this address may post under this name today: a name it has posted under already, or
+    /// a new one while it is under `NAMES_PER_CLIENT`. A new name is counted at once, so ask only
+    /// for a run that is going to be written. Nothing but hashes is held, and only in memory.
+    pub fn admit(&self, day: &str, ip: IpAddr, name: &str) -> bool {
+        let client = self.players.player(day, ip);
+        let player = self.player(day, ip, name);
+        let mut names = self.names.lock();
+        let posted = names
+            .entry(day.to_owned())
+            .or_default()
+            .entry(client)
+            .or_default();
+        posted.contains(&player) || (posted.len() < NAMES_PER_CLIENT && posted.insert(player))
     }
 
     /// A board in memory, for the relay's own tests: they have no business writing files.
@@ -361,6 +388,10 @@ impl Leaderboard {
         }
         // A list read before the sweep would show runs that are gone.
         self.tops.lock().clear();
+        let oldest = today() - keep_days.max(1);
+        self.names
+            .lock()
+            .retain(|day, _| day_number(day).is_some_and(|day| day >= oldest));
         removed
     }
 
@@ -520,6 +551,32 @@ mod tests {
         assert_eq!(seen.entries.len(), 1);
         assert_eq!(seen.entries[0].score, 2000);
         assert_eq!(seen.you.unwrap().score, 2000);
+    }
+
+    #[tokio::test]
+    async fn one_address_may_post_under_only_so_many_names_a_day() {
+        let board = Leaderboard::in_memory().await;
+        for n in 0..NAMES_PER_CLIENT {
+            assert!(board.admit(DAY, ip(1), &format!("Player {n}")));
+        }
+        // An eleventh name is turned away, a name already posted under is not.
+        assert!(!board.admit(DAY, ip(1), "One too many"));
+        assert!(board.admit(DAY, ip(1), "Player 0"));
+        // Another address, and another day, have their own count.
+        assert!(board.admit(DAY, ip(2), "One too many"));
+        assert!(board.admit("2026-10-18", ip(1), "One too many"));
+    }
+
+    #[tokio::test]
+    async fn the_sweep_forgets_the_names_of_days_it_drops() {
+        let board = Leaderboard::in_memory().await;
+        let today = day_key(today());
+        assert!(board.admit("2020-01-01", ip(1), "Ada"));
+        assert!(board.admit(&today, ip(1), "Ada"));
+        board.prune(DEFAULT_KEEP_DAYS).await.unwrap();
+        let names = board.names.lock();
+        assert!(!names.contains_key("2020-01-01"));
+        assert!(names.contains_key(&today));
     }
 
     #[tokio::test]

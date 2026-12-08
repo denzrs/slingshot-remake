@@ -303,3 +303,16 @@ describe('paging through past boards', () => {
     expect(oldestBoardDay(shiftDate(CHALLENGE.EPOCH, 2))).toBe(CHALLENGE.EPOCH);
   });
 });
+
+// Last in the file: it fills a day's board, which the tests above read as empty.
+describe('the names one address may post under', () => {
+  it('turns away the name that would be one too many from one address', async () => {
+    const boards = onRelay();
+    const day = daysAgo(6);
+    for (let n = 0; n < 10; n++) await boards.submit(day, `Player ${n}`, 100 + n);
+    await expect(boards.submit(day, 'One too many', 500)).rejects.toThrow(/Too many names/);
+    // A name that is on the board already still posts.
+    const again = await boards.submit(day, 'Player 0', 900);
+    expect(again.you).toEqual({ rank: 1, name: 'Player 0', score: 900 });
+  });
+});

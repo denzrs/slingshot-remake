@@ -1,5 +1,6 @@
-//! Telling players apart without knowing who they are: a player is the hash of their address and
-//! the day, keyed per process, so no address is ever written down. A restart (a deploy) forgets the
+//! Telling players apart without knowing who they are: a player is the hash of their address, the
+//! day and whatever else the store tells people behind one address apart by (the board uses the
+//! name), keyed per process, so no address is ever written down. A restart (a deploy) forgets the
 //! key, and with it who was who.
 //!
 //! Every store gets a key of its own. Sharing one would let a row that carries a name (the daily
@@ -19,7 +20,7 @@ impl Pseudonyms {
         Self::default()
     }
 
-    /// Who this address is on this day: 16 hex digits.
+    /// Who this address is on this day, with `day` carrying whatever else the store needs: 16 hex digits.
     pub fn player(&self, day: impl Hash, ip: IpAddr) -> String {
         let mut hasher = self.key.build_hasher();
         day.hash(&mut hasher);

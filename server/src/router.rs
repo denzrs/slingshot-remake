@@ -150,6 +150,12 @@ async fn daily_submit(
             .error(conn_id, "That day's board is not open");
         return;
     }
+    if !boards.admit(&run.day, ip, &run.name) {
+        manager
+            .lock()
+            .error(conn_id, "Too many names from this connection today");
+        return;
+    }
     match boards
         .submit(&run.day, &run.name, run.score, run.shot.as_ref(), ip)
         .await
@@ -546,6 +552,74 @@ mod tests {
                 serde_json::json!([])
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_board_look_finds_the_run_by_the_name_it_was_posted_under() {
+        let manager = Mutex::new(RoomManager::new());
+        let scrypt_slots = ScryptSlots::new(MAX_CONCURRENT_SCRYPTS);
+        let boards = Leaderboard::in_memory().await;
+        let day = crate::leaderboard::day_key(crate::leaderboard::today());
+        let (tx, mut rx) = mpsc::channel(crate::codec::OUTBOUND_QUEUE);
+        let (slow, _) = tokio::sync::watch::channel(false);
+        manager
+            .lock()
+            .connect(1, IpAddr::V4(Ipv4Addr::LOCALHOST), tx, slow);
+        let _ = take_type(&mut rx, "lobby_update").await;
+        for (name, score) in [("Ada", 900), ("Grace", 1500)] {
+            let post =
+                serde_json::json!({"type":"daily_submit","day":day,"name":name,"score":score});
+            route(&manager, &scrypt_slots, &boards, 1, &post).await;
+            let _ = take_type(&mut rx, "daily_board").await;
+        }
+        // Padded the way a typing player might, it is still the same name.
+        for (asked, rank) in [("Ada", 2), ("  Ada ", 2), ("Grace", 1)] {
+            let look = serde_json::json!({"type":"daily_top","day":day,"name":asked});
+            route(&manager, &scrypt_slots, &boards, 1, &look).await;
+            assert_eq!(take_type(&mut rx, "daily_board").await["you"]["rank"], rank);
+        }
+        // No name, or one nobody posted under: no run of the caller's.
+        for look in [
+            serde_json::json!({"type":"daily_top","day":day}),
+            serde_json::json!({"type":"daily_top","day":day,"name":"Edsger"}),
+        ] {
+            route(&manager, &scrypt_slots, &boards, 1, &look).await;
+            assert!(take_type(&mut rx, "daily_board").await["you"].is_null());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_name_that_would_be_one_too_many_from_an_address_is_refused() {
+        let manager = Mutex::new(RoomManager::new());
+        let scrypt_slots = ScryptSlots::new(MAX_CONCURRENT_SCRYPTS);
+        let boards = Leaderboard::in_memory().await;
+        let day = crate::leaderboard::day_key(crate::leaderboard::today());
+        let (tx, mut rx) = mpsc::channel(crate::codec::OUTBOUND_QUEUE);
+        let (slow, _) = tokio::sync::watch::channel(false);
+        manager
+            .lock()
+            .connect(1, IpAddr::V4(Ipv4Addr::LOCALHOST), tx, slow);
+        let _ = take_type(&mut rx, "lobby_update").await;
+        let post = |name: &str| serde_json::json!({"type":"daily_submit","day":day,"name":name,"score":100});
+        for n in 0..crate::leaderboard::NAMES_PER_CLIENT {
+            route(
+                &manager,
+                &scrypt_slots,
+                &boards,
+                1,
+                &post(&format!("Player {n}")),
+            )
+            .await;
+            let _ = take_type(&mut rx, "daily_board").await;
+        }
+        route(&manager, &scrypt_slots, &boards, 1, &post("One too many")).await;
+        assert_eq!(
+            take_type(&mut rx, "error").await["message"],
+            "Too many names from this connection today"
+        );
+        // A name already on the board still posts.
+        route(&manager, &scrypt_slots, &boards, 1, &post("Player 0")).await;
+        let _ = take_type(&mut rx, "daily_board").await;
     }
 
     #[tokio::test]
