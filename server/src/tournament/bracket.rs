@@ -49,7 +49,8 @@ impl Match {
 }
 
 /// A single-elimination bracket. Its size is the smallest power of two that holds every team; the
-/// places left over are byes, at most one per first-level match, spread over the bracket.
+/// places left over are byes, at most one per first-level match, side by side from the first match on: two byes in a pair meet at
+/// once in the next level, so a team has nothing to wait for unless the number of byes is odd.
 #[derive(Clone, Debug)]
 pub struct Bracket {
     /// `levels[0]` is the first level played, the last one holds the final alone.
@@ -65,9 +66,9 @@ impl Bracket {
         let size = order.len().next_power_of_two();
         let first = size / 2;
         let byes = size - order.len();
-        // Spread the byes: match `k * first / byes` for each bye k, which never picks one twice as
-        // there are fewer byes than first-level matches.
-        let bye_at: Vec<usize> = (0..byes).map(|k| k * first / byes).collect();
+        // The byes are the first matches. Each pair of them feeds one match of the next level, which is ready at once, while
+        // spread byes would each wait for the winner of a match still to play. An odd one out waits for a real match.
+        let bye_at: Vec<usize> = (0..byes).collect();
         let mut levels = Vec::new();
         let mut count = first;
         while count >= 1 {
