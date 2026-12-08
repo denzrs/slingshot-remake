@@ -84,7 +84,9 @@ pub async fn route(
         Command::Daily(DailyCommand::Submit(run)) => {
             daily_submit(manager, boards, conn_id, run).await
         }
-        Command::Daily(DailyCommand::Top(day)) => daily_top(manager, boards, conn_id, day).await,
+        Command::Daily(DailyCommand::Top(day, name)) => {
+            daily_top(manager, boards, conn_id, day, name.as_deref()).await
+        }
         Command::Daily(DailyCommand::Stats) => stats_overview(manager, conn_id).await,
         Command::Daily(DailyCommand::Facts) => stats_facts(manager, conn_id).await,
         Command::Daily(DailyCommand::Local(game)) => local_game(manager, conn_id, *game),
@@ -167,6 +169,7 @@ async fn daily_top(
     boards: &Leaderboard,
     conn_id: u64,
     day: Parsed<String>,
+    name: Option<&str>,
 ) {
     let Some(ip) = manager.lock().peer_ip(conn_id) else {
         return;
@@ -188,7 +191,7 @@ async fn daily_top(
         manager.lock().daily_board(conn_id, &day, &empty);
         return;
     }
-    match boards.board(&day, ip).await {
+    match boards.board(&day, ip, name).await {
         Ok(board) => manager.lock().daily_board(conn_id, &day, &board),
         Err(err) => {
             warn!(%err, "leaderboard read failed");

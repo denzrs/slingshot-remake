@@ -294,7 +294,7 @@ export function leaderboardScreen(
     busy = true;
     paint();
     try {
-      const seen = await boards.top(wanted);
+      const seen = await boards.top(wanted, prefs.name);
       if (mine !== pending) return;
       board = seen;
     } catch {

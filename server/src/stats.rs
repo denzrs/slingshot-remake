@@ -2237,7 +2237,12 @@ mod tests {
         stats.record(&round_job([10, 0, 0, 1], 1)).await.unwrap();
         assert_eq!(stats.count("stat_rounds").await, 1);
         assert_eq!(
-            board.board("2026-10-23", ip).await.unwrap().entries.len(),
+            board
+                .board("2026-10-23", ip, None)
+                .await
+                .unwrap()
+                .entries
+                .len(),
             1
         );
     }
@@ -2269,7 +2274,7 @@ mod tests {
         writer.await.unwrap();
         assert_eq!(stats.count("stat_turns").await, 80);
         assert_eq!(
-            board.board("2026-10-23", ip).await.unwrap().entries[0].score,
+            board.board("2026-10-23", ip, None).await.unwrap().entries[0].score,
             200
         );
         for suffix in ["", "-wal", "-shm"] {

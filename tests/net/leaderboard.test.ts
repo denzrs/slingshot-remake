@@ -168,19 +168,32 @@ describe('daily leaderboard', () => {
     const worse = await boards.submit(OTHER_DAY, 'Ada', 300);
     expect(worse.entries).toEqual([{ rank: 1, name: 'Ada', score: 900 }]);
 
-    const better = await boards.submit(OTHER_DAY, 'Ada L.', 1500);
-    expect(better.entries).toEqual([{ rank: 1, name: 'Ada L.', score: 1500 }]);
-    expect(better.you).toEqual({ rank: 1, name: 'Ada L.', score: 1500 });
+    const better = await boards.submit(OTHER_DAY, 'Ada', 1500);
+    expect(better.entries).toEqual([{ rank: 1, name: 'Ada', score: 1500 }]);
+    expect(better.you).toEqual({ rank: 1, name: 'Ada', score: 1500 });
+  });
+
+  it('keeps two people behind one address apart by their names', async () => {
+    // Every run here comes from the same address, like two people on one VPN.
+    const boards = onRelay();
+    const day = daysAgo(7);
+    await boards.submit(day, 'Ada', 900);
+    const grace = await boards.submit(day, 'Grace', 1500);
+    expect(grace.entries).toEqual([{ rank: 1, name: 'Grace', score: 1500 }, { rank: 2, name: 'Ada', score: 900 }]);
+    expect(grace.you).toEqual({ rank: 1, name: 'Grace', score: 1500 });
+    expect((await boards.top(day, 'Ada')).you).toEqual({ rank: 2, name: 'Ada', score: 900 });
   });
 
   it('keeps each day its own board', async () => {
     const boards = onRelay();
     await boards.submit(daysAgo(2), 'Cy', 7000);
-    const seen = await boards.top(daysAgo(2));
+    const seen = await boards.top(daysAgo(2), 'Cy');
     expect(seen.entries).toEqual([{ rank: 1, name: 'Cy', score: 7000 }]);
     expect(seen.you).toEqual({ rank: 1, name: 'Cy', score: 7000 });
+    // Without the name it was posted under, a look finds no run of the caller's.
+    expect((await boards.top(daysAgo(2))).you).toBeNull();
 
-    const today = await boards.top(daysAgo(3));
+    const today = await boards.top(daysAgo(3), 'Cy');
     expect(today.entries).toEqual([]);
     expect(today.you).toBeNull();
   });

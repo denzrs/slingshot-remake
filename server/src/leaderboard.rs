@@ -1,6 +1,7 @@
 //! The daily-challenge leaderboard: the best run each player reported for a day, in one SQLite-
 //! compatible file beside the relay. One row per player and day; the sweeper drops the days that
-//! have rolled past.
+//! have rolled past. A player is an address and a name: everyone behind one VPN or carrier NAT
+//! shares an address, and must not overwrite each other's runs.
 //!
 //! Storage is `turso`, the Rust engine, so the build needs no C for it — the TLS stack is the only
 //! part that does. Its API is async, so every call here is: the relay's daily messages are served
@@ -8,7 +9,7 @@
 //!
 //! A run is reported by the player's own browser, and the relay has no way to fly it again — the
 //! score is taken at face value. What the board does hold to is one row per player and day (a later
-//! run only overwrites a worse one), the score range the client also enforces, and the name cleanup
+//! run under the same name only overwrites a worse one), the score range the client also enforces, and the name cleanup
 //! in `protocol`; a day's board is then a plain sorted read.
 //!
 //! Beside the runs sits the shot of the day: the one shot that paid the most of all the runs posted
@@ -140,7 +141,7 @@ pub struct Leaderboard {
     /// Held with the connection: the database owns the pager behind it.
     _database: Database,
     conn: Connection,
-    /// The per-process hashing key: a player is the hash of their address and the day, so no
+    /// The per-process hashing key: a player is the hash of their address, name and the day, so no
     /// address is ever written down. A restart (a deploy) forgets the key, and with it who posted
     /// what — at worst someone posts a second run for the same day.
     players: Pseudonyms,
@@ -225,7 +226,7 @@ impl Leaderboard {
         shot: Option<&Shot>,
         ip: IpAddr,
     ) -> turso::Result<Board> {
-        let player = self.player(day, ip);
+        let player = self.player(day, ip, name);
         self.conn
             .execute(UPSERT, (day, player.as_str(), name, score, now_unix()))
             .await?;
@@ -237,7 +238,7 @@ impl Leaderboard {
         }
         // The poster sees their own run on the list.
         self.tops.lock().remove(day);
-        self.board(day, ip).await
+        self.board(day, ip, Some(name)).await
     }
 
     async fn submit_shot(&self, day: &str, name: &str, shot: &Shot) -> turso::Result<()> {
@@ -263,10 +264,14 @@ impl Leaderboard {
         Ok(())
     }
 
-    /// A day's board: the best runs, where the caller's own run sits, and the shot of the day.
-    pub async fn board(&self, day: &str, ip: IpAddr) -> turso::Result<Board> {
+    /// A day's board: the best runs, where the caller's own run sits if they gave the name they post
+    /// under, and the shot of the day.
+    pub async fn board(&self, day: &str, ip: IpAddr, name: Option<&str>) -> turso::Result<Board> {
         let top = self.top(day).await?;
-        let you = self.own_entry(day, &self.player(day, ip)).await?;
+        let you = match name {
+            Some(name) => self.own_entry(day, &self.player(day, ip, name)).await?,
+            None => None,
+        };
         Ok(Board {
             entries: top.entries.clone(),
             you,
@@ -373,9 +378,9 @@ impl Leaderboard {
         }
     }
 
-    /// Who posted this run: the address and the day, hashed so the address is not kept.
-    fn player(&self, day: &str, ip: IpAddr) -> String {
-        self.players.player(day, ip)
+    /// Who posted this run: the address, the name and the day, hashed so the address is not kept.
+    fn player(&self, day: &str, ip: IpAddr, name: &str) -> String {
+        self.players.player((day, name), ip)
     }
 }
 
@@ -469,11 +474,17 @@ mod tests {
         let board = Leaderboard::in_memory().await;
         board.submit(DAY, "Ada", 1200, None, ip(1)).await.unwrap();
         // Read and kept …
-        assert_eq!(board.board(DAY, ip(9)).await.unwrap().entries.len(), 1);
+        assert_eq!(
+            board.board(DAY, ip(9), None).await.unwrap().entries.len(),
+            1
+        );
         // … yet the next run shows up straight away.
         let posted = board.submit(DAY, "Grace", 3400, None, ip(2)).await.unwrap();
         assert_eq!(posted.entries[0].name, "Grace");
-        assert_eq!(board.board(DAY, ip(9)).await.unwrap().entries.len(), 2);
+        assert_eq!(
+            board.board(DAY, ip(9), None).await.unwrap().entries.len(),
+            2
+        );
     }
 
     #[tokio::test]
@@ -483,7 +494,7 @@ mod tests {
         board.submit(DAY, "Grace", 3400, None, ip(2)).await.unwrap();
         board.submit(DAY, "Alan", 800, None, ip(3)).await.unwrap();
 
-        let seen = board.board(DAY, ip(1)).await.unwrap();
+        let seen = board.board(DAY, ip(1), None).await.unwrap();
         let names: Vec<&str> = seen.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Grace", "Ada", "Alan"]);
         assert_eq!(
@@ -499,19 +510,38 @@ mod tests {
         board.submit(DAY, "Ada", 900, None, ip(1)).await.unwrap();
 
         // A worse run does not overwrite the one already posted.
-        let seen = board.board(DAY, ip(1)).await.unwrap();
+        let seen = board.board(DAY, ip(1), None).await.unwrap();
         assert_eq!(seen.entries.len(), 1);
         assert_eq!(seen.entries[0].score, 1200);
 
-        // A better one does, and takes the name it was posted under along with it.
-        board
-            .submit(DAY, "Ada L.", 2000, None, ip(1))
-            .await
-            .unwrap();
-        let seen = board.board(DAY, ip(1)).await.unwrap();
+        // A better one does.
+        board.submit(DAY, "Ada", 2000, None, ip(1)).await.unwrap();
+        let seen = board.board(DAY, ip(1), Some("Ada")).await.unwrap();
         assert_eq!(seen.entries.len(), 1);
         assert_eq!(seen.entries[0].score, 2000);
-        assert_eq!(seen.entries[0].name, "Ada L.");
+        assert_eq!(seen.you.unwrap().score, 2000);
+    }
+
+    #[tokio::test]
+    async fn two_names_behind_one_address_are_two_players() {
+        // One VPN exit, two people: the better run must not take the other's row.
+        let board = Leaderboard::in_memory().await;
+        board.submit(DAY, "Ada", 1200, None, ip(1)).await.unwrap();
+        board.submit(DAY, "Grace", 3400, None, ip(1)).await.unwrap();
+        board.submit(DAY, "Alan", 800, None, ip(1)).await.unwrap();
+
+        let seen = board.board(DAY, ip(1), Some("Ada")).await.unwrap();
+        let names: Vec<&str> = seen.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Grace", "Ada", "Alan"]);
+        assert_eq!(seen.you.unwrap().score, 1200);
+        // Only the name a player posts under finds their run; a look without one finds none.
+        assert!(board.board(DAY, ip(1), None).await.unwrap().you.is_none());
+        assert!(board
+            .board(DAY, ip(1), Some("Edsger"))
+            .await
+            .unwrap()
+            .you
+            .is_none());
     }
 
     #[tokio::test]
@@ -525,7 +555,7 @@ mod tests {
                 .unwrap();
         }
 
-        let seen = board.board(DAY, ip(1)).await.unwrap();
+        let seen = board.board(DAY, ip(1), Some("Ada")).await.unwrap();
         assert_eq!(seen.entries.len(), BOARD_SIZE);
         assert_eq!(
             seen.you,
@@ -543,7 +573,7 @@ mod tests {
     async fn a_day_without_runs_is_empty_and_a_visitor_has_no_rank() {
         let board = Leaderboard::in_memory().await;
         board.submit(DAY, "Ada", 1200, None, ip(1)).await.unwrap();
-        let other_day = board.board("2026-10-18", ip(1)).await.unwrap();
+        let other_day = board.board("2026-10-18", ip(1), Some("Ada")).await.unwrap();
         assert!(other_day.entries.is_empty());
         assert!(other_day.you.is_none());
     }
@@ -571,7 +601,13 @@ mod tests {
         let board = Leaderboard::open(&database, DEFAULT_KEEP_DAYS)
             .await
             .unwrap();
-        let old = board.board(DAY, ip(1)).await.unwrap().shot.unwrap().shot;
+        let old = board
+            .board(DAY, ip(1), None)
+            .await
+            .unwrap()
+            .shot
+            .unwrap()
+            .shot;
         let mut expected = shot(800);
         expected.terrain.clear();
         assert_eq!(old, expected);
@@ -586,7 +622,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            reopened.board(DAY, ip(2)).await.unwrap().shot.unwrap().shot,
+            reopened
+                .board(DAY, ip(2), None)
+                .await
+                .unwrap()
+                .shot
+                .unwrap()
+                .shot,
             damaged
         );
     }
@@ -594,7 +636,7 @@ mod tests {
     #[tokio::test]
     async fn a_day_keeps_one_best_shot_whoever_fired_it() {
         let board = Leaderboard::in_memory().await;
-        assert!(board.board(DAY, ip(1)).await.unwrap().shot.is_none());
+        assert!(board.board(DAY, ip(1), None).await.unwrap().shot.is_none());
 
         let seen = board
             .submit(DAY, "Ada", 1200, Some(&shot(500)), ip(1))
@@ -619,7 +661,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            board.board(DAY, ip(9)).await.unwrap().shot.unwrap().name,
+            board
+                .board(DAY, ip(9), None)
+                .await
+                .unwrap()
+                .shot
+                .unwrap()
+                .name,
             "Ada"
         );
 
@@ -643,7 +691,7 @@ mod tests {
         assert_eq!(count, 1);
         // Another day has a shot of its own.
         assert!(board
-            .board("2026-10-18", ip(1))
+            .board("2026-10-18", ip(1), None)
             .await
             .unwrap()
             .shot
@@ -695,14 +743,22 @@ mod tests {
         let removed = board.prune(DEFAULT_KEEP_DAYS).await.unwrap();
         assert_eq!(removed, 1);
         assert!(board
-            .board("2020-01-01", ip(1))
+            .board("2020-01-01", ip(1), None)
             .await
             .unwrap()
             .shot
             .is_none());
-        assert_eq!(board.board(&today, ip(1)).await.unwrap().entries.len(), 1);
+        assert_eq!(
+            board
+                .board(&today, ip(1), None)
+                .await
+                .unwrap()
+                .entries
+                .len(),
+            1
+        );
         assert!(board
-            .board("2020-01-01", ip(1))
+            .board("2020-01-01", ip(1), None)
             .await
             .unwrap()
             .entries
