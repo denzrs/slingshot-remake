@@ -49,12 +49,31 @@ impl Match {
 }
 
 /// A single-elimination bracket. Its size is the smallest power of two that holds every team; the
-/// places left over are byes, at most one per first-level match, side by side from the first match on: two byes in a pair meet at
-/// once in the next level, so a team has nothing to wait for unless the number of byes is odd.
+/// places left over are byes, at most one per first-level match. They come in pairs side by side, so
+/// two byes meet at once in the next level, and the pairs are spread over the halves of the bracket.
 #[derive(Clone, Debug)]
 pub struct Bracket {
     /// `levels[0]` is the first level played, the last one holds the final alone.
     levels: Vec<Vec<Match>>,
+}
+
+/// Where the byes go among `first` first-level matches. Two byes side by side feed one match of
+/// the next level, which is ready at once, while a bye alone waits for the winner of a match still
+/// to play. So the byes go in pairs, and the pairs take the next-level matches in bit-reversed
+/// order (0, 2, 1, 3 for four), which spreads them over both halves and every quarter: no half of
+/// the bracket is done long before the other. An odd bye takes the next such match on its own.
+fn bye_places(first: usize, byes: usize) -> Vec<usize> {
+    debug_assert!(byes < first.max(1));
+    let next = (first / 2).max(1);
+    let bits = next.trailing_zeros();
+    let spread = |k: usize| {
+        if bits == 0 {
+            0
+        } else {
+            k.reverse_bits() >> (usize::BITS - bits)
+        }
+    };
+    (0..byes).map(|k| 2 * spread(k / 2) + k % 2).collect()
 }
 
 impl Bracket {
@@ -66,9 +85,7 @@ impl Bracket {
         let size = order.len().next_power_of_two();
         let first = size / 2;
         let byes = size - order.len();
-        // The byes are the first matches. Each pair of them feeds one match of the next level, which is ready at once, while
-        // spread byes would each wait for the winner of a match still to play. An odd one out waits for a real match.
-        let bye_at: Vec<usize> = (0..byes).collect();
+        let bye_at = bye_places(first, byes);
         let mut levels = Vec::new();
         let mut count = first;
         while count >= 1 {

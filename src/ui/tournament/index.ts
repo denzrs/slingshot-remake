@@ -10,7 +10,7 @@ import { h, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { button, ICON_CLOSE, ICON_COPY, iconButton, lockIcon, textInput } from '../lobby/widgets';
 import { createConnection } from '../lobby/connection';
-import { bracketDepth, bracketSize, bracketView, cupSvg, ownMatch, stageEditable, teamBadge, type BracketContext } from './bracket';
+import { bracketDepth, bracketSize, bracketView, cupSvg, ownMatch, stageAtStart, stageEditable, teamBadge, type BracketContext } from './bracket';
 import { stageName } from './setup';
 import { stageEditor } from './stage-editor';
 import { confirmDialog } from './confirm';
@@ -290,6 +290,17 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
   leave.addEventListener('click', () => confirm.ask({
     title: t('tournament.leaveTitle'), text: '', yes: t('tournament.leave'), no: t('tournament.stay'), danger: true,
   }, () => session.leaveTournament()));
+  // With two byes or more a later level begins with the start, and its game cannot change after that: say so before it starts.
+  const startTournament = () => {
+    const view = session.tournament;
+    const early = view ? stageAtStart(view) : null;
+    if (early === null) { session.startTournament(); return; }
+    const depth = early + 2;
+    confirm.ask({
+      title: t('tournament.startEarlyTitle'), text: t('tournament.startEarlyText', { stage: stageName(early, depth) }),
+      yes: t('tournament.start'), no: t('common.back'),
+    }, () => session.startTournament());
+  };
   const keepTemplate = button(t('tournament.saveTemplate'));
   keepTemplate.addEventListener('click', () => {
     const view = session.tournament;
@@ -509,7 +520,7 @@ export function tournamentScreen(app: App, session: MultiplayerSession): Screen 
 
     const own = ownMatch(view);
     const live = liveMatch(view);
-    if (view.phase === 'registration' && view.you.organizer) setPrimary(t('tournament.start'), () => session.startTournament());
+    if (view.phase === 'registration' && view.you.organizer) setPrimary(t('tournament.start'), startTournament);
     else if (own && own.match.state === 'ready' && !own.match.bye) setPrimary(t('tournament.joinNow'), enterMatch);
     else if (own && own.match.state === 'playing') setPrimary(t('tournament.watchLive'), enterMatch);
     else if (live) setPrimary(t('tournament.watchLive'), () => session.watchMatch(live.level, live.index));

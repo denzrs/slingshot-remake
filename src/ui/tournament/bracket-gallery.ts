@@ -85,13 +85,19 @@ const emptyMatch = (): TournamentMatch => ({
   simulated: false, waited: null, skippable: false,
 });
 
-/** Draws the bracket as the relay does at the start: teams shuffled, byes side by side from the first match on. */
+/** Where the byes go, as the relay places them (`bye_places` in server/src/tournament/bracket.rs): in pairs, the pairs bit-reversed over the next level. */
+function byePlaces(first: number, count: number): Set<number> {
+  const bits = Math.log2(Math.max(1, first / 2));
+  const spread = (k: number) => parseInt(k.toString(2).padStart(bits, '0').split('').reverse().join('') || '0', 2);
+  return new Set(Array.from({ length: count }, (_, k) => 2 * spread(Math.floor(k / 2)) + (k % 2)));
+}
+
+/** Draws the bracket as the relay does at the start: teams shuffled, byes in pairs spread over the halves. */
 function draw(view: TournamentView): void {
   const depth = levelsFor(view.teams.length);
   const size = 2 ** depth;
   const order = [...view.teams.keys()].sort(() => Math.random() - 0.5);
-  // As the relay places them (server/src/tournament/bracket.rs): the first matches.
-  const byes = new Set(Array.from({ length: size - order.length }, (_, k) => k));
+  const byes = byePlaces(size / 2, size - order.length);
   const levels = Array.from({ length: depth }, (_, level) => Array.from({ length: size >> (level + 1) }, emptyMatch));
   let next = 0;
   levels[0].forEach((match, i) => {
