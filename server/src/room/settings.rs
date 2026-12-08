@@ -4,7 +4,8 @@ use crate::command::Parsed;
 use std::time::Instant;
 
 use crate::protocol::{
-    default_room_name, RoomLook, RoomRules, NAME_TAKEN, NO_GAME_MODE_AT_TABLE, RENAME_TOO_FAST,
+    default_room_name, free_name, RoomLook, RoomRules, NAME_TAKEN, NO_GAME_MODE_AT_TABLE,
+    RENAME_TOO_FAST,
 };
 use crate::wire::{Avatar, GameMode, RoomMode};
 
@@ -178,7 +179,8 @@ impl RoomManager {
             return;
         }
         if name_taken(room, &name, Some(player_id)) {
-            self.error(conn, NAME_TAKEN);
+            let suggestion = free_name(&name, |n| name_taken(room, n, Some(player_id)));
+            self.name_taken_error(conn, NAME_TAKEN, suggestion);
             return;
         }
         let now = Instant::now();

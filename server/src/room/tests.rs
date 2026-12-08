@@ -1486,6 +1486,8 @@ fn names_are_unique_in_a_room_whatever_the_case_but_free_again_elsewhere() {
     let error = take_type(&drain_json(&mut guest_rx), "error");
     assert_eq!(error["message"], "That name is taken in this room");
     assert_eq!(error["field"], "name");
+    // ... and offers a free name close to it, which the guest can take as it is.
+    assert_eq!(error["suggestion"], "aDa 2");
     assert!(!rooms.memberships.contains_key(&2));
 
     rooms.handle(
@@ -1535,6 +1537,30 @@ fn a_rename_waits_a_moment_after_the_last_one() {
     rooms.handle(1, &json!({"type":"set_name","name":"Ada M"}));
     let update = take_type(&drain_json(&mut host_rx), "room_update");
     assert_eq!(update["room"]["players"][0]["name"], "Ada M");
+}
+
+#[test]
+fn a_rename_to_a_name_in_the_room_offers_a_free_one() {
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    let mut guest_rx = connect(&mut rooms, 2);
+    drain_json(&mut host_rx);
+    drain_json(&mut guest_rx);
+    rooms.handle(1, &create("Ada", None));
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Grace"}),
+    );
+    drain_json(&mut guest_rx);
+
+    rooms.handle(2, &json!({"type":"set_name","name":"ada"}));
+    let error = take_type(&drain_json(&mut guest_rx), "error");
+    assert_eq!(error["field"], "name");
+    assert_eq!(error["suggestion"], "ada 2");
 }
 
 #[test]

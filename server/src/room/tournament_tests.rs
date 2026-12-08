@@ -197,6 +197,13 @@ fn a_tournament_is_made_and_joined_with_its_code() {
         json!({"type": "tournament_join", "code": code, "name": "p1", "avatar": "gem"}),
     );
     assert_eq!(errors(&sent), [crate::tournament::NAME_TAKEN]);
+    // The refusal is about the name, and offers a free one in its place.
+    let refusal = sent
+        .iter()
+        .find(|m| m["type"] == "error")
+        .expect("an error");
+    assert_eq!(refusal["field"], "name");
+    assert_eq!(refusal["suggestion"], "p1 2");
     // A code is found whatever case it is typed in.
     let sent = table.send(
         stranger,

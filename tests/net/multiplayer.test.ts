@@ -929,7 +929,27 @@ describe('the player symbols online', () => {
     await new Promise((resolve) => setTimeout(resolve, 1100));
     guest.setName('anna');
     await waitForSession(guest, () => guest.nameNotice === 'That name is taken in this room');
+    // The relay offers a free name in its place, which the guest can take as it is.
+    expect(guest.nameSuggestion).toBe('anna 2');
     expect(host.room!.players[1].name).toBe('Benedikt');
+    guest.setName(guest.nameSuggestion!);
+    await waitForSession(host, () => host.room!.players[1].name === 'anna 2');
+    expect(guest.nameSuggestion).toBeNull();
+  }, 60_000);
+
+  it('offers a free name to a player who joins under one that is taken, and lets them in under it', async () => {
+    const host = await connectSession();
+    const guest = await connectSession();
+    host.createRoom({ name: 'Anna', mode: 'ffa', gameMode: 'classic', rules, maxPlayers: 3 });
+    await waitForSession(host, () => host.room !== null);
+    guest.joinRoom(host.room!.id, 'anna');
+    await waitForSession(guest, () => guest.nameNotice !== null);
+    expect(guest.nameSuggestion).toBe('anna 2');
+    expect(guest.room).toBeNull();
+    guest.joinRoom(host.room!.id, guest.nameSuggestion!);
+    await waitForSession(host, () => host.room?.players.length === 2);
+    expect(host.room!.players[1].name).toBe('anna 2');
+    expect(guest.nameSuggestion).toBeNull();
   }, 60_000);
 
   it('shows each player the symbol they picked, in the lobby and in the game on both screens', async () => {

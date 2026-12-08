@@ -46,6 +46,15 @@ describe('the lobby has its own state', () => {
     expect(prefs.rules).toMatchObject({ maxPower: 40, fixedPowerLevel: 75, hiddenAim: true });
   });
 
+  it('has no name until the player gives one, and does not keep the placeholder older versions saved', () => {
+    stored({});
+    expect(loadLobbyPrefs('ws://x').name).toBe('');
+    stored({ 'slingshot.lobby.v1': { name: 'Player' } });
+    expect(loadLobbyPrefs('ws://x').name).toBe('');
+    stored({ 'slingshot.lobby.v1': { name: '' } });
+    expect(loadLobbyPrefs('ws://x').name).toBe('');
+  });
+
   it('remembers the power-ups of a room, and cleans up what a saved lobby got wrong', () => {
     stored({ 'slingshot.lobby.v1': { rules: { powerUps: true, powerUpKinds: ['shield', 'laser', 'teleport'], powerUpAmount: 3 } } });
     expect(loadLobbyPrefs('ws://x').rules).toMatchObject({ powerUps: true, powerUpKinds: ['teleport', 'shield'], powerUpAmount: 3 });

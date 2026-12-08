@@ -17,8 +17,8 @@ export interface OpenRoomContext {
   save(): void;
   /** The player's name, which names the room when the field is left empty. */
   playerName: HTMLInputElement;
-  /** The player's name, noted as sent; null (with a message) when empty. */
-  takeName(): string | null;
+  /** Runs the action with the player's name, asking for it first when there is none. */
+  withName(action: (name: string) => void): void;
   copyText(text: string, what: string, target: HTMLElement): Promise<void>;
   /** The room was asked for with this password, which the host will want to share. */
   onCreated(password: string): void;
@@ -34,7 +34,7 @@ export interface OpenRoom {
 }
 
 /** The form to open a room with: a name and a symbol, who may come in, and how many. The game is the host's to pick once the room stands. */
-export function createOpenRoom({ app, session, prefs, save, playerName, takeName, copyText, onCreated }: OpenRoomContext): OpenRoom {
+export function createOpenRoom({ app, session, prefs, save, playerName, withName, copyText, onCreated }: OpenRoomContext): OpenRoom {
   const sound = app.menu.sound;
   const password = passwordInput();
   const roomName = textInput('', { maxLength: 40, autocomplete: 'off', placeholder: t('multiplayer.roomNamePlaceholder', { name: playerName.value.trim() || t('multiplayer.host') }) });
@@ -77,12 +77,12 @@ export function createOpenRoom({ app, session, prefs, save, playerName, takeName
   );
 
   createButton.addEventListener('click', () => {
-    const name = takeName();
-    if (!name) return;
-    // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
-    session.createRoom({ name, roomName: roomName.value.trim() || roomName.placeholder, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: prefs.capacity, password: password.value, look: prefs.look, avatar: prefs.avatar });
-    onCreated(password.value);
-    password.value = '';
+    withName((name) => {
+      // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
+      session.createRoom({ name, roomName: roomName.value.trim() || roomName.placeholder, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: prefs.capacity, password: password.value, look: prefs.look, avatar: prefs.avatar });
+      onCreated(password.value);
+      password.value = '';
+    });
   });
 
   return { el, createButton, dialog };

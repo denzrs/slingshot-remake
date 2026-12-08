@@ -19,8 +19,8 @@ const MAX_TEAMS = 16;
 
 type EntryOptions = {
   session: MultiplayerSession;
-  /** The pilot's name and symbol, or null when the name is missing (the field then says so). */
-  takeName: () => string | null;
+  /** Runs the action with the pilot's name, asking for it first when there is none. */
+  withName: (action: (name: string) => void) => void;
   /** The pilot's symbol, which their seat shows in the tournament's teams. */
   avatar: () => Avatar;
   notify: (message: string) => void;
@@ -28,7 +28,7 @@ type EntryOptions = {
 };
 
 /** The page before you are in a tournament: make one, make one from a template, or join one by its code. */
-export function tournamentEntry({ session, takeName, avatar, notify, confirm }: EntryOptions) {
+export function tournamentEntry({ session, withName, avatar, notify, confirm }: EntryOptions) {
   let teamSize = 1;
   /** Opens the file picker of the templates list on show; the footer has the button. */
   let uploadTemplate: () => void = () => {};
@@ -47,11 +47,11 @@ export function tournamentEntry({ session, takeName, avatar, notify, confirm }: 
       code.focus();
       return;
     }
-    const player = takeName();
-    if (!player) return;
-    joinPending = true;
-    session.notice = null;
-    session.joinTournament(code.value, player, avatar());
+    withName((player) => {
+      joinPending = true;
+      session.notice = null;
+      session.joinTournament(code.value, player, avatar());
+    });
   };
   code.addEventListener('keydown', (event) => { if (event.key === 'Enter') join(); });
   code.addEventListener('input', () => { codeError.hidden = true; });
@@ -76,13 +76,11 @@ export function tournamentEntry({ session, takeName, avatar, notify, confirm }: 
   };
 
   const createFromTemplate = (template: TournamentTemplate) => {
-    const player = takeName();
-    if (!player) return;
     const stages = template.stages.map((stage) => ({
       gameMode: stage.gameMode,
       rules: { ...stage.rules, powerUpKinds: [...stage.rules.powerUpKinds], anomalies: [...stage.rules.anomalies] },
     }));
-    session.createTournament({ name: player, avatar: avatar(), teamSize: template.teamSize, maxTeams: MAX_TEAMS, stages });
+    withName((player) => session.createTournament({ name: player, avatar: avatar(), teamSize: template.teamSize, maxTeams: MAX_TEAMS, stages }));
   };
 
   const view = (section: Section): HTMLElement => {
@@ -107,14 +105,15 @@ export function tournamentEntry({ session, takeName, avatar, notify, confirm }: 
 
   /** The create page's button, which sits in the footer. */
   const create = () => {
-    const player = takeName();
-    if (player) session.createTournament({ name: player, avatar: avatar(), teamSize, maxTeams: MAX_TEAMS, stages: defaultStages() });
+    withName((player) => session.createTournament({ name: player, avatar: avatar(), teamSize, maxTeams: MAX_TEAMS, stages: defaultStages() }));
   };
 
   /** After an update: a join by code that the relay refused says why under the code. */
   const settleJoin = (joined: boolean) => {
     if (!joinPending || (!joined && !session.notice)) return;
     joinPending = false;
+    // A name the relay turned down is the name card's to settle, not the code's.
+    if (!joined && session.nameNotice) return;
     if (!joined && session.notice) {
       codeError.textContent = relayText(session.notice);
       codeError.hidden = false;

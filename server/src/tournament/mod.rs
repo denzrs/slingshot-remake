@@ -234,6 +234,11 @@ impl Tournament {
         self.people.len() - 1
     }
 
+    /// A free name close to the one asked for, to offer in its place.
+    pub fn free_name(&self, name: &str) -> Option<String> {
+        crate::protocol::free_name(name, |n| self.name_taken(n))
+    }
+
     fn name_taken(&self, name: &str) -> bool {
         let wanted = name.to_lowercase();
         self.people

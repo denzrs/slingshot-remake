@@ -451,7 +451,7 @@ export type ServerMessage =
   /** The tournament ran out. */
   | { type: 'tournament_closed'; message: string }
   /** `field` names what the error is about, when it is about one thing the player typed. */
-  | { type: 'error'; message: string; field?: 'name' | 'password' }
+  | { type: 'error'; message: string; field?: 'name' | 'password'; suggestion?: string }
   /** The relay speaks a newer protocol than this client was built for, and lets go of it: reload to get the new build. */
   | { type: 'outdated'; protocol: number }
   /** Local only: the connection to the server is gone. */
