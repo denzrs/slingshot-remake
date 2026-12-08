@@ -331,7 +331,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     navigateOnlineSection(ONLINE_SECTIONS[(ONLINE_SECTIONS.indexOf(view) + step + ONLINE_SECTIONS.length) % ONLINE_SECTIONS.length], direction);
   };
   const handleOnlineSectionKey = (event: KeyboardEvent): void => {
-    if (!root.isConnected || onlineSectionViewport.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!root.isConnected || onlineSectionViewport.hidden || connection.dialogOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
     const key = event.key.toLowerCase();

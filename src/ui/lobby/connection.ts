@@ -1,7 +1,7 @@
 import { ownAvatar, type Avatar } from '../../data/avatars';
 import { relayText, t } from '../../platform/i18n';
 import type { Invite } from '../../net/invite';
-import type { LobbyPrefs } from '../../data/lobbyPrefs';
+import { onlineName, type LobbyPrefs } from '../../data/lobbyPrefs';
 import { DEFAULT_SERVER, type MultiplayerSession } from '../../net/multiplayer';
 import { ConnectError } from '../../net/net';
 import { avatarSvg } from '../room/avatars';
@@ -73,7 +73,7 @@ export interface Connection {
 export function createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render, leave }: ConnectionContext): Connection {
   const sound = app.menu.sound;
   const serverAddress = textInput(session.client.address && session.connected ? session.client.address : invited?.server ?? prefs.server, { type: 'url', spellcheck: false });
-  const playerName = textInput(prefs.name, { maxLength: 24 });
+  const playerName = textInput(onlineName(prefs), { maxLength: 24 });
   playerName.setAttribute('autocomplete', 'nickname');
   /** Why the relay turned the name down, right under the field it is about. */
   const nameError = () => h('p.lobby__field-error', { role: 'alert' });
@@ -345,8 +345,9 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       link.classList.toggle('is-connecting', connecting && !connected && !hosted);
       if (wasConnected !== null && connected !== wasConnected) flashConnection(connected ? 'is-linked' : 'is-dropped', lobby, page);
       wasConnected = connected;
-      // Connected without a name: it is asked for before anything else.
-      if (connected && !session.room && !playerName.value.trim()) askFirst();
+      // Connected without a name: it is asked for before anything else. Not while the player is editing it: an
+      // emptied field there is a name being retyped, and the editor sends it back to the old one when closed.
+      if (connected && !session.room && !profile.open && !playerName.value.trim()) askFirst();
       disconnectButton.hidden = hosted || !connected;
       avatarBar.show(ownAvatar(prefs.avatar));
     },
