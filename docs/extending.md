@@ -28,7 +28,7 @@ Four rules hold.
 3. **Online, the relay lists what a room may use.** A room takes a part only when the relay's operator listed it. A table plays by the **smallest common set**: what one client lacks, nobody plays, and the lobby says so.
 4. **An extension is part of the build.** The game fetches no code at run time.
 
-[architecture.md](architecture.md) says which folder may import which; `src/extensions/` sits above `ui/` and only `main.ts` imports it. An extension file imports the game from one place, [`src/extensions/api.ts`](../src/extensions/api.ts) (`defineExtension`, the matches to build a mode on, the types of a shot and a world, and the few helpers the examples use), and from its own folder; `tests/layering.test.ts` fails on any other import.
+[architecture.md](architecture.md) says which folder may import which; `src/extensions/` sits above `ui/` and only `main.ts` imports it. An extension file imports the game from one place, [`src/extensions/api.ts`](../src/extensions/api.ts) (`defineExtension`, the matches to build a mode on, the types of a shot and a world, and the few helpers the examples use; for a mode of your own also Dark Matter, the aimed and teleport spots, and `Shot` for a CPU that flies its own candidates), and from its own folder; `tests/layering.test.ts` fails on any other import.
 
 ## A first extension
 

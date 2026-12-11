@@ -157,6 +157,9 @@ export const AIM = {
   },
 } as const;
 
+/** The ends of a shot's power: what an aim is clamped to, apart from any cap the rules set. */
+export const POWER_RANGE = { MIN: AIM.MIN_POWER, MAX: AIM.MAX_POWER } as const;
+
 export const SCORING = {
   BASE: 1000,
   /** A defense's stray missile hitting an enemy: what its owner gets, in place of the base score. */

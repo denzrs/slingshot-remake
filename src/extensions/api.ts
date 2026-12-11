@@ -14,14 +14,21 @@ export { localized } from './text';
 export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo } from './types';
 
 // Matches to build a game mode on, and what they report.
-export { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, type GameEvent, type KillRecord, type Match, type RoundSummary } from '../game';
+// `MatchOptions`, `PlayerState` and `RoundTitle` are `game/match-types`'s own, which `../game` re-exports: one name, one type.
+export { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, type GameEvent, type KillRecord, type Match, type MatchOptions, type PlayerState, type RoundSummary, type RoundTitle } from '../game';
+// Dark Matter: the matter that hides the field from each player but where their own shots flew, and how close a rival's shot must come to a ship to find it.
+export { DARK_FOUND_RADIUS, type DarkMatter } from '../game/dark-matter';
 
 // The flight and the world: shots, planets, things in the world, sectors and the random numbers that lay them out.
-export type { Shot, World } from '../sim/physics';
+// `Shot` is a value, so a CPU can fly its candidates: `new Shot(world, shooter, angle, power, rules)` and `shot.step()` until it ends. The other
+// parameters of the constructor are the game's own bookkeeping (see "What `api.ts` gives a mode" in docs/extensions.md); an extension leaves them out.
+export { Shot, type ShotRules, type StyleKind, type World } from '../sim/physics';
 export type { VolleyShot } from '../sim/volley';
-export type { CpuPowerUpContext } from '../sim/powerups';
+// Where a ship may be aimed or teleported to: the spot an aim reaches (`aimedSpot`) and the test of where ship `owner` may land (`teleportLanding`).
+export { aimedSpot, teleportLanding, type CpuPowerUpContext } from '../sim/powerups';
 export type { CpuCandidate } from '../sim/cpu-levels';
-export { FIELD } from '../sim/config';
+// `AIM` itself also holds the menu's lists of caps and steps, which stay the game's: an extension gets the two ends of a power, `POWER_RANGE`.
+export { FIELD, PHYSICS, POWER_RANGE } from '../sim/config';
 export { createRng, range } from '../sim/rng';
 export { PLANET_TINTS } from '../sim/world';
 export { clearOfBodies, type ObjectGenerator, type WorldObject } from '../sim/objects';
