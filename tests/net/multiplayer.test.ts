@@ -50,7 +50,11 @@ class RustTransport implements Transport {
 
   onMessage(listener: (message: ServerMessage) => void): void { this.listener = listener; }
 
+  /** While set, `connect` waits for it: a test keeps a dropped client away for as long as it needs to look at the room. */
+  holdConnect: Promise<void> | null = null;
+
   async connect(): Promise<void> {
+    await this.holdConnect;
     this.closing = false;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const socket = new WebSocket(this.url);
@@ -1466,6 +1470,10 @@ describe('statistics and replays', () => {
   it('keeps the game when a guest\'s connection drops and comes back', async () => {
     const { host, guest } = await startRoom('classic');
     const guestTransport = guest.session.client as RustTransport;
+    // The guest stays away until the host has been looked at: a fast reconnect would otherwise bring the seat back
+    // in the same stretch of messages as the drop, and the seat would never be seen away.
+    const comeBack = Promise.withResolvers<void>();
+    guestTransport.holdConnect = comeBack.promise;
     const held = waitForSession(host.session, () => host.session.room?.players[1].connected === false);
     guestTransport.rawSocket!.terminate();
     await held;
@@ -1475,6 +1483,7 @@ describe('statistics and replays', () => {
     expect(host.match().players[1]).toMatchObject({ away: true, alive: true });
     // The seat stays targetable until the volley has resolved and the next aiming phase begins.
     expect(host.match().world.ships[1].alive).toBe(true);
+    comeBack.resolve();
     await waitForSession(host.session, () => host.session.room?.players[1].connected === true);
     expect(host.match().players[1].away).toBe(false);
     expect(host.match().world.ships[1].alive).toBe(true);

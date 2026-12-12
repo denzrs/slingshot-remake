@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as api from '../../src/extensions/api';
+import { ExtensionHost } from '../../src/extensions/host';
+import type { App } from '../../src/ui/screens';
+import { shipDesignFor } from '../../src/render/ship-designs';
 import { PHYSICS, POWER_RANGE } from '../../src/sim/config';
 import { generateWorld } from '../../src/sim/world';
 
@@ -39,5 +42,27 @@ describe('the extension api', () => {
     expect(end).not.toBeNull();
     const to = api.aimedSpot(world, world.ships[0], 30, api.POWER_RANGE.MAX);
     if (to) expect(api.teleportLanding(world, 0)(to)).toBe(true);
+  });
+
+  describe('ship designs', () => {
+    afterEach(() => api.chooseShipDesigns(null));
+
+    it('are put on a seat with what api.ts gives, and taken off again', () => {
+      const wing: api.ShipDesign = { id: 'wing', ship: () => undefined };
+      const extension: api.Extension = { id: 'api-wings', title: { de: 'x', en: 'x' }, description: { de: 'x', en: 'x' }, ships: [wing] };
+      new ExtensionHost({ app: {} as App, extensions: [extension] }).start();
+      expect(shipDesignFor(1)).toBeNull();
+
+      api.chooseShipDesigns((seat) => (seat === 1 ? 'api-wings:wing' : null));
+      expect(shipDesignFor(1)?.id).toBe('api-wings:wing');
+      expect(shipDesignFor(0)).toBeNull();
+
+      api.chooseShipDesigns((seat) => (seat === 0 ? 'api-wings:wing' : null));
+      expect(shipDesignFor(1)).toBeNull();
+      expect(shipDesignFor(0)?.id).toBe('api-wings:wing');
+
+      api.chooseShipDesigns(null);
+      expect(shipDesignFor(0)).toBeNull();
+    });
   });
 });
