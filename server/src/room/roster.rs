@@ -87,6 +87,7 @@ impl RoomManager {
         }
         let room = self.rooms.get_mut(room_id).unwrap();
         room.status = RoomStatus::Waiting;
+        room.secret = false;
         for player in room.players.iter_mut() {
             player.ready = false;
         }

@@ -6,6 +6,7 @@ use serde_json::Value;
 use tracing::{debug, warn};
 
 use crate::auth::{self, ScryptSlots};
+use crate::codec::StateFrame;
 use crate::command::{Command, DailyCommand, Parsed, RoomCommand};
 use crate::leaderboard::Leaderboard;
 use crate::protocol::DailyScore;
@@ -21,15 +22,20 @@ pub async fn deliver(
     bytes: &[u8],
 ) {
     if crate::codec::is_state_frame(bytes) {
-        let Some((seq, _payload)) = crate::codec::state_header(bytes) else {
+        let Some(frame) = crate::codec::state_frame_kind(bytes) else {
             manager.lock().error(conn_id, "Invalid state envelope");
             return;
         };
         // The room's relay checks sender and sequence before relaying the original frame, under the
         // room's own lock. Whatever it does not take for the host's, the room manager answers.
+        // A frame for one seat goes to that seat's connection alone, by its readable header.
         debug!(bytes = bytes.len(), kind = "state", "inbound message");
         if let Some(relay) = relay.get() {
-            match relay.forward(conn_id, seq, bytes) {
+            let forwarded = match frame {
+                StateFrame::Public { seq } => relay.forward(conn_id, seq, bytes),
+                StateFrame::Seat { seq, seat } => relay.forward_seat(conn_id, seq, seat, bytes),
+            };
+            match forwarded {
                 Forward::Sent => return,
                 Forward::Refused(reason) => {
                     manager.lock().error(conn_id, reason);
@@ -38,6 +44,9 @@ pub async fn deliver(
                 Forward::NotHost => {}
             }
         }
+        let seq = match frame {
+            StateFrame::Public { seq } | StateFrame::Seat { seq, .. } => seq,
+        };
         manager.lock().handle_state_envelope(conn_id, seq, bytes);
         return;
     }

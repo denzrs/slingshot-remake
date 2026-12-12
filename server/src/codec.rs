@@ -8,7 +8,11 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 pub const STATE_MAGIC: [u8; 4] = *b"SLNG";
 pub const STATE_VERSION: u8 = 1;
 pub const STATE_KIND: u8 = 1;
+/// A frame for one seat only: the part of the state that seat alone may know (see `seat_header`).
+pub const STATE_KIND_SEAT: u8 = 2;
 pub const STATE_HEADER_BYTES: usize = 14;
+/// A seat's frame has the header and then the seat it is for, two bytes, big endian.
+pub const SEAT_HEADER_BYTES: usize = STATE_HEADER_BYTES + 2;
 
 pub fn is_state_frame(bytes: &[u8]) -> bool {
     bytes.len() >= STATE_MAGIC.len() && bytes[..4] == STATE_MAGIC
@@ -24,6 +28,49 @@ pub fn state_header(bytes: &[u8]) -> Option<(u64, &[u8])> {
     }
     let seq = u64::from_be_bytes(bytes[6..14].try_into().ok()?);
     Some((seq, &bytes[STATE_HEADER_BYTES..]))
+}
+
+/// A frame for one seat: the readable header, the seat it is for, and MessagePack bytes the relay never reads. The sequence is that
+/// of the public frame it goes with. Gives the sequence, the seat and the payload.
+pub fn seat_header(bytes: &[u8]) -> Option<(u64, usize, &[u8])> {
+    if bytes.len() <= SEAT_HEADER_BYTES || bytes[..4] != STATE_MAGIC {
+        return None;
+    }
+    if bytes[4] != STATE_VERSION || bytes[5] != STATE_KIND_SEAT {
+        return None;
+    }
+    let seq = u64::from_be_bytes(bytes[6..14].try_into().ok()?);
+    let seat = u16::from_be_bytes(bytes[14..16].try_into().ok()?);
+    Some((seq, usize::from(seat), &bytes[SEAT_HEADER_BYTES..]))
+}
+
+/// Which of the two kinds of state frame this is, by its readable header.
+#[derive(Debug, PartialEq)]
+pub enum StateFrame {
+    /// The host's state for everybody.
+    Public { seq: u64 },
+    /// The part of the state one seat alone may have.
+    Seat { seq: u64, seat: usize },
+}
+
+/// The kind and routing of a state frame, or None when its header is not one the relay knows.
+pub fn state_frame_kind(bytes: &[u8]) -> Option<StateFrame> {
+    if let Some((seq, _)) = state_header(bytes) {
+        return Some(StateFrame::Public { seq });
+    }
+    seat_header(bytes).map(|(seq, seat, _)| StateFrame::Seat { seq, seat })
+}
+
+#[cfg(test)]
+pub fn seat_frame(seq: u64, seat: u16, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(SEAT_HEADER_BYTES + payload.len());
+    bytes.extend_from_slice(&STATE_MAGIC);
+    bytes.push(STATE_VERSION);
+    bytes.push(STATE_KIND_SEAT);
+    bytes.extend_from_slice(&seq.to_be_bytes());
+    bytes.extend_from_slice(&seat.to_be_bytes());
+    bytes.extend_from_slice(payload);
+    bytes
 }
 
 #[cfg(test)]
@@ -141,6 +188,28 @@ mod tests {
         let mut wrong_kind = state_frame(1, &[0x80]);
         wrong_kind[5] = STATE_KIND + 1;
         assert!(state_header(&wrong_kind).is_none());
+    }
+
+    #[test]
+    fn a_seat_frame_names_its_seat_in_the_header_and_is_not_a_public_frame() {
+        let frame = seat_frame(7, 3, &[0x81, 0xa1, b's', 0x01]);
+        assert!(is_state_frame(&frame));
+        // The public parser does not take it for the state everybody gets.
+        assert!(state_header(&frame).is_none());
+        let (seq, seat, payload) = seat_header(&frame).unwrap();
+        assert_eq!((seq, seat, payload), (7, 3, &[0x81, 0xa1, b's', 0x01][..]));
+        assert_eq!(
+            state_frame_kind(&frame),
+            Some(StateFrame::Seat { seq: 7, seat: 3 })
+        );
+        assert_eq!(
+            state_frame_kind(&state_frame(9, &[0x80])),
+            Some(StateFrame::Public { seq: 9 })
+        );
+        // Without a payload, a short header or the wrong kind it is nothing.
+        assert!(seat_header(&seat_frame(1, 0, &[])).is_none());
+        assert!(seat_header(&frame[..SEAT_HEADER_BYTES - 1]).is_none());
+        assert!(seat_header(&state_frame(1, &[0x80])).is_none());
     }
 
     #[test]

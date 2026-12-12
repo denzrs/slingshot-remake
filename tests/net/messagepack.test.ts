@@ -144,3 +144,34 @@ describe('what a client announces of its bonuses', () => {
     unregisterBonus('mine:far-hit');
   });
 });
+
+describe('the frame for one seat', () => {
+  const seat = { type: 'seat_state', seq: 0x0102030405, seat: 3, state: { pick: 7, spot: [4.5, 9] } };
+
+  it('has the sequence and the seat in a readable header, and a payload the relay never has to read', () => {
+    const frame = packWireMessage(seat);
+    expect(Array.from(frame.subarray(0, 16))).toEqual([0x53, 0x4c, 0x4e, 0x47, 1, 2, 0, 0, 0, 1, 2, 3, 4, 5, 0, 3]);
+    expect(Array.from(frame.subarray(16))).toEqual(Array.from(packMessage({ state: seat.state })));
+    expect(unpackWireMessage(frame)).toEqual(seat);
+  });
+
+  it('is not a public state frame: the readable header of the one the relay hands to everybody refuses it', () => {
+    expect(() => readStateEnvelope(packWireMessage(seat))).toThrow();
+  });
+
+  it('takes a part away with null, and refuses a seat that is not a seat or a state that is nothing', () => {
+    expect(unpackWireMessage(packWireMessage({ ...seat, state: null }))).toEqual({ ...seat, state: null });
+    for (const bad of [{ seat: -1 }, { seat: 65536 }, { seat: 1.5 }, { seq: -1 }, { seq: 1.5 }, { state: undefined }]) {
+      expect(() => packWireMessage({ ...seat, ...bad }), JSON.stringify(bad)).toThrow();
+    }
+    const frame = packWireMessage(seat);
+    expect(() => unpackWireMessage(frame.subarray(0, 16))).toThrow();
+  });
+
+  it('leaves the public frame of a game without secrets as it was, byte for byte', () => {
+    const state = { type: 'state', seq: 9, patch: { t: 1 }, events: [] };
+    const frame = packWireMessage(state);
+    expect(frame[5]).toBe(1);
+    expect(frame.byteLength).toBe(14 + packMessage({ patch: state.patch, events: state.events }).byteLength);
+  });
+});

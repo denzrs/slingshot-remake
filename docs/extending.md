@@ -96,7 +96,7 @@ rules: [{
 }]
 ```
 
-A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`). It may also override `ownHud` to draw its own top HUD in place of the game's; it then shows the scores itself ([reference](extensions.md#game-modes-of-your-own)). A mode that plans a CPU's shot by itself sets the aim on the player and fires it with the protected `fireFor(id)`, which does not need the seat to be a person ([reference](extensions.md#game-modes-of-your-own)). 
+A game mode changes scoring and the round and leaves the flight alone. It subclasses one of the game's matches and overrides what a hit pays (`game-mode.ts`). It may also override `ownHud` to draw its own top HUD in place of the game's; it then shows the scores itself ([reference](extensions.md#game-modes-of-your-own)). A mode that plans a CPU's shot by itself sets the aim on the player and fires it with the protected `fireFor(id)`, which does not need the seat to be a person ([reference](extensions.md#game-modes-of-your-own)). A mode that must keep something secret in a room, not just not draw it, registers with `secret: true` and overrides `seatState`, `restoreSeatState` and `receiveSecret`: a seat's part of the state reaches that seat alone and a seat's answer reaches the host alone (`secret-pick.ts`, [reference](extensions.md#secret-state)). 
 
 ## Online
 

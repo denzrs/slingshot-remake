@@ -34,6 +34,9 @@ import type { MatchSnapshot } from './match-types';
 export * from './match-types';
 import { newPlayer, atTable, shotDown, sidesOf, teamName, type Mode, type Phase, type PlayerState, type Trail, type KillRecord, type Falling, type RoundTitle, type SkipVote, type RoundSummary, type Scene, type GameEvent, type Bonus, type Mark, type MatchOptions } from './match-types';
 
+/** The most a seat's secret may be, as the JSON it is sent as; the relay turns away more (`MAX_SECRET_BYTES` in `server/src/protocol.rs`). */
+export const MAX_SECRET_BYTES = 2048;
+
 /**
  * Everything the modes share: players, rounds, scoring, CPU thinking and flying volleys.
  * Subclasses decide how turns are structured.
@@ -373,6 +376,51 @@ export abstract class Match {
   }
 
   private mayShowFailed = false;
+
+  /**
+   * Secret state, online (a mode registered with `secret: true`; `docs/extensions.md`, "Secret state"). The host's match has everything and
+   * snapshots only what every client may see. What one seat alone may know is kept out of `snapshot()` and handed over here, one part per seat:
+   * the host asks for it each frame, the relay gives it to that seat's connection and nobody else's, and that seat's `restoreSeatState` puts it back.
+   * The default has none, so a mode that overrides nothing sends nothing extra.
+   *
+   * Host: what `seat` alone may have, as something JSON can carry, or `null` for nothing. A pure function of the match, asked for every seat that
+   * is a person at the table about 30 times a second: only a change is sent. When the mode makes the part public (a reveal) it moves into
+   * `snapshot()` and this answers `null` from then on. Never put it in the players, the world or an event: those go to everybody.
+   */
+  seatState(_seat: number): unknown {
+    return null;
+  }
+
+  /**
+   * Guest: this seat's part from the host, `null` when it has none (yet, or any more). Called with every change and once at the start of a
+   * game or after a reconnect, so a mode keeps it in a field of its own and reads it from there; the host's `snapshot()` may arrive with or
+   * without it, so `restoreSnapshot` must not need it.
+   */
+  restoreSeatState(_state: unknown): void {}
+
+  /**
+   * Host: the secret answer of `seat`, a person at the table (the host's own comes here too, straight from `sendSecret`). Nobody else was
+   * told it was sent. The value is whatever the seat's screen gave `sendSecret`: check its shape, and whether this seat may answer now.
+   * The host decides the order simultaneous answers take effect in, by the order they arrive here; keep the answers, then act on them
+   * at a turn boundary the match decides (no clock of its own), so the match stays a function of the seed, the rules and what was sent.
+   */
+  receiveSecret(_seat: number, _value: unknown): void {}
+
+  /** Online: where this screen's secret goes (set by the net layer: to the host, or, on the host, to `receiveSecret`). */
+  secretOut: ((value: unknown) => void) | null = null;
+
+  /**
+   * This screen's seat answers in secret: the host alone hears it. False when there is nobody to tell (a local game, the stands, a replay).
+   * `value` is JSON, at most about 2 KB.
+   */
+  sendSecret(value: unknown): boolean {
+    if (!this.secretOut || this.viewer === null || this.replaying) return false;
+    // What the relay would turn away, and what JSON cannot carry, is refused here, where the mode can hear it.
+    const json = value === undefined || value === null ? undefined : JSON.stringify(value);
+    if (json === undefined || json.length > MAX_SECRET_BYTES) return false;
+    this.secretOut(value);
+    return true;
+  }
 
   /** Told when a CPU has something to say about how a shot went. Kept off the wire: the host is the one who speaks for the CPUs. */
   onBanter(listener: (cue: BanterCue) => void): void {

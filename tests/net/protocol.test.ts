@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { ADDRESS_BUDGET, PROTOCOL_VERSION, withProtocol } from '../../src/net/net';
 import { registerRule, unregisterRule } from '../../src/data/extraRules';
+import { registerGameModeInfo, unregisterGameModeInfo } from '../../src/sim/modes';
 import { unpackWireMessage } from '../../src/net/messagepack';
 
 /**
@@ -28,6 +29,21 @@ describe('the protocol version', () => {
     expect(new URL(withProtocol('wss://relay.example/play?b=abc')).searchParams.get('b')).toBe('abc');
     expect(new URL(withProtocol('wss://relay.example/play?v=0')).searchParams.get('v')).toBe(String(PROTOCOL_VERSION));
     expect(withProtocol('not an address')).toBe('not an address');
+  });
+
+  it('names the modes that keep secrets it can keep (?s=), and no mode of the game\'s own', () => {
+    expect(new URL(withProtocol('wss://relay.example')).searchParams.has('s')).toBe(false);
+    const open = { family: 'classic' as const, title: { de: 'a', en: 'a' }, hint: { de: 'a', en: 'a' } };
+    registerGameModeInfo({ ...open, id: 'ex:plain' });
+    registerGameModeInfo({ ...open, id: 'ex:hidden', secret: true });
+    try {
+      const claims = new URL(withProtocol('wss://relay.example')).searchParams;
+      expect(claims.get('g')).toBe('ex:plain,ex:hidden');
+      expect(claims.get('s')).toBe('ex:hidden');
+    } finally {
+      unregisterGameModeInfo('ex:plain');
+      unregisterGameModeInfo('ex:hidden');
+    }
   });
 
   it('keeps the address under what a proxy takes, by claiming fewer names rather than a longer line', () => {

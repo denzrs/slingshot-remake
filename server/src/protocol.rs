@@ -11,7 +11,7 @@ use crate::wire::{Avatar, CpuLevel, Emblem, RoomColor, RoomSymbol, Visibility, W
 /// The version of the wire protocol the relay speaks. A client says which one it was built for (`?v=` on its address); one built
 /// for an older protocol is told to reload and let go. Not raised by hand: a TypeScript test notices when the wire changed and
 /// `npm run protocol` raises it here, in `src/net/net.ts` and in `server/protocol-contract.json`.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 pub const MAX_TIP: i64 = 6;
 /// A teleport offers a few spots to choose from; a pick names one by its place in the list.
@@ -551,6 +551,11 @@ pub const NAME_REFUSED: &str = "That name is not allowed";
 pub const NAME_TAKEN: &str = "That name is taken in this room";
 /// What a player is told when a room plays a game mode of an extension their version does not have.
 pub const NO_GAME_MODE: &str = "This game mode needs an extension your version does not have";
+/// The most a seat's secret may be, as the JSON it is sent as. It is a choice (stay, or jump to a spot), not state.
+pub const MAX_SECRET_BYTES: usize = 2048;
+/// What a player is told when the room's game mode keeps secrets that their version cannot hold: it would be sent the whole state or
+/// none of it. The seat is not given to a client that did not say it can keep them.
+pub const NO_SECRET_STATE: &str = "This game mode keeps secrets that your version cannot hold";
 /// What the host is told when somebody at the table lacks the extension's game mode the room would change to.
 pub const NO_GAME_MODE_AT_TABLE: &str =
     "Somebody in this room does not have the extension of that game mode";

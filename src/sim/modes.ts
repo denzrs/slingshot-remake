@@ -34,6 +34,12 @@ export interface GameModeInfo {
   hint: Titled;
   /** Whose picture stands for it on the cards and in the pager: the family's by default. */
   art?: GameMode;
+  /**
+   * The mode keeps part of its state for one seat (`seatState`, `receiveSecret` on the match; see `docs/extensions.md`, "Secret state"). Online
+   * only a client that says so is let into such a room, and the game is not offered as a replay. Off by default: a mode without it plays,
+   * and is sent, as every mode did.
+   */
+  secret?: boolean;
 }
 
 const infos = new Map<ExtraGameMode, GameModeInfo>();
@@ -52,6 +58,12 @@ export const unregisterGameModeInfo = (id: string): boolean => infos.delete(id a
 
 /** The registered modes of extensions, in the order they were added. */
 export const registeredGameModes = (): ExtraGameMode[] => [...infos.keys()];
+
+/** The registered modes that keep secret state: what this client says it can keep for a room (`?s=`). */
+export const registeredSecretModes = (): ExtraGameMode[] => [...infos.values()].filter((info) => info.secret === true).map((info) => info.id);
+
+/** Whether a mode keeps part of its state for one seat; the game's own never do. */
+export const keepsSecrets = (mode: string): boolean => infos.get(mode as ExtraGameMode)?.secret === true;
 
 /** Every mode this build can play: the game's own first, then the extensions'. */
 export const allGameModes = (): AnyGameMode[] => [...GAME_MODES, ...infos.keys()];

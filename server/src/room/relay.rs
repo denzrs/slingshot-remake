@@ -57,6 +57,11 @@ struct State {
     last_seq: i64,
     /// Everybody who hears the room, the host included.
     recipients: Vec<(u64, Arc<Sink>)>,
+    /// Whether the game keeps secrets (`Room::secret`): only then may the host send a seat its own part of the state.
+    secret: bool,
+    /// The connection of each seat, by seat number: None for a CPU and for a person who has dropped out. A seat frame is
+    /// sent to the one connection of the seat it names and to nobody else, the stands included.
+    seats: Vec<Option<u64>>,
 }
 
 /// What became of a state frame.
@@ -80,13 +85,22 @@ impl Relay {
                 game: 0,
                 last_seq: -1,
                 recipients: Vec::new(),
+                secret: false,
+                seats: Vec::new(),
             }),
             pool,
         }
     }
 
     /// Bring the relay up to date with its room.
-    pub(super) fn update(&self, host: Option<u64>, game: u64, recipients: Vec<(u64, Arc<Sink>)>) {
+    pub(super) fn update(
+        &self,
+        host: Option<u64>,
+        game: u64,
+        recipients: Vec<(u64, Arc<Sink>)>,
+        secret: bool,
+        seats: Vec<Option<u64>>,
+    ) {
         let mut state = self.state.lock();
         if state.game != game {
             state.game = game;
@@ -94,6 +108,8 @@ impl Relay {
         }
         state.host = host;
         state.recipients = recipients;
+        state.secret = secret;
+        state.seats = seats;
     }
 
     /// Send the host's frame on to everybody else in the room, once its sequence is checked.
@@ -121,6 +137,35 @@ impl Relay {
     }
 }
 
+impl Relay {
+    /// Send the host's frame for one seat to that seat's connection and to nobody else. It carries the sequence of the public
+    /// frame it goes with, which has been sent already (the host sends the public frame first). The relay reads the header and
+    /// nothing of the payload; a seat nobody holds (a CPU, somebody who dropped out) is not an error, there is just nobody to tell.
+    pub fn forward_seat(&self, conn: u64, seq: u64, seat: usize, bytes: &[u8]) -> Forward {
+        let state = self.state.lock();
+        if state.host != Some(conn) {
+            return Forward::NotHost;
+        }
+        if !state.secret {
+            return Forward::Refused("This game keeps no secrets");
+        }
+        if i64::try_from(seq).ok() != Some(state.last_seq) {
+            return Forward::Refused("A seat's state must follow its state frame");
+        }
+        let Some(target) = state.seats.get(seat).copied().flatten() else {
+            return Forward::Sent;
+        };
+        // The host knows everything already, and a frame to itself would only come back.
+        if target == conn {
+            return Forward::Sent;
+        }
+        if let Some((_, sink)) = state.recipients.iter().find(|(id, _)| *id == target) {
+            sink.send(target, &Frame::from(bytes), &self.pool);
+        }
+        Forward::Sent
+    }
+}
+
 /// What the room manager keeps about a room's relay: the relay, and who and which seat tokens it was
 /// last brought up to date with, to undo what no longer holds.
 pub(super) struct Wire {
@@ -136,7 +181,8 @@ impl super::RoomManager {
     pub(super) fn sync_room(&mut self, room_id: &str) {
         let Some(room) = self.rooms.get(room_id) else {
             if let Some(wire) = self.wires.remove(room_id) {
-                wire.relay.update(None, u64::MAX, Vec::new());
+                wire.relay
+                    .update(None, u64::MAX, Vec::new(), false, Vec::new());
                 for conn in &wire.members {
                     if let Some(slot) = self.net.relay_slot(*conn) {
                         slot.clear(&wire.relay);
@@ -175,7 +221,16 @@ impl super::RoomManager {
             .iter()
             .filter_map(|conn| self.net.sink(*conn).map(|sink| (*conn, sink)))
             .collect();
-        wire.relay.update(host, room.game, sinks);
+        // Only a room that plays a mode which keeps secrets sends a seat its own part; the seat of a CPU or of a person who
+        // has dropped out has no connection to send it to.
+        let seats = room.players.iter().map(|p| p.conn).collect();
+        wire.relay.update(
+            host,
+            room.game,
+            sinks,
+            room.secret && room.status == super::RoomStatus::Playing,
+            seats,
+        );
         for conn in wire.members.iter().filter(|conn| !members.contains(conn)) {
             if let Some(slot) = self.net.relay_slot(*conn) {
                 slot.clear(&wire.relay);

@@ -28,6 +28,12 @@ fn drain_json(rx: &mut mpsc::Receiver<crate::codec::WireMessage>) -> Vec<Value> 
             message["type"] = json!("state");
             message["seq"] = json!(seq);
             messages.push(message);
+        } else if let Some((seq, seat, payload)) = crate::codec::seat_header(&bytes) {
+            let mut message: Value = rmp_serde::from_slice(payload).unwrap();
+            message["type"] = json!("seat_state");
+            message["seq"] = json!(seq);
+            message["seat"] = json!(seat);
+            messages.push(message);
         } else {
             messages.push(rmp_serde::from_slice(&bytes).unwrap());
         }
@@ -3944,4 +3950,332 @@ fn a_tournament_level_never_plays_an_extensions_mode() {
     let rules = json!({"rounds": 3});
     assert!(crate::command::parse_stage(&json!({"gameMode":"solar","rules":rules})).is_some());
     assert!(crate::command::parse_stage(&json!({"gameMode":"mine:orbit","rules":rules})).is_none());
+}
+
+// ———————————————————————— secret state: a seat's own part, and a seat's secret ————————————————————————
+
+/// Connection `conn` has the game mode `mine:orbit` and, when `keeps`, says it can keep its secrets.
+fn has_orbit(rooms: &mut RoomManager, conn: u64, keeps: bool) {
+    let names = ["mine:orbit".to_string()];
+    rooms.set_game_modes(conn, &names);
+    rooms.set_secret_modes(conn, if keeps { &names[..] } else { &[] });
+}
+
+/// A running game of `mine:orbit` that keeps secrets: the host is connection 1 (seat 0), the guests 2 and 3 (seats 1 and 2) and a fan
+/// of the stands 4. Everybody can keep secrets. The room's id and every connection's inbox, drained, come back.
+fn secret_table(stats: Option<Arc<Stats>>) -> (RoomManager, String, [Inbox; 4]) {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    if let Some(stats) = stats {
+        rooms = rooms.with_stats(stats);
+    }
+    has_orbit(&mut rooms, 1, true);
+    let mut host_rx = connect(&mut rooms, 1);
+    has_orbit(&mut rooms, 1, true);
+    let mut message = create("Host", None);
+    message["gameMode"] = json!("mine:orbit");
+    rooms.handle(1, &message);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let a_rx = connect(&mut rooms, 2);
+    has_orbit(&mut rooms, 2, true);
+    let b_rx = connect(&mut rooms, 3);
+    has_orbit(&mut rooms, 3, true);
+    for (conn, name) in [(2, "Anna"), (3, "Ben")] {
+        rooms.handle(
+            conn,
+            &json!({"type":"join_room","roomId":room_id,"name":name}),
+        );
+        rooms.handle(conn, &json!({"type":"ready","ready":true}));
+    }
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let fan_rx = connect(&mut rooms, 4);
+    has_orbit(&mut rooms, 4, true);
+    rooms.handle_join_room(
+        4,
+        &json!({"type":"join_room","roomId":room_id,"name":"Fan","spectate":true}),
+        Some(true),
+    );
+    assert!(rooms.rooms[&room_id].secret, "the table keeps secrets");
+    let mut inboxes = [host_rx, a_rx, b_rx, fan_rx];
+    inboxes.iter_mut().for_each(|rx| {
+        drain_json(rx);
+    });
+    (rooms, room_id, inboxes)
+}
+
+fn public_frame(rooms: &mut RoomManager, seq: u64) {
+    let payload =
+        rmp_serde::to_vec_named(&json!({"patch":{"phase":"aiming"},"events":[]})).unwrap();
+    rooms.handle_state_envelope(1, seq, &crate::codec::state_frame(seq, &payload));
+}
+
+fn seat_frame(rooms: &mut RoomManager, conn: u64, seq: u64, seat: u16, state: Value) {
+    let payload = rmp_serde::to_vec_named(&json!({ "state": state })).unwrap();
+    rooms.handle_state_envelope(conn, seq, &crate::codec::seat_frame(seq, seat, &payload));
+}
+
+#[test]
+fn a_seat_gets_its_own_part_of_the_state_and_no_other_connection_does() {
+    let (mut rooms, _id, [mut host_rx, mut a_rx, mut b_rx, mut fan_rx]) = secret_table(None);
+    public_frame(&mut rooms, 1);
+    seat_frame(&mut rooms, 1, 1, 1, json!({"hiding": {"x": 412, "y": 77}}));
+    seat_frame(&mut rooms, 1, 1, 2, json!({"hiding": {"x": 9, "y": 9}}));
+
+    // Anna (seat 1) has hers, and only hers.
+    let anna = drain_json(&mut a_rx);
+    let own: Vec<_> = anna.iter().filter(|m| m["type"] == "seat_state").collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0]["seat"], 1);
+    assert_eq!(own[0]["state"]["hiding"]["x"], 412);
+    // Ben (seat 2) has his; not a byte of Anna's.
+    let ben = drain_json(&mut b_rx);
+    let own: Vec<_> = ben.iter().filter(|m| m["type"] == "seat_state").collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0]["state"]["hiding"]["x"], 9);
+    assert!(!format!("{ben:?}").contains("412"));
+    // The stands and the host (who has it all) are sent no seat's part; both still hear the public frame.
+    for (name, rx) in [("fan", &mut fan_rx), ("host", &mut host_rx)] {
+        let heard = drain_json(rx);
+        assert!(heard.iter().all(|m| m["type"] != "seat_state"), "{name}");
+        assert_eq!(
+            heard.iter().filter(|m| m["type"] == "state").count(),
+            usize::from(name == "fan")
+        );
+    }
+}
+
+#[test]
+fn a_seat_frame_is_the_hosts_alone_follows_its_state_frame_and_is_for_a_game_that_keeps_secrets() {
+    let (mut rooms, _id, [mut host_rx, mut a_rx, mut b_rx, _fan_rx]) = secret_table(None);
+    public_frame(&mut rooms, 1);
+    drain_json(&mut a_rx);
+    // A guest cannot hand another seat a part of the state.
+    seat_frame(&mut rooms, 2, 1, 2, json!({"hiding": "lies"}));
+    assert_eq!(
+        take_type(&drain_json(&mut a_rx), "error")["message"],
+        "Only the room host can send state"
+    );
+    assert!(drain_json(&mut b_rx)
+        .iter()
+        .all(|m| m["type"] != "seat_state"));
+    // The host's frame has to belong to the public frame it came after.
+    seat_frame(&mut rooms, 1, 5, 1, json!({"hiding": 1}));
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        "A seat's state must follow its state frame"
+    );
+    // A seat nobody holds is nobody to tell: no error, nothing sent.
+    seat_frame(&mut rooms, 1, 1, 7, json!({"hiding": 1}));
+    assert!(drain_json(&mut host_rx).is_empty());
+
+    // A game that keeps no secrets takes no seat frame: the clients at its table might not understand it.
+    let mut plain = RoomManager::new();
+    let mut plain_host = connect(&mut plain, 1);
+    plain.handle(1, &create("Host", None));
+    let room_id = take_type(&drain_json(&mut plain_host), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut guest_rx = join(&mut plain, 2, &room_id, "Guest");
+    plain.handle(2, &json!({"type":"ready","ready":true}));
+    plain.handle(1, &json!({"type":"start_game"}));
+    drain_json(&mut plain_host);
+    drain_json(&mut guest_rx);
+    public_frame(&mut plain, 1);
+    seat_frame(&mut plain, 1, 1, 1, json!({"hiding": 1}));
+    assert_eq!(
+        take_type(&drain_json(&mut plain_host), "error")["message"],
+        "This game keeps no secrets"
+    );
+    assert!(drain_json(&mut guest_rx)
+        .iter()
+        .all(|m| m["type"] != "seat_state"));
+}
+
+#[test]
+fn a_seats_secret_reaches_the_host_and_nobody_else() {
+    let (mut rooms, _id, [mut host_rx, mut a_rx, mut b_rx, mut fan_rx]) = secret_table(None);
+    rooms.handle(
+        2,
+        &json!({"type":"secret","value":{"stay":false,"jump":[3,4]}}),
+    );
+    let host = drain_json(&mut host_rx);
+    let secret = take_type(&host, "secret");
+    assert_eq!(secret["from"], 1);
+    assert_eq!(secret["value"]["jump"][1], 4);
+    // Not the other seat, not the stands, and not even the sender is told it went.
+    for rx in [&mut a_rx, &mut b_rx, &mut fan_rx] {
+        assert!(drain_json(rx).iter().all(|m| m["type"] != "secret"));
+    }
+    // The host has no need of the relay for its own, the stands have no secrets, and nothing is sent empty or large.
+    rooms.handle(1, &json!({"type":"secret","value":1}));
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        "Host input is not accepted"
+    );
+    rooms.handle(4, &json!({"type":"secret","value":1}));
+    assert_eq!(
+        take_type(&drain_json(&mut fan_rx), "error")["message"],
+        "The stands have no secrets to send"
+    );
+    rooms.handle(2, &json!({"type":"secret"}));
+    rooms.handle(2, &json!({"type":"secret","value":null}));
+    rooms.handle(
+        2,
+        &json!({"type":"secret","value":"x".repeat(crate::protocol::MAX_SECRET_BYTES)}),
+    );
+    let refused = drain_json(&mut a_rx);
+    assert_eq!(refused.iter().filter(|m| m["type"] == "error").count(), 3);
+    assert!(drain_json(&mut host_rx).is_empty());
+    // And not more than a few a second.
+    for _ in 0..30 {
+        rooms.handle(3, &json!({"type":"secret","value":"stay"}));
+    }
+    assert_eq!(
+        drain_json(&mut host_rx)
+            .iter()
+            .filter(|m| m["type"] == "secret")
+            .count(),
+        super::connections::MAX_SECRETS_PER_SECOND
+    );
+}
+
+#[test]
+fn a_secret_is_for_a_game_that_keeps_secrets_only() {
+    let mut rooms = RoomManager::new();
+    let (room_id, mut host_rx, mut guest_rx) = started_room(&mut rooms, None, false);
+    assert!(!rooms.rooms[&room_id].secret);
+    rooms.handle(2, &json!({"type":"secret","value":"stay"}));
+    assert_eq!(
+        take_type(&drain_json(&mut guest_rx), "error")["message"],
+        "This game keeps no secrets"
+    );
+    assert!(drain_json(&mut host_rx).is_empty());
+}
+
+#[test]
+fn a_client_that_cannot_keep_a_modes_secrets_gets_neither_a_seat_nor_a_place_in_the_stands() {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    has_orbit(&mut rooms, 1, true);
+    let mut message = create("Host", None);
+    message["gameMode"] = json!("mine:orbit");
+    rooms.handle(1, &message);
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // An older client has the mode (an earlier version of the extension) but says nothing of secrets.
+    let mut old_rx = connect(&mut rooms, 2);
+    has_orbit(&mut rooms, 2, false);
+    for join in [
+        json!({"type":"join_room","roomId":room_id,"name":"Old"}),
+        json!({"type":"join_room","roomId":room_id,"name":"Old","spectate":true}),
+    ] {
+        rooms.handle(2, &join);
+        assert_eq!(
+            take_type(&drain_json(&mut old_rx), "error")["message"],
+            crate::protocol::NO_SECRET_STATE,
+            "{join}"
+        );
+    }
+    assert!(drain_json(&mut host_rx)
+        .iter()
+        .all(|m| m["type"] != "room_update"));
+    // A client that says it can keep them (a name it also has) sits down.
+    let mut new_rx = connect(&mut rooms, 3);
+    has_orbit(&mut rooms, 3, true);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":room_id,"name":"New"}),
+    );
+    assert!(drain_json(&mut new_rx)
+        .iter()
+        .any(|m| m["type"] == "room_update"));
+    // A claim for a mode the client does not have, or the relay does not know, counts for nothing.
+    let mut liar = connect(&mut rooms, 4);
+    rooms.set_secret_modes(4, &["mine:orbit".to_string(), "made:up".to_string()]);
+    assert!(!rooms
+        .net
+        .keeps_secrets(4, crate::wire::GameMode::Extension("mine:orbit")));
+    rooms.handle(
+        4,
+        &json!({"type":"join_room","roomId":room_id,"name":"Liar"}),
+    );
+    assert_eq!(
+        take_type(&drain_json(&mut liar), "error")["message"],
+        crate::protocol::NO_GAME_MODE
+    );
+    // The game's own modes keep no secrets, whatever a client says.
+    assert!(!rooms.net.keeps_secrets(3, crate::wire::GameMode::Classic));
+}
+
+#[test]
+fn a_host_changes_a_room_to_a_mode_that_keeps_secrets_only_when_everybody_at_the_table_can() {
+    crate::protocol::allow_test_power_ups();
+    let mut rooms = RoomManager::new();
+    let mut host_rx = connect(&mut rooms, 1);
+    has_orbit(&mut rooms, 1, true);
+    rooms.handle(1, &create("Host", None));
+    let room_id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Anna has the mode but cannot keep its secrets; the room is still a plain one, so she may sit down.
+    let mut old_rx = connect(&mut rooms, 2);
+    has_orbit(&mut rooms, 2, false);
+    rooms.handle(
+        2,
+        &json!({"type":"join_room","roomId":room_id,"name":"Anna"}),
+    );
+    drain_json(&mut host_rx);
+    let change = json!({"type":"set_rules","rules":{"rounds":3},"gameMode":"mine:orbit"});
+    rooms.handle(1, &change);
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        crate::protocol::NO_GAME_MODE_AT_TABLE
+    );
+    assert_eq!(
+        rooms.rooms[&room_id].game_mode,
+        crate::wire::GameMode::Classic
+    );
+    // A host whose own client cannot keep them plays the mode as its older self does: the table is not held to anything.
+    has_orbit(&mut rooms, 1, false);
+    rooms.handle(1, &change);
+    assert_eq!(
+        rooms.rooms[&room_id].game_mode,
+        crate::wire::GameMode::Extension("mine:orbit")
+    );
+    drain_json(&mut old_rx);
+}
+
+#[tokio::test]
+async fn a_game_that_keeps_secrets_is_written_down_but_never_offered_as_a_replay() {
+    let stats = Arc::new(futures_util::FutureExt::now_or_never(Stats::in_memory()).unwrap());
+    let (mut rooms, _id, [mut host_rx, ..]) = secret_table(Some(stats.clone()));
+    // A client that logs its placements (as the game's does): the game is not marked unreplayable for lack of them.
+    let mut turn = turn_report_message(1, 1, 3);
+    turn["placements"] = json!([]);
+    rooms.handle(1, &turn);
+    assert!(drain_json(&mut host_rx).is_empty());
+    written(&stats, "stat_turns", 3).await;
+    // The turn is in the statistics (scores, shots: what every client saw), and the game is marked as no replay at once.
+    assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 1);
+    // The same for the rounds that follow, and a plain game next to it stays as it was.
+    rooms.handle(1, &round_report_message(1, 3));
+    written(&stats, "stat_rounds", 1).await;
+    assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 1);
+    let (mut plain, plain_stats, [_h, _g]) = running_game_with_stats();
+    let mut turn = turn_report_message(1, 1, 2);
+    turn["placements"] = json!([]);
+    plain.handle(1, &turn);
+    written(&plain_stats, "stat_turns", 2).await;
+    assert_eq!(
+        plain_stats.count("stat_matches WHERE replayable = 0").await,
+        0
+    );
 }

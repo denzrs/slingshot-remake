@@ -85,6 +85,8 @@ pub enum RoomCommand<'a> {
     /// The host plays the game again in the same room: a new game for the statistics, its worlds from this seed.
     Rematch(Parsed<u32>),
     Input(Parsed<&'a Value>),
+    /// A seat's answer that only the host may read: the value is the mode's own and the relay does not look into it.
+    Secret(Parsed<&'a Value>),
     /// Something to say to the room.
     Chat(Parsed<String>),
     /// The host speaks for a CPU seat: its taunt, sent as that seat's chat line.
@@ -590,6 +592,13 @@ impl<'a> RoomCommand<'a> {
                     .get("input")
                     .filter(|input| is_input_message(input))
                     .ok_or("Malformed input message"),
+            ),
+            "secret" => RoomCommand::Secret(
+                message
+                    .get("value")
+                    .filter(|value| !value.is_null())
+                    .filter(|value| value.to_string().len() <= crate::protocol::MAX_SECRET_BYTES)
+                    .ok_or("Malformed secret"),
             ),
             "chat" => {
                 RoomCommand::Chat(clean_chat(message.get("text")).ok_or("Say something first"))

@@ -4,7 +4,7 @@ import type { HorizonSnapshot } from '../game/horizon';
 import { NetworkClient, type ClientInput, type LobbyRoom, type NetworkCpuLevel, type RoomInfo, type RoomMode, type RoomRules, type ServerMessage, type TournamentSeedTeam, type TournamentStage, type TournamentView } from './net';
 import { applyTournamentPatch } from './tournament-patch';
 import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '../data/tournamentToken';
-import type { AnyGameMode } from '../sim/modes';
+import { keepsSecrets, type AnyGameMode } from '../sim/modes';
 import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
 import { withOwnCosmetics } from './cosmetics';
 import type { Avatar } from '../data/avatars';
@@ -158,6 +158,12 @@ export class MultiplayerSession {
   private readonly pendingEvents: GameEvent[] = [];
   private encoder = new SnapshotEncoder();
   private decoder = new SnapshotDecoder();
+  /** Host, in a mode that keeps secrets: what each seat was last sent of its own part, as JSON, so only a change goes out again. */
+  private readonly seatSent = new Map<number, string>();
+  /** Guest: the sequence of the last part this seat was given, so an older one is not put back over a newer. */
+  private seatSeq = -1;
+  /** The game's mode keeps part of its state for one seat: the host sends each seat its own part. Off for every mode of the game's own. */
+  private secretMode = false;
   private seq = 0;
   private lastSeq = -1;
   private syncElapsed = 0;
@@ -519,12 +525,40 @@ export class MultiplayerSession {
     try {
       this.send({ type: 'state', seq, patch: this.encoder.encode(match.snapshot()), events });
       this.seq = seq;
+      if (this.secretMode) this.sendSeatStates(match, seq);
     } catch (error) {
       // A failed patch may have advanced the encoder's deltas; restart from a full snapshot.
-      this.encoder = new SnapshotEncoder();
+      this.resetEncoder();
       this.pendingEvents.unshift(...events);
       console.error('Could not encode game state', error);
     }
+  }
+
+  /**
+   * The host gives every person at the table the part of the state that is theirs alone, in a frame of its own that the relay hands to
+   * that seat's connection and nobody else's (`seat_state`). It follows the public frame of the same sequence, and only what changed is sent:
+   * a seat whose part was made public, or taken away, is sent `null` once. The host's own seat has the whole match and is sent nothing.
+   */
+  private sendSeatStates(match: NetMatch, seq: number): void {
+    for (const seat of this.room?.players ?? []) {
+      if (seat.id === 0 || seat.cpu || seat.left || !match.players[seat.id]) continue;
+      let state: unknown = null;
+      try {
+        state = match.seatState(seat.id) ?? null;
+      } catch (error) {
+        console.error('Match.seatState failed:', error);
+      }
+      const json = JSON.stringify(state) ?? 'null';
+      if ((this.seatSent.get(seat.id) ?? 'null') === json) continue;
+      this.send({ type: 'seat_state', seq, seat: seat.id, state });
+      this.seatSent.set(seat.id, json);
+    }
+  }
+
+  /** The next frame is a complete one: the public state again from nothing, and every seat's own part with it. */
+  private resetEncoder(): void {
+    this.encoder = new SnapshotEncoder();
+    this.seatSent.clear();
   }
 
   /**
@@ -596,11 +630,17 @@ export class MultiplayerSession {
         break;
       case 'keyframe':
         // Somebody came in mid-game and has nothing to apply our patches to: start over with a full one.
-        if (this.isHost) this.encoder = new SnapshotEncoder();
+        if (this.isHost) this.resetEncoder();
         break;
       case 'state':
         this.silence = 0;
         this.applyState(message);
+        break;
+      case 'seat_state':
+        this.applySeatState(message);
+        break;
+      case 'secret':
+        this.takeSecret(message);
         break;
       case 'chat':
         this.chat = [...this.chat, { id: message.id, name: message.name, spectator: message.spectator, text: message.text }].slice(-CHAT_KEEP);
@@ -699,6 +739,13 @@ export class MultiplayerSession {
     if (this.isHost) match.crowd.sync(this.room?.spectators ?? []);
 
     this.resetSync();
+    this.secretMode = keepsSecrets(message.gameMode);
+    // A seat's secret goes to the host through the relay; the host's own goes straight to its match, and no relay is asked.
+    match.secretOut = (value) => {
+      if (this.match !== match) return;
+      if (this.isHost) this.takeSecret({ type: 'secret', from: this.you.playerId, value });
+      else this.send({ type: 'secret', value });
+    };
     this.rematchAsked = null;
     this.match?.dispose();
     this.match = match;
@@ -760,6 +807,33 @@ export class MultiplayerSession {
     else if (input.kind === 'skipRound') match.requestSkipRound(id);
     else if (input.kind === 'skipVote') match.voteSkipRound(id, input.yes);
     else match.voteSkip(id);
+  }
+
+  /**
+   * Guest: this seat's own part of the state. The relay hands it to this connection alone, so it is ours by the way it came; a frame that names
+   * another seat is dropped all the same. The match keeps it in a field of its own: the public snapshot is applied without it, and may be
+   * applied before it or after.
+   */
+  private applySeatState(message: Extract<ServerMessage, { type: 'seat_state' }>): void {
+    const match = this.match;
+    if (!match || this.isHost || this.isSpectator || message.seat !== this.you.playerId || message.seq < this.seatSeq) return;
+    this.seatSeq = message.seq;
+    try {
+      match.restoreSeatState(message.state ?? null);
+    } catch (error) {
+      console.error('Match.restoreSeatState failed:', error);
+    }
+  }
+
+  /** Host: a seat's secret answer, for the mode to take in. The relay told nobody else it was sent. */
+  private takeSecret(message: Extract<ServerMessage, { type: 'secret' }>): void {
+    const match = this.match;
+    if (!match || !this.isHost || !Number.isInteger(message.from) || !match.players[message.from]) return;
+    try {
+      match.receiveSecret(message.from, message.value);
+    } catch (error) {
+      console.error('Match.receiveSecret failed:', error);
+    }
   }
 
   private applyState(message: Extract<ServerMessage, { type: 'state' }>): void {
@@ -836,7 +910,7 @@ export class MultiplayerSession {
   private resumed(): void {
     this.reconnecting = false;
     this.silence = 0;
-    if (this.isHost) this.encoder = new SnapshotEncoder();
+    if (this.isHost) this.resetEncoder();
     this.emit();
   }
 
@@ -871,7 +945,9 @@ export class MultiplayerSession {
   }
 
   private resetSync(): void {
-    this.encoder = new SnapshotEncoder();
+    this.resetEncoder();
+    this.seatSeq = -1;
+    this.secretMode = false;
     this.decoder = new SnapshotDecoder();
     this.pendingEvents.length = 0;
     this.seq = 0;

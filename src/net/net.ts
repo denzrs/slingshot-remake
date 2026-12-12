@@ -1,6 +1,6 @@
 import { registeredRuleIds } from '../data/extraRules';
 import { registeredAnomalies } from '../sim/anomalies';
-import { registeredGameModes } from '../sim/modes';
+import { registeredGameModes, registeredSecretModes } from '../sim/modes';
 import { registeredBonuses } from '../game/bonuses';
 import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
 import { registeredPowerUps } from '../sim/powerups';
@@ -79,6 +79,17 @@ type ClientMessage =
   | { type: 'start_game' }
   | { type: 'input'; input: ClientInput }
   | { type: 'state'; seq: number; patch: StatePatch; events: GameEvent[] }
+  /**
+   * Host only, in a game whose mode keeps secrets: the part of the state that `seat` alone may have, sent after the public frame it goes with
+   * (`seq` is that frame's). The relay gives it to that seat's connection and to nobody else: not the other seats, not the stands, and it is
+   * kept nowhere. `null` takes the part away again (it was made public, or the round is over).
+   */
+  | { type: 'seat_state'; seq: number; seat: number; state: unknown }
+  /**
+   * A seat's answer that only the host may read: a choice for the mode to take in (stay or jump). The relay hands it to the host, with the seat
+   * it came from, and to nobody else; it is kept nowhere. What the others learn of it is what the host's mode makes public later.
+   */
+  | { type: 'secret'; value: unknown }
   /** Host only: how a round went, for the relay's short-lived, pseudonymised statistics. */
   | ({ type: 'round_stats' } & RoundReport)
   /** Host only: the shots of a turn that has just been flown, and the scores after them. */
@@ -410,6 +421,10 @@ export type ServerMessage =
   /** To the host: someone joined the stands mid-game; the next state frame has to be a complete one. */
   | { type: 'keyframe' }
   | { type: 'state'; seq: number; patch: StatePatch; events: GameEvent[] }
+  /** Your own part of the state, from the host: nobody else at the table was sent it. `null`: you have none now. */
+  | { type: 'seat_state'; seq: number; seat: number; state: unknown }
+  /** Host only: a seat's secret answer, as the seat sent it. */
+  | { type: 'secret'; from: number; value: unknown }
   | {
       type: 'daily_board';
       /** The day the board is for. */
@@ -470,11 +485,11 @@ export type ServerMessage =
  * by hand: a test notices when the wire changed (the messages, the state patches, the rules) and `npm run protocol` raises it here, in
  * `server/src/protocol.rs` and in `server/protocol-contract.json`.
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /**
  * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)
- * anomalies (`?a=`), rules (`?r=`) and bonuses (`?w=`), planet styles (`?p=`) and sun kinds (`?k=`) of its extensions. The relay keeps those it knows by name; a table that has them all lays them, otherwise the smallest set
+ * anomalies (`?a=`), rules (`?r=`), game modes (`?g=`), the game modes that keep secrets it can keep (`?s=`), bonuses (`?w=`), planet styles (`?p=`) and sun kinds (`?k=`) of its extensions. The relay keeps those it knows by name; a table that has them all lays them, otherwise the smallest set
  * is played (see `docs/multiplayer.md`).
  */
 export function withProtocol(url: string): string {
@@ -486,6 +501,7 @@ export function withProtocol(url: string): string {
       ['a', registeredAnomalies()],
       ['r', registeredRuleIds()],
       ['g', registeredGameModes()],
+      ['s', registeredSecretModes()],
       ['w', registeredBonuses()],
       ['p', registeredPlanetStyles()],
       ['k', registeredSunKindIds()],
