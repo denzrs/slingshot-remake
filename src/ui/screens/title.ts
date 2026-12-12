@@ -3,6 +3,7 @@ import { menuTicker } from '../stats/facts';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import type { App } from './app';
 import { coffeeButton, creditsBadge } from './credits';
+import { coffeeShown } from './footer-branding';
 import { languageItem, openSettings } from './settings';
 import { pickQuickGame, prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
@@ -168,7 +169,7 @@ export function gameTitleScreen(app: App): Screen {
                 href: `/dev/?lang=${getLang()}`,
                 'aria-label': 'Dev Dashboard',
               }, 'Debug')]
-              : import.meta.env.VITE_COFFEE_URL ? [coffeeButton()] : []),
+              : coffeeShown() ? [coffeeButton()] : []),
           ),
         ),
       ),

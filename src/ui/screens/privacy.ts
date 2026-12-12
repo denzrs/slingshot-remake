@@ -3,7 +3,7 @@ import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { hintText } from '../../platform/input-device';
 import type { App } from './app';
-import { PRIVACY_TEXT, type PrivacySection } from './privacy-text';
+import { privacyText, type PrivacySection } from './privacy-text';
 
 /** The privacy page is at `/privacy/`, beside `/stats/` (the build carries it as `privacy/index.html`). */
 const PAGE_PATH = /\/privacy\/?$/;
@@ -60,7 +60,7 @@ export function sectionNodes({ title, body }: PrivacySection): HTMLElement {
  */
 export function privacyScreen(_app: App): Screen {
   const back = (): void => location.assign(siteRoot());
-  const text = PRIVACY_TEXT[getLang()];
+  const text = privacyText(getLang());
   return {
     build: () => menuPage({
       title: t('privacy.title'),

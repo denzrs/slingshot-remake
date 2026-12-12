@@ -1,4 +1,5 @@
 import type { Lang } from '../../platform/i18n';
+import { coffeeShown } from './footer-branding';
 
 /**
  * The text of the privacy page. It describes what the code does today (see `docs/multiplayer.md`, "Match statistics" and
@@ -18,7 +19,7 @@ export interface PrivacyText {
   sections: PrivacySection[];
 }
 
-const de: PrivacyText = {
+const de = (coffee: boolean): PrivacyText => ({
   updated: 'Stand: 20. November 2026',
   sections: [
     {
@@ -103,7 +104,7 @@ const de: PrivacyText = {
       title: '8. Externe Inhalte',
       body: [
         'Schriften und alle Spieldateien kommen von der Seite selbst; es werden keine Schriften, Skripte oder Bilder von Google oder Content-Delivery-Netzen nachgeladen.',
-        'Links im Menü, etwa zu „Buy me a coffee“ oder GitHub, laden nichts nach. Erst wenn du sie anklickst, gelangst du auf die Seite des Anbieters, wo dessen Datenschutzerklärung gilt.',
+        `Links im Menü, etwa zu ${coffee ? '„Buy me a coffee“ oder ' : ''}GitHub, laden nichts nach. Erst wenn du sie anklickst, gelangst du auf die Seite des Anbieters, wo dessen Datenschutzerklärung gilt.`,
       ],
     },
     {
@@ -120,9 +121,9 @@ const de: PrivacyText = {
       ],
     },
   ],
-};
+});
 
-const en: PrivacyText = {
+const en = (coffee: boolean): PrivacyText => ({
   updated: 'Last updated: 20 November 2026',
   sections: [
     {
@@ -207,7 +208,7 @@ const en: PrivacyText = {
       title: '8. External content',
       body: [
         'Fonts and all game files come from the site itself; no fonts, scripts or images are loaded from Google or content delivery networks.',
-        'Links in the menu, such as "Buy me a coffee" or GitHub, load nothing. Only when you click them do you reach the provider\'s site, where its privacy policy applies.',
+        `Links in the menu, such as ${coffee ? '"Buy me a coffee" or ' : ''}GitHub, load nothing. Only when you click them do you reach the provider's site, where its privacy policy applies.`,
       ],
     },
     {
@@ -222,6 +223,12 @@ const en: PrivacyText = {
       body: ['If what Slingshot stores or sends changes, we change this page. The current version is shown at the top.'],
     },
   ],
-};
+});
 
-export const PRIVACY_TEXT: Record<Lang, PrivacyText> = { de, en };
+/**
+ * The text in a language. It names the "Buy me a coffee" link only where the menu shows it (`coffeeShown`), so a build without the link
+ * does not describe one.
+ */
+export function privacyText(lang: Lang, coffee: boolean = coffeeShown()): PrivacyText {
+  return (lang === 'de' ? de : en)(coffee);
+}
