@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLang } from '../../src/platform/i18n';
 import { creditsBadge } from '../../src/ui/screens/credits';
 import { coffeeShown, footerCredit, resetFooterBranding, setFooterBranding } from '../../src/ui/screens/footer-branding';
-import { privacyText } from '../../src/ui/screens/privacy-text';
 import { FakeElement } from '../fake-dom';
 
 const creditLine = (): FakeElement => (creditsBadge() as unknown as FakeElement).all('credits__line')[0];
-const privacyBody = (lang: 'de' | 'en', coffee?: boolean): string => JSON.stringify(privacyText(lang, coffee));
 
 describe('the footer of a build that embeds the game', () => {
   beforeEach(() => {
@@ -76,33 +74,6 @@ describe('the footer of a build that embeds the game', () => {
       expect(coffeeShown()).toBe(false);
       setFooterBranding({ coffee: true });
       expect(coffeeShown()).toBe(false);
-    });
-  });
-
-  describe('the privacy text', () => {
-    it('names the coffee link where it is shown, in both languages', () => {
-      expect(privacyBody('de', true)).toContain('etwa zu „Buy me a coffee“ oder GitHub, laden nichts nach');
-      expect(privacyBody('en', true)).toContain('such as \\"Buy me a coffee\\" or GitHub, load nothing');
-    });
-
-    it('leaves it out where it is not, and the rest of the sentence still reads', () => {
-      expect(privacyBody('de', false)).not.toContain('coffee');
-      expect(privacyBody('en', false)).not.toContain('coffee');
-      expect(privacyBody('de', false)).toContain('Links im Menü, etwa zu GitHub, laden nichts nach. Erst wenn du sie anklickst');
-      expect(privacyBody('en', false)).toContain('Links in the menu, such as GitHub, load nothing. Only when you click them');
-    });
-
-    it('follows the footer of the build when no choice is passed', () => {
-      vi.stubEnv('VITE_COFFEE_URL', 'https://example.test/coffee');
-      expect(privacyBody('en')).toContain('coffee');
-      setFooterBranding({ coffee: false });
-      expect(privacyBody('en')).not.toContain('coffee');
-      expect(privacyBody('de')).not.toContain('coffee');
-    });
-
-    it('differs only in that one sentence', () => {
-      const strip = (text: string): string => text.replace(/„Buy me a coffee“ oder /, '').replace(/\\"Buy me a coffee\\" or /, '');
-      for (const lang of ['de', 'en'] as const) expect(strip(privacyBody(lang, true))).toBe(privacyBody(lang, false));
     });
   });
 });

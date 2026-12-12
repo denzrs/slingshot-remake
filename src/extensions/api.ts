@@ -60,3 +60,5 @@ export { openPlayers } from '../ui/screens/players';
 export { crewSection, type CrewSection } from '../ui/screens/crew-section';
 // The footer of the title screen, for a build that embeds the game (`setFooterBranding`: its own credit line, the coffee link left out).
 export { setFooterBranding, type FooterBranding } from '../ui/screens/footer-branding';
+// The privacy page and the terms page, for a build that embeds the game (`setLegalPages`: its own text in place of the game's).
+export { setLegalPages, type LegalPage, type LegalPages, type LegalText } from '../ui/screens/legal-pages';

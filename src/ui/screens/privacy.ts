@@ -1,9 +1,10 @@
-import { getLang, t } from '../../platform/i18n';
+import { t } from '../../platform/i18n';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { hintText } from '../../platform/input-device';
 import type { App } from './app';
-import { privacyText, type PrivacySection } from './privacy-text';
+import { legalPage } from './legal-pages';
+import { PRIVACY_TEXT, type PrivacySection } from './privacy-text';
 
 /** The privacy page is at `/privacy/`, beside `/stats/` (the build carries it as `privacy/index.html`). */
 const PAGE_PATH = /\/privacy\/?$/;
@@ -60,7 +61,7 @@ export function sectionNodes({ title, body }: PrivacySection): HTMLElement {
  */
 export function privacyScreen(_app: App): Screen {
   const back = (): void => location.assign(siteRoot());
-  const text = privacyText(getLang());
+  const text = legalPage('privacy', PRIVACY_TEXT);
   return {
     build: () => menuPage({
       title: t('privacy.title'),
