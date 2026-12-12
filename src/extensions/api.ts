@@ -58,3 +58,7 @@ export type { App, StartMatchOptions } from '../ui/screens';
 export { openPlayers } from '../ui/screens/players';
 // The crew panel of the game's own setup page ("Spieler": the ships, the line of humans and CPUs, the row that changes them).
 export { crewSection, type CrewSection } from '../ui/screens/crew-section';
+// The footer of the title screen, for a build that embeds the game (`setFooterBranding`: its own credit line, the coffee link left out).
+export { setFooterBranding, type FooterBranding } from '../ui/screens/footer-branding';
+// The privacy page and the terms page, for a build that embeds the game (`setLegalPages`: its own text in place of the game's).
+export { setLegalPages, type LegalPage, type LegalPages, type LegalText } from '../ui/screens/legal-pages';

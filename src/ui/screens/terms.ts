@@ -1,8 +1,9 @@
-import { getLang, t } from '../../platform/i18n';
+import { t } from '../../platform/i18n';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuPage } from '../menu/menu-page';
 import { hintText } from '../../platform/input-device';
 import type { App } from './app';
+import { legalPage } from './legal-pages';
 import { sectionNodes, siteRoot } from './privacy';
 import { TERMS_TEXT } from './terms-text';
 
@@ -24,7 +25,7 @@ export function termsHref(): string {
  */
 export function termsScreen(_app: App): Screen {
   const back = (): void => location.assign(siteRoot());
-  const text = TERMS_TEXT[getLang()];
+  const text = legalPage('terms', TERMS_TEXT);
   return {
     build: () => menuPage({
       title: t('terms.title'),
