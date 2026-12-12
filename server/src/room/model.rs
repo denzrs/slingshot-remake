@@ -132,8 +132,8 @@ pub(super) struct Room {
     pub(super) reported_round: i64,
     /// The last turn the host reported, as (round, turn): a turn is written down once, in order.
     pub(super) reported_turn: (i64, i64),
-    /// A change at the table of the running game was not kept, or the game keeps secrets (`secret`): either way the game is
-    /// already marked as one that cannot be replayed.
+    /// A change at the table of the running game was not kept, or the host left the answers of a secret game out of a round
+    /// report: either way the game is already marked as one that cannot be replayed.
     pub(super) seat_change_lost: bool,
     /// The running game plays a mode that keeps part of its state for one seat (`Connections::keeps_secrets`): the host sends each
     /// seat its own part in a frame of its own, and a seat sends the host a secret. Fixed when the game starts, false while waiting.

@@ -5,7 +5,7 @@
  */
 import type { RoundTitle } from './match';
 import type { TipReport } from './bets';
-import type { ReplayPlacement } from './replay';
+import type { ReplayPlacement, SecretAnswer } from './replay';
 import type { ShotRecord } from './shotLog';
 import type { Best, BonusRecord, StatBook } from '../data/stats';
 
@@ -58,6 +58,8 @@ export interface RoundReport {
   tips?: TipReport[];
   /** The extras paid in the round (first blood, a bounty …), in the order they were paid: always sent, empty when there were none. */
   bonuses: BonusRecord[];
+  /** A game that keeps secrets: what the seats answered in secret up to this round, for a replay. Left out for any other game. */
+  secrets?: SecretAnswer[];
   records: {
     longestShot?: RecordReport;
     fastestKill?: RecordReport;

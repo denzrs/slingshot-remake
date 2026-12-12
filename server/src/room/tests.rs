@@ -4254,7 +4254,7 @@ fn a_host_changes_a_room_to_a_mode_that_keeps_secrets_only_when_everybody_at_the
 }
 
 #[tokio::test]
-async fn a_game_that_keeps_secrets_is_written_down_but_never_offered_as_a_replay() {
+async fn a_game_that_keeps_secrets_is_a_replay_when_the_host_reports_what_its_seats_answered() {
     let stats = Arc::new(futures_util::FutureExt::now_or_never(Stats::in_memory()).unwrap());
     let (mut rooms, _id, [mut host_rx, ..]) = secret_table(Some(stats.clone()));
     // A client that logs its placements (as the game's does): the game is not marked unreplayable for lack of them.
@@ -4263,17 +4263,61 @@ async fn a_game_that_keeps_secrets_is_written_down_but_never_offered_as_a_replay
     rooms.handle(1, &turn);
     assert!(drain_json(&mut host_rx).is_empty());
     written(&stats, "stat_turns", 3).await;
-    // The turn is in the statistics (scores, shots: what every client saw), and the game is marked as no replay at once.
-    assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 1);
-    // The same for the rounds that follow, and a plain game next to it stays as it was.
+    // A turn alone does not keep the game from being a replay, and no answer is written before the round is reported.
+    assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 0);
+    assert_eq!(stats.count("stat_secrets").await, 0);
+    // The round's report carries the answers: they are written down in the order they came, with the moment each came at.
+    let mut round = round_report_message(1, 3);
+    round["turns"] = json!(1);
+    round["secrets"] = json!([
+        {"round": 1, "turn": 1, "player": 2, "when": "aiming", "value": 7},
+        {"round": 1, "turn": 1, "player": 1, "when": "flight", "at": 12, "value": {"pick": [3, 4]}},
+    ]);
+    rooms.handle(1, &round);
+    // The other rounds of the rules (five) went off without a shot, and had nothing answered.
+    for n in 2..=5 {
+        let mut quiet = round_report_message(n, 3);
+        quiet["turns"] = json!(0);
+        quiet["secrets"] = json!([]);
+        rooms.handle(1, &quiet);
+    }
+    written(&stats, "stat_rounds", 5).await;
+    written(&stats, "stat_secrets", 2).await;
+    assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 0);
+    let replay = stats
+        .replay(&stats.only_match_id().await)
+        .await
+        .unwrap()
+        .expect("a whole game");
+    assert_eq!(
+        replay["secrets"],
+        json!([
+            {"round": 1, "turn": 1, "player": 2, "when": "aiming", "value": 7},
+            {"round": 1, "turn": 1, "player": 1, "when": "flight", "at": 12, "value": {"pick": [3, 4]}},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_game_that_keeps_secrets_without_its_answers_is_written_down_but_not_offered_as_a_replay()
+{
+    let stats = Arc::new(futures_util::FutureExt::now_or_never(Stats::in_memory()).unwrap());
+    let (mut rooms, _id, _rx) = secret_table(Some(stats.clone()));
+    // A host that says nothing of what its seats answered (an old one, or a game with more answers than a report carries).
     rooms.handle(1, &round_report_message(1, 3));
     written(&stats, "stat_rounds", 1).await;
     assert_eq!(stats.count("stat_matches WHERE replayable = 0").await, 1);
+    assert_eq!(stats.count("stat_secrets").await, 0);
+}
+
+#[tokio::test]
+async fn a_game_that_keeps_no_secrets_keeps_none_even_when_the_host_sends_some() {
     let (mut plain, plain_stats, [_h, _g]) = running_game_with_stats();
-    let mut turn = turn_report_message(1, 1, 2);
-    turn["placements"] = json!([]);
-    plain.handle(1, &turn);
-    written(&plain_stats, "stat_turns", 2).await;
+    let mut round = round_report_message(1, 2);
+    round["secrets"] = json!([{"round": 1, "turn": 1, "player": 1, "when": "aiming", "value": 7}]);
+    plain.handle(1, &round);
+    written(&plain_stats, "stat_rounds", 1).await;
+    assert_eq!(plain_stats.count("stat_secrets").await, 0);
     assert_eq!(
         plain_stats.count("stat_matches WHERE replayable = 0").await,
         0

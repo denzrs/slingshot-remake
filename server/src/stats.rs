@@ -47,7 +47,7 @@ const FAVORITES_IGNORE: [&str; 3] = ["rounds", "betting", "chatPlayersOnly"];
 const PRUNE_INTERVAL_SECS: i64 = 6 * 60 * 60;
 const DAY_SECS: i64 = 24 * 60 * 60;
 
-const SCHEMA: [&str; 16] = [
+const SCHEMA: [&str; 17] = [
     // What the statistics remember between runs: the key their players are hashed with.
     "CREATE TABLE IF NOT EXISTS stat_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     // One row per round. `match_id` is random per game and `room_id` random per room; neither is reused.
@@ -218,6 +218,21 @@ const SCHEMA: [&str; 16] = [
          step     INTEGER,
          PRIMARY KEY (match_id, n)
      )",
+    // One row per secret answer of a seat in a game that keeps secrets, in the order the host heard it (`n` counts them in the game).
+    // Written with the report of the round it came in, when the round is over, never before: it is what a replay gives the game's mode
+    // again. Kept as long as the rows above, and read only for a game that is over.
+    "CREATE TABLE IF NOT EXISTS stat_secrets (
+         match_id TEXT    NOT NULL,
+         n        INTEGER NOT NULL,
+         at       INTEGER NOT NULL,
+         round    INTEGER NOT NULL,
+         turn     INTEGER NOT NULL,
+         seat     INTEGER NOT NULL,
+         moment   TEXT    NOT NULL,
+         step     INTEGER,
+         value    TEXT    NOT NULL,
+         PRIMARY KEY (match_id, n)
+     )",
     // One row per day: rounds played, and the points the seats earned (each round adds what the scores rose by,
     // betting left out, so the day's total is a plain sum). Kept as long as the rows above, and quick to read.
     "CREATE TABLE IF NOT EXISTS stat_days (
@@ -284,6 +299,10 @@ const INSERT_SEAT_CHANGE: &str =
     "INSERT INTO stat_seat_changes (match_id, n, at, round, turn, seat, change, moment, step)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
 
+const INSERT_SECRET: &str =
+    "INSERT INTO stat_secrets (match_id, n, at, round, turn, seat, moment, step, value)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+
 const INSERT_TURN: &str = "INSERT INTO stat_turns (
          match_id, round, turn, seat, at, player, cpu, alive, score)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
@@ -311,6 +330,7 @@ const PRUNE_DAY_PLAYERS: &str = "DELETE FROM stat_day_players WHERE day < date(?
 
 const PRUNE_PLACEMENTS: &str = "DELETE FROM stat_placements WHERE at < ?1";
 const PRUNE_SEAT_CHANGES: &str = "DELETE FROM stat_seat_changes WHERE at < ?1";
+const PRUNE_SECRETS: &str = "DELETE FROM stat_secrets WHERE at < ?1";
 const PRUNE_MATCHES: &str = "DELETE FROM stat_matches WHERE at < ?1";
 const PRUNE_TURNS: &str = "DELETE FROM stat_turns WHERE at < ?1";
 const PRUNE_SHOTS: &str = "DELETE FROM stat_shots WHERE at < ?1";
@@ -956,6 +976,36 @@ impl Store {
             }
         }
 
+        if let Some(secrets) = report.secrets.as_ref().filter(|list| !list.is_empty()) {
+            // Numbered on from the last, as the changes at the table are (pruning may have taken the first rows already).
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT COALESCE(MAX(n), 0) FROM stat_secrets WHERE match_id = ?1",
+                    (facts.match_id.clone(),),
+                )
+                .await?;
+            let before: i64 = match rows.next().await? {
+                Some(row) => row.get(0)?,
+                None => 0,
+            };
+            drop(rows);
+            for (i, answer) in secrets.iter().enumerate() {
+                let row = vec![
+                    Sql::Text(facts.match_id.clone()),
+                    Sql::Integer(before + i as i64 + 1),
+                    Sql::Integer(at),
+                    Sql::Integer(report.round),
+                    Sql::Integer(answer.turn),
+                    Sql::Integer(answer.seat as i64),
+                    Sql::Text(answer.when.into()),
+                    optional(answer.at),
+                    Sql::Text(answer.value.to_string()),
+                ];
+                self.conn.execute(INSERT_SECRET, row).await?;
+            }
+        }
+
         let who = self.who(facts);
         for (seat, (sitter, ship)) in facts.seats.iter().zip(&report.seats).enumerate() {
             if sitter.occupant == Occupant::Empty {
@@ -1083,6 +1133,7 @@ impl Store {
         self.conn.execute(PRUNE_BONUSES, (cutoff,)).await?;
         self.conn.execute(PRUNE_PLACEMENTS, (cutoff,)).await?;
         self.conn.execute(PRUNE_SEAT_CHANGES, (cutoff,)).await?;
+        self.conn.execute(PRUNE_SECRETS, (cutoff,)).await?;
         self.conn.execute(PRUNE_MATCHES, (cutoff,)).await?;
         self.conn.execute(PRUNE_SHOTS, (cutoff,)).await?;
         self.conn.execute(PRUNE_TURNS, (cutoff,)).await?;
@@ -1593,6 +1644,31 @@ impl Store {
             seat_changes.push(change);
         }
         drop(rows);
+        // What the seats of a game that keeps secrets answered, in the order the host heard it. The game is over by now (a replay
+        // is offered for a whole game only), so nothing is shown before the mode has had its say.
+        let mut secrets: Vec<Value> = Vec::new();
+        let mut rows = self
+            .replay_reader
+            .query(
+                "SELECT round, turn, seat, moment, step, value FROM stat_secrets
+                 WHERE match_id = ?1 ORDER BY n",
+                (match_id.to_string(),),
+            )
+            .await?;
+        while let Some(row) = rows.next().await? {
+            let mut answer = serde_json::json!({
+                "round": row.get::<i64>(0)?,
+                "turn": row.get::<i64>(1)?,
+                "player": row.get::<i64>(2)?,
+                "when": row.get::<String>(3)?,
+                "value": serde_json::from_str::<Value>(&row.get::<String>(5)?).unwrap_or(Value::Null),
+            });
+            if let Ok(step) = row.get::<i64>(4) {
+                answer["at"] = Value::from(step);
+            }
+            secrets.push(answer);
+        }
+        drop(rows);
         // The rounds the room skipped by vote: they end after their last turn.
         let mut skipped: Vec<i64> = Vec::new();
         let mut rows = self
@@ -1627,6 +1703,9 @@ impl Store {
         if !seat_changes.is_empty() {
             replay["seatChanges"] = Value::from(seat_changes);
         }
+        if !secrets.is_empty() {
+            replay["secrets"] = Value::from(secrets);
+        }
         Ok(Some(replay))
     }
 
@@ -1642,6 +1721,25 @@ impl Store {
             Ok(removed) => info!(removed, "stats pruned"),
             Err(err) => warn!(%err, "stats prune failed"),
         }
+    }
+
+    /// The id of the one match written down (for a test that asks for its replay).
+    #[cfg(test)]
+    pub(crate) async fn only_match_id(&self) -> String {
+        let mut rows = self
+            .conn
+            .query("SELECT match_id FROM stat_matches", ())
+            .await
+            .unwrap();
+        let id = rows
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .get::<String>(0)
+            .unwrap();
+        assert!(rows.next().await.unwrap().is_none(), "one match only");
+        id
     }
 
     #[cfg(test)]
@@ -1661,7 +1759,8 @@ const QUEUE: usize = 1024;
 
 /// A report on its way to the writer, with what the relay knows about its room.
 pub enum Job {
-    Round(RoundFacts, RoundReport),
+    /// Boxed: it is by far the largest, and most jobs are not rounds.
+    Round(RoundFacts, Box<RoundReport>),
     Turn(RoundFacts, TurnReport),
     /// A person at the table dropped out, came back or left.
     Seat(RoundFacts, SeatReport),
@@ -2031,7 +2130,7 @@ mod tests {
     }
 
     fn round_job(ip: [u8; 4], n: i64) -> Job {
-        Job::Round(facts(ip, "ann"), round(n))
+        Job::Round(facts(ip, "ann"), Box::new(round(n)))
     }
 
     fn turn_job(ip: [u8; 4], n: i64, t: i64) -> Job {
@@ -2550,6 +2649,56 @@ mod tests {
         assert!(stats.overview().await.unwrap().games[0].replay);
     }
 
+    #[tokio::test]
+    async fn a_replay_hands_back_what_the_seats_answered_in_secret_in_the_order_it_was_heard() {
+        let stats = Stats::in_memory().await;
+        let ann = [10, 0, 0, 1];
+        stats.record(&turn_job(ann, 1, 1)).await.unwrap();
+        stats.record(&turn_job(ann, 1, 2)).await.unwrap();
+        let mut report = round(1);
+        report.secrets = crate::report::parse_round_report(&json!({
+            "round": 1, "title": "hit", "survivor": 1, "team": null, "seconds": 1.0, "planets": 1,
+            "players": [
+                {"score": 0, "shots": 0, "kills": 0, "swingbys": 0, "grazes": 0, "ownGoals": 0, "pickups": 0, "saves": 0, "alive": false},
+                {"score": 0, "shots": 0, "kills": 0, "swingbys": 0, "grazes": 0, "ownGoals": 0, "pickups": 0, "saves": 0, "alive": true},
+            ],
+            "records": {},
+            "secrets": [
+                {"round": 1, "turn": 2, "player": 1, "when": "between", "value": "stay"},
+                {"round": 1, "turn": 1, "player": 0, "when": "flight", "at": 40, "value": [1, 2]},
+            ],
+        }))
+        .unwrap()
+        .secrets;
+        stats
+            .record(&Job::Round(facts(ann, "ann"), Box::new(report)))
+            .await
+            .unwrap();
+        let replay = stats
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
+        assert_eq!(
+            replay["secrets"],
+            json!([
+                {"round": 1, "turn": 2, "player": 1, "when": "between", "value": "stay"},
+                {"round": 1, "turn": 1, "player": 0, "when": "flight", "at": 40, "value": [1, 2]},
+            ])
+        );
+        // A game that kept none says nothing of them.
+        let plain = Stats::in_memory().await;
+        plain.record(&turn_job(ann, 1, 1)).await.unwrap();
+        plain.record(&turn_job(ann, 1, 2)).await.unwrap();
+        plain.record(&round_job(ann, 1)).await.unwrap();
+        let replay = plain
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
+        assert!(replay.get("secrets").is_none());
+    }
+
     fn seat_job(ip: [u8; 4], message: Value) -> Job {
         Job::Seat(
             facts(ip, "ann"),
@@ -2704,7 +2853,7 @@ mod tests {
         stats.record(&turn_job(ann, 1, 1)).await.unwrap();
         stats.record(&turn_job(ann, 1, 2)).await.unwrap();
         stats
-            .record(&Job::Round(facts(ann, "ann"), vague))
+            .record(&Job::Round(facts(ann, "ann"), Box::new(vague)))
             .await
             .unwrap();
         assert!(!stats.overview().await.unwrap().games[0].replay);
@@ -2905,7 +3054,7 @@ mod tests {
         report.tips = parse_round_report(&sent).unwrap().tips;
         assert_eq!(report.tips.len(), 6);
         stats
-            .record(&Job::Round(facts([10, 0, 0, 1], "ann"), report))
+            .record(&Job::Round(facts([10, 0, 0, 1], "ann"), Box::new(report)))
             .await
             .unwrap();
         assert_eq!(stats.count("stat_tips").await, 6);

@@ -15,7 +15,7 @@ import { generateWorld } from '../sim/world';
 import { ruleObjectGenerators, type ObjectGenerator } from '../sim/objects';
 import { ShotLog } from './shotLog';
 import { NEAR_MISS_GAP, type BanterCue } from './banter';
-import { type ReplayTurn, type SeatChange, type SeatChangeKind, type SeatChangeWhen } from './replay';
+import { MAX_SECRET_ANSWERS, type ReplayTurn, type SeatChange, type SeatChangeKind, type SeatChangeWhen, type SecretAnswer } from './replay';
 import { Crowd } from './crowd';
 import { Killcam } from './killcam';
 import { BetBook, stakeOptions, type SettledBet, type StakeOption } from './bets';
@@ -247,6 +247,7 @@ export abstract class Match {
       removePlayer: (id) => this.removePlayer(id),
       setAway: (id, away) => this.setAway(id, away),
       placeLogged: (placement) => this.power.placeLogged(placement),
+      hearSecret: (seat, value) => this.receiveSecret(seat, value),
       splitInFlight: (player) => this.power.splitInFlight(player),
       skipRound: () => this.skipRound(),
       advance: () => this.advance(),
@@ -402,9 +403,42 @@ export abstract class Match {
    * Host: the secret answer of `seat`, a person at the table (the host's own comes here too, straight from `sendSecret`). Nobody else was
    * told it was sent. The value is whatever the seat's screen gave `sendSecret`: check its shape, and whether this seat may answer now.
    * The host decides the order simultaneous answers take effect in, by the order they arrive here; keep the answers, then act on them
-   * at a turn boundary the match decides (no clock of its own), so the match stays a function of the seed, the rules and what was sent.
+   * at a turn boundary the match decides (no clock of its own), so the match stays a function of the seed, the rules and what was sent: a replay
+   * calls this again with the recorded answers (`hearSecret` notes them), and the game must come out the same.
    */
   receiveSecret(_seat: number, _value: unknown): void {}
+
+  /** Host: the answers heard since the last round was reported, with the moment each came at (see `takeSecrets`). */
+  private secretLog: SecretAnswer[] = [];
+  /** More answers came than a report carries: the recording is missing some, so none is reported and the game is not offered as a replay. */
+  private secretsLost = false;
+
+  /**
+   * Host: a seat's answer has arrived. It goes to the mode (`receiveSecret`) and into the recording, with the moment it came at: a replay has
+   * no seat to hear it from. Nothing leaves the host here; `takeSecrets` hands the answers of a round over when the round is over.
+   */
+  hearSecret(seat: number, value: unknown): void {
+    this.noteSecret(seat, value);
+    this.receiveSecret(seat, value);
+  }
+
+  private noteSecret(player: number, value: unknown): void {
+    const at = this.momentNow();
+    if (!at || this.replaying) return;
+    if (this.secretLog.length >= MAX_SECRET_ANSWERS) this.secretsLost = true;
+    else this.secretLog.push({ ...at, player, value });
+  }
+
+  /**
+   * Host, at a round's end: the answers of the seats up to this round for the round report, which the relay writes down for the replay, and the
+   * log is emptied. By then the mode has shown what it means to show; the relay never has an answer before. Answers heard between two rounds belong
+   * to the next. `undefined` when the log overran (the game is then not offered as a replay). The net layer asks only for a mode that keeps secrets.
+   */
+  takeSecrets(round: number): SecretAnswer[] | undefined {
+    const taken = this.secretLog.filter((a) => a.round <= round);
+    this.secretLog = this.secretLog.filter((a) => a.round > round);
+    return this.secretsLost ? undefined : taken;
+  }
 
   /** Online: where this screen's secret goes (set by the net layer: to the host, or, on the host, to `receiveSecret`). */
   secretOut: ((value: unknown) => void) | null = null;
@@ -1129,6 +1163,8 @@ export abstract class Match {
     this.rng = createRng(seed ^ 0x4f1bbcdc);
     this.cpu.newMatch();
     this.ledger.newMatch();
+    this.secretLog = [];
+    this.secretsLost = false;
     const seats = this.options.seats ?? this.settings.seats;
     const taken = seats.flatMap((seat, i) => (seat === 'off' ? [] : [{ seat: i, kind: seat }]));
     const teams = this.attract ? null : (this.options.teams ?? seatTeamsFor(this.settings, taken.map((s) => s.seat)));
@@ -1473,13 +1509,21 @@ export abstract class Match {
 
   /** The room's news about a seat goes into the recording, with the moment it came at: a replay has no room to hear it from. */
   private noteSeatChange(player: number, change: SeatChangeKind): void {
-    // Once the game is over there is no turn left for it to change.
-    if (this.replaying || this.phase === 'gameOver' || (this.phase === 'killcam' && this.killcam.active?.returnTo === 'gameOver')) return;
-    // The turn it belongs to: the one in the air, the one being aimed, or the next one to go off. It need not ever go off.
+    const at = this.momentNow();
+    if (!at || this.replaying) return;
+    for (const listener of this.seatListeners) listener({ ...at, player, change });
+  }
+
+  /**
+   * The moment news from the room (a seat's change, a secret answer) comes at, as a recording numbers it: the turn it belongs to (the one in the
+   * air, the one being aimed, or the next one to go off; it need not ever go off) and where in it. Null once the game is over: there is no turn
+   * left for it to change.
+   */
+  private momentNow(): { round: number; turn: number; when: SeatChangeWhen; at?: number } | null {
+    if (this.phase === 'gameOver' || (this.phase === 'killcam' && this.killcam.active?.returnTo === 'gameOver')) return null;
     const when: SeatChangeWhen = this.phase === 'flying' ? 'flight' : this.phase === 'aiming' ? 'aiming' : 'between';
-    const at = when === 'flight' ? { round: this.round, turn: this.shotLog.turn } : when === 'aiming' ? { round: this.round, turn: this.shotLog.turn + 1 } : this.nextTurnKey();
-    const step = when === 'flight' ? { at: this.volley?.steps ?? 0 } : {};
-    for (const listener of this.seatListeners) listener({ ...at, player, change, when, ...step });
+    const key = when === 'flight' ? { round: this.round, turn: this.shotLog.turn } : when === 'aiming' ? { round: this.round, turn: this.shotLog.turn + 1 } : this.nextTurnKey();
+    return when === 'flight' ? { ...key, when, at: this.volley?.steps ?? 0 } : { ...key, when };
   }
 
   /**

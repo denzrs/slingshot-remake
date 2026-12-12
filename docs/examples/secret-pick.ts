@@ -82,7 +82,7 @@ export default defineExtension({
     title: { de: 'Geheime Zahl', en: 'Secret pick' },
     hint: { de: 'Jede Person wählt eine Zahl, die erst nach dem Zug aufgedeckt wird', en: 'Everyone picks a number that is shown after the turn' },
     family: 'classic',
-    // Online, only clients that can keep a seat's part of the state to itself are let into the room, and the game is not offered as a replay.
+    // Online, only clients that can keep a seat's part of the state to itself are let into the room, and the host reports each answer with its round, so the game is a replay that gives them to `receiveSecret` again.
     secret: true,
     create: (settings, options) => new SecretPickMatch(settings, options),
   }],

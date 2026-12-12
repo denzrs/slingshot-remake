@@ -4,7 +4,7 @@ import { registeredGameModes, registeredSecretModes } from '../sim/modes';
 import { registeredBonuses } from '../game/bonuses';
 import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
 import { registeredPowerUps } from '../sim/powerups';
-import type { ReplayTurn, SeatChange } from '../game/replay';
+import type { ReplayTurn, SeatChange, SecretAnswer } from '../game/replay';
 import type { Avatar } from '../data/avatars';
 import type { Emblem } from '../data/emblems';
 import type { DailyShot } from '../sim/challenge';
@@ -288,6 +288,8 @@ export interface StatsReplay {
   skipped?: number[];
   /** Who dropped out, came back or left, in the order it came; absent when nobody did. */
   seatChanges?: SeatChange[];
+  /** What the seats of a game that keeps secrets answered, in the order the host heard it; absent otherwise. */
+  secrets?: SecretAnswer[];
   /** What the table had in common that the rules do not say (`game_start`'s `bonuses`, `planetStyles`, `sunKinds`); absent for a game of the game's own. */
   bonuses?: string[];
   planetStyles?: string[];
@@ -485,7 +487,7 @@ export type ServerMessage =
  * by hand: a test notices when the wire changed (the messages, the state patches, the rules) and `npm run protocol` raises it here, in
  * `server/src/protocol.rs` and in `server/protocol-contract.json`.
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /**
  * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)

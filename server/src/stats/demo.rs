@@ -15,8 +15,9 @@ use crate::report::{
 
 use super::{now_unix, Job, Occupant, RoundFacts, SeatFacts, Stats, DAY_SECS};
 
-const DEMO_TABLES: [&str; 13] = [
+const DEMO_TABLES: [&str; 14] = [
     "stat_bonuses",
+    "stat_secrets",
     "stat_tips",
     "stat_placements",
     "stat_seat_changes",
@@ -104,8 +105,11 @@ impl Stats {
                         .await?;
                     }
                     let report = demo_round(index, round, team_mode, false);
-                    self.record_at(&Job::Round(facts.clone(), report), at + round * 5 * 60)
-                        .await?;
+                    self.record_at(
+                        &Job::Round(facts.clone(), Box::new(report)),
+                        at + round * 5 * 60,
+                    )
+                    .await?;
                 }
 
                 // The sample shots and rounds are useful for the charts and facts, but they do not
@@ -463,6 +467,7 @@ fn demo_round(index: usize, round: i64, team_mode: bool, local: bool) -> RoundRe
         turns: Some(2),
         tips,
         bonuses: Some(bonuses),
+        secrets: None,
         records,
     }
 }

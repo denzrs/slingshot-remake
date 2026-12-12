@@ -752,7 +752,11 @@ export class MultiplayerSession {
     if (this.isHost) {
       match.on((event) => {
         this.pendingEvents.push(event);
-        if (event.type === 'roundEnd') this.send({ type: 'round_stats', ...roundReport(match) });
+        if (event.type === 'roundEnd') {
+          // A game that keeps secrets also tells what its seats answered, now that the round has shown what the mode means to show.
+          const secrets = this.secretMode ? match.takeSecrets(match.round) : undefined;
+          this.send({ type: 'round_stats', ...roundReport(match), ...(secrets ? { secrets } : {}) });
+        }
         // A tournament's match is decided by its game: the team ahead wins (on a tie, the ranking's first).
         if (event.type === 'gameOver' && this.room?.tournament) {
           const team = match.teamRanking()[0]?.team;
@@ -830,7 +834,7 @@ export class MultiplayerSession {
     const match = this.match;
     if (!match || !this.isHost || !Number.isInteger(message.from) || !match.players[message.from]) return;
     try {
-      match.receiveSecret(message.from, message.value);
+      match.hearSecret(message.from, message.value);
     } catch (error) {
       console.error('Match.receiveSecret failed:', error);
     }

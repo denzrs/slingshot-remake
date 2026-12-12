@@ -634,7 +634,7 @@ impl RoomManager {
 
     /// The host says how a round went. It is written down once per round, in order.
     pub(super) fn report_round(&mut self, conn: u64, report: Parsed<RoundReport>) {
-        let Some(report) = self.accept(conn, report) else {
+        let Some(mut report) = self.accept(conn, report) else {
             return;
         };
         let Some((room_id, reporting)) =
@@ -650,8 +650,13 @@ impl RoomManager {
         room.reported_round = report.round;
         room.scores = report.seats.iter().map(|seat| seat.score).collect();
         let tournament = room.tournament.as_ref().map(|m| m.code.clone());
-        // The same as for a turn: a game that keeps secrets is no replay, even when it has no turn to report.
-        let withhold = room.secret && !room.seat_change_lost;
+        // A game that keeps secrets is flown again with what its seats answered. The host reports that with the round, once the mode has
+        // shown what it means to show, so no answer is held here before: a host that leaves it out (an old one, or a game with more
+        // answers than a report carries) makes it no replay. Any other game has none to keep.
+        let withhold = room.secret && report.secrets.is_none() && !room.seat_change_lost;
+        if !room.secret {
+            report.secrets = None;
+        }
         // Queued for the writer: the dispatch is synchronous, the database is not.
         if let Some(Reporting { stats, facts, host }) = reporting {
             if stats.admit(host, report.rows(), std::time::Instant::now()) {
@@ -659,7 +664,7 @@ impl RoomManager {
                     room.seat_change_lost = true;
                     stats.submit(Job::Unreplayable(facts.clone()));
                 }
-                stats.submit(Job::Round(facts, report));
+                stats.submit(Job::Round(facts, Box::new(report)));
             }
         }
         // A match's round is news for its whole tournament: the arena shows how it stands.
@@ -689,15 +694,8 @@ impl RoomManager {
             return;
         }
         room.reported_turn = (report.round, report.turn);
-        // A game that keeps secrets is not offered as a replay: it is flown again from the seed, the rules and the shots, and what a
-        // seat answered in secret is none of them. The reports hold only what every client saw.
-        let withhold = room.secret && !room.seat_change_lost;
         if let Some(Reporting { stats, facts, host }) = reporting {
             if stats.admit(host, report.rows(), std::time::Instant::now()) {
-                if withhold {
-                    room.seat_change_lost = true;
-                    stats.submit(Job::Unreplayable(facts.clone()));
-                }
                 stats.submit(Job::Turn(facts, report));
             }
         }

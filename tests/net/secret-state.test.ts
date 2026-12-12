@@ -13,6 +13,8 @@ import { packWireMessage, unpackWireMessage } from '../../src/net/messagepack';
 import { MultiplayerSession, type NetMatch, type Transport } from '../../src/net/multiplayer';
 import { withProtocol, type RoomRules, type ServerMessage } from '../../src/net/net';
 import { turnReport } from '../../src/game/roundReport';
+import { netMatch } from '../../src/net/netMatch';
+import { StatsBoard } from '../../src/net/statsBoard';
 
 /**
  * A mode that keeps part of its state for one seat, played through the real relay: the host, two seats and the stands, each its own
@@ -220,7 +222,10 @@ describe('a mode that keeps secrets, through the relay', () => {
     for (let i = 0; i < 4; i++) { tick(); await new Promise((resolve) => setTimeout(resolve, 15)); }
     const both = [{ seat: 1, pick: 4 }, { seat: 2, pick: 9 }];
     await until(() => [anna, ben, fan].every((seat) => seat.match().snapshot().revealed?.length === 2), 'the reveal everywhere');
-    for (const seat of [anna, ben, fan]) expect(seat.match().snapshot().revealed).toEqual(both);
+    // The order is the host's: the one in which the answers reached it, which two connections do not fix.
+    const bySeat = (picks: { seat: number; pick: number }[] | undefined) => [...(picks ?? [])].sort((a, b) => a.seat - b.seat);
+    for (const seat of [anna, ben, fan]) expect(bySeat(seat.match().snapshot().revealed)).toEqual(both);
+    expect(fan.match().snapshot().revealed).toEqual(host.match().snapshot().revealed);
     // The part is gone from the seats: the host sent each `null` once.
     await until(() => anna.match().ownPick === null && ben.match().ownPick === null, 'the parts to be taken away');
     expect(anna.link.messages.filter((message) => message.type === 'seat_state').at(-1)).toMatchObject({ seat: 1, state: null });
@@ -239,6 +244,62 @@ describe('a mode that keeps secrets, through the relay', () => {
     expect(JSON.stringify(report)).not.toMatch(/"pick"/);
     expect(hasKey(host.match().snapshot(), 'mine')).toBe(false);
   });
+
+  it('is a replay once the game is over: the answers the host heard come back from the relay for the mode to take in again', async () => {
+    const { host, anna, ben, tick } = await table();
+    const match = host.match();
+    const board = (): StatsBoard => new StatsBoard(() => { const link = new Link(); link.setAddress(relayUrl); return link; });
+    const known = new Set((await board().overview()).games.map((g) => g.id));
+    // The seats answer once a turn, while it is being aimed; the host aims for all of them, as the other relay tests do.
+    const answered = new Set<string>();
+    const given: { player: number; value: number }[] = [];
+    for (let i = 0; i < 60_000 && match.phase !== 'gameOver'; i++) {
+      if (match.phase === 'aiming' && !answered.has(`${match.round}:${match.shotLog.turn}`)) {
+        answered.add(`${match.round}:${match.shotLog.turn}`);
+        const value = (answered.size % 9) + 1;
+        const [who, seat] = answered.size % 2 ? [1, anna] : [2, ben];
+        if (seat.match().pick(value)) given.push({ player: who, value });
+      }
+      for (const p of match.players) {
+        if (p.cpu || !match.canAim(p.id)) continue;
+        match.setPlayerAim(p.id, 20 + ((i * 37 + p.id * 91) % 120), 40 + ((i * 13 + p.id * 29) % 50));
+        match.commitPlayer(p.id);
+      }
+      match.update(1 / 30);
+      tick();
+      if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();
+      if (i % 100 === 99) await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(match.phase).toBe('gameOver');
+    expect(given.length).toBeGreaterThan(2);
+    // The relay writes behind a queue: ask until the game is on the list and flyable.
+    let game;
+    for (let i = 0; i < 100 && !game; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      game = (await board().overview()).games.find((g) => g.replay && !known.has(g.id));
+    }
+    expect(game, 'the game is a replay: its host told the relay what its seats answered').toBeDefined();
+    const data = await board().replay(game!.id);
+    expect(data).not.toBeNull();
+    // What the host heard is in it, as the seats sent it. Not every answer: the host's loop runs ahead of the sockets, so some reach it
+    // after the game, and the order is that of arrival, which two connections do not fix.
+    const recorded = data!.secrets!.map((a) => `${a.player}:${a.value}`);
+    expect(recorded.length).toBeGreaterThan(0);
+    const unused = given.map((a) => `${a.player}:${a.value}`);
+    for (const answer of recorded) {
+      const at = unused.indexOf(answer);
+      expect(at, `answer ${answer} was sent by a seat`).toBeGreaterThanOrEqual(0);
+      unused.splice(at, 1);
+    }
+    // Each has a place in the game: a turn of a round of the rules, and a moment.
+    for (const a of data!.secrets!) expect(a).toMatchObject({ round: expect.any(Number), turn: expect.any(Number), when: expect.stringMatching(/^(flight|aiming|between)$/) });
+    // And the mode takes them in again: the replay flies to the same end.
+    const again = netMatch({ ...data!, players: data!.seats }, DEFAULT_SETTINGS, { script: { turns: data!.turns, skipped: data!.skipped, seatChanges: data!.seatChanges, secrets: data!.secrets } })!;
+    for (let i = 0; i < 60_000 && again.replayState === 'playing' && again.phase !== 'gameOver'; i++) again.update(1 / 30);
+    expect(again.replayState).not.toBe('drifted');
+    expect(again.phase).toBe('gameOver');
+    expect(again.players.map((p) => Math.round(p.score))).toEqual(match.players.map((p) => Math.round(p.score)));
+  }, 120_000);
 
   it('keeps a client that cannot keep a mode\'s secrets out of its room, at a seat and in the stands', async () => {
     const [host, old] = [await connect(), await connect((address) => address.searchParams.delete('s'))];

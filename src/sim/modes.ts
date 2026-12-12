@@ -36,7 +36,7 @@ export interface GameModeInfo {
   art?: GameMode;
   /**
    * The mode keeps part of its state for one seat (`seatState`, `receiveSecret` on the match; see `docs/extensions.md`, "Secret state"). Online
-   * only a client that says so is let into such a room, and the game is not offered as a replay. Off by default: a mode without it plays,
+   * only a client that says so is let into such a room, and the host reports what the seats answered with each round, for the replay. Off by default: a mode without it plays,
    * and is sent, as every mode did.
    */
   secret?: boolean;

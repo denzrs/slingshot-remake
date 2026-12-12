@@ -68,6 +68,25 @@ export interface SeatChange {
   at?: number;
 }
 
+/**
+ * What a seat answered in secret (`Match.receiveSecret`), as the host heard it: a replay has no seat to hear it from, and it is no shot.
+ * It names the moment it came at as a change at the table does. The host reports the answers of a round when the round is over, so
+ * nothing is on the relay before the mode has had its turn to show it.
+ */
+export interface SecretAnswer {
+  round: number;
+  turn: number;
+  player: number;
+  /** What the seat's screen gave `sendSecret`: JSON, at most `MAX_SECRET_BYTES`. */
+  value: unknown;
+  when: SeatChangeWhen;
+  /** For `flight`: the physics step of the flight it came at. */
+  at?: number;
+}
+
+/** The answers a round report carries, at most; a game that has more is not offered as a replay. */
+export const MAX_SECRET_ANSWERS = 256;
+
 /** One turn (one volley): the placements made before it, and the shots that went off. A turn nobody shot in is empty. */
 export interface ReplayTurn {
   round: number;
@@ -82,6 +101,8 @@ export interface ReplayScript {
   skipped?: number[];
   /** The changes at the table, in the order they came. Absent when there were none, and from a client that did not record them. */
   seatChanges?: SeatChange[];
+  /** The secret answers of the seats, in the order the host heard them. Absent when there were none, and for a game that keeps no secrets. */
+  secrets?: SecretAnswer[];
 }
 
 export const replayKey = (round: number, turn: number): string => `${round}:${turn}`;
