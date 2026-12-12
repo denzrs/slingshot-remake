@@ -250,7 +250,7 @@ Objects belong to the world the host makes from the seed, and every client flies
 
 ## Game modes of your own
 
-`gameModes: [mode]` adds games like Classic, Event Horizon and the Solar System, named `<extension id>:<id>` (`double-stakes:stakes`). A mode has a `title` and a `hint` in both languages, a `family` (the game's own mode it is built on: `classic`, `solar` or `horizon`), an optional `art` (whose picture stands for it, the family's by default) and `create(settings, options)`, which returns a **subclass of the family's match** (`ClassicMatch`, `SolarMatch`, `HorizonMatch`); `createMatch` calls `newMatch` itself. The family is what the rules page, the presets and the pictures are: a mode plays Classic's rules or the Solar System's, and an extension changes what is scored and how a round goes, never how a shot flies (the same decision as for mechanics). `createMatch` refuses a match that is not of its family.
+`gameModes: [mode]` adds games like Classic, Event Horizon and the Solar System, named `<extension id>:<id>` (`double-stakes:stakes`). A mode has a `title` and a `hint` in both languages, a `family` (the game's own mode it is built on: `classic`, `solar` or `horizon`), an optional `art` (whose picture stands for it, the family's by default), an optional `secret: true` (the mode keeps part of its state for one seat: see [Secret state](#secret-state)) and `create(settings, options)`, which returns a **subclass of the family's match** (`ClassicMatch`, `SolarMatch`, `HorizonMatch`); `createMatch` calls `newMatch` itself. The family is what the rules page, the presets and the pictures are: a mode plays Classic's rules or the Solar System's, and an extension changes what is scored and how a round goes, never how a shot flies (the same decision as for mechanics). `createMatch` refuses a match that is not of its family.
 
 ```ts
 gameModes: [{
@@ -262,7 +262,7 @@ gameModes: [{
 }],
 ```
 
-[`double-stakes`](../src/extensions/bundled/double-stakes.ts) overrides `killPoints` and nothing else. **What a mode needs to play online:** the host runs the match and the guests rebuild it from the host's state patches (`snapshot()` / `restoreSnapshot()`, [`netsync.ts`](../src/net/netsync.ts)), so everything a guest has to see must be in the snapshot. The base match sends everything the modes share (players, world, trails, scores, power-ups, events); a mode that keeps state of its own overrides both and adds it, as `SolarMatch` does with the turn of its system. A mode with no state of its own (a scoring change, a world made another way in `startRound`: the world is in the snapshot) needs nothing. Keep the match a function of its seed, the room's rules and the turns, with no clock and no dice of its own, so a replay flies it again. `tests/game/snapshot-roundtrip.test.ts` and `tests/extensions/game-modes.test.ts` show how to test it.
+[`double-stakes`](../src/extensions/bundled/double-stakes.ts) overrides `killPoints` and nothing else. **What a mode needs to play online:** the host runs the match and the guests rebuild it from the host's state patches (`snapshot()` / `restoreSnapshot()`, [`netsync.ts`](../src/net/netsync.ts)), so everything a guest has to see must be in the snapshot. The base match sends everything the modes share (players, world, trails, scores, power-ups, events); a mode that keeps state of its own overrides both and adds it, as `SolarMatch` does with the turn of its system. A mode with no state of its own (a scoring change, a world made another way in `startRound`: the world is in the snapshot) needs nothing. Keep the match a function of its seed, the room's rules and the turns, with no clock and no dice of its own, so a replay flies it again. A mode that must keep something from the other seats, not only from the picture, uses [secret state](#secret-state). `tests/game/snapshot-roundtrip.test.ts` and `tests/extensions/game-modes.test.ts` show how to test it.
 
 **Its own HUD.** A mode that draws its own overview over the field (an `observe` layer or a match that paints itself) overrides `get ownHud(): boolean` to return `true` (the margins to keep clear of are in "Keeping clear of the HUD"). The core HUD then leaves out its top block: the round label, the twist chips, the scoreboard (or the two duel blocks) and the kill feed. Everything else stays (aim readout, notices, turn toast, skip vote, bets card, round banner and scorecard, hints, reveals, killcam, pause button). The mode has to show the scores itself from then on, because the core no longer does. The default is `false`, so a match that does not override it draws as before.
 
@@ -280,7 +280,43 @@ class MyMatch extends ClassicMatch {
 }
 ```
 
-Both change the picture on this screen only. Every client of a room still receives the same state from the host, and the hooks do not alter what is sent.
+Both change the picture on this screen only. Every client of a room still receives the same state from the host, and the hooks do not alter what is sent. When a client must not have the knowledge at all, not even in memory or in the network traffic, the mode keeps it as secret state (below).
+
+### Secret state
+
+`mayShow` and `shipVisible` decide what a screen draws. The client still has the data: whoever looks in the network traffic or in the page's memory finds it. That is fine for Dark Matter and wrong for a mode in which something has to stay secret, such as where a ship hides. A mode that registers with `secret: true` can keep a part of its state for one seat, and take a secret answer from one seat, that the relay hands to the host alone.
+
+| Hook (on the match) | Who | Says |
+| --- | --- | --- |
+| `seatState(seat): unknown` | host, every frame, for each person at the table | What `seat` alone may have, as something JSON carries, or `null` for nothing. It is sent to that seat's connection in a frame of its own, and only when it changed. A part that is made public moves into `snapshot()` and this answers `null` from then on: the seat is sent a `null` once, which takes the part away. |
+| `restoreSeatState(state)` | the seat's own guest | Puts the part back, or `null` when there is none (yet, or any more). Keep it in a field of your own. It may arrive before or after the host's snapshot, and a snapshot never needs it. |
+| `receiveSecret(seat, value)` | host | A seat's answer, in the order the host took it in. Nobody else was told it was sent. It is untrusted input: check its shape and whether `seat` may answer now. The host's own answer comes through here too. |
+| `sendSecret(value): boolean` | any seat | Sends an answer. The relay gives it to the host and to nobody else. False when it was not sent: a local game, a replay, the stands, nothing to send (`null`, `undefined`) or more than `MAX_SECRET_BYTES` (2048) of JSON. |
+
+All four default to nothing, so a mode that overrides none of them plays and is sent exactly as before. A mode that sets `secret: true` and overrides none of them is allowed too, and only changes who may sit at its table.
+
+What the mode has to get right is where the secret lives:
+
+- **Out of everything that goes to everybody.** `snapshot()`, the players, the world and the events (`emit`) are sent to every client, the stands included, and the base match puts all of `players` in the snapshot. Keep the secret in a field of your own and hand it out through `seatState`. When it is revealed, put the revealed value in `snapshot()` (public from then on) and stop returning it from `seatState`.
+- **The host knows everything.** Its match holds every seat's part, and the host's own screen can read all of it, so draw only what `this.viewer` may see. A guest holds its own part and nothing else.
+- **Reveal together, in the host's order.** Keep the answers until a boundary the match decides (the end of a turn, `onTurnEnd`) and then act on all of them. The host decides which of two answers that came at once counts first: the order `receiveSecret` was called in. The match stays a function of its seed, the rules and what was sent: no clock and no dice of its own.
+- **A replay gives the answers back.** The host notes every answer it hears with the turn and the moment it came at, as it does for a seat that drops out, and reports them after the round. A replay calls `receiveSecret(seat, value)` again at the same moment, in the same order, and everything else (the snapshot, the reveal, the score) follows from the seed, the rules, the shots and those answers: so `receiveSecret` and what acts on the answers may depend on nothing else. A replay is offered for a game that is over, so it can show every answer, also one the mode never revealed. A round may hold 256 answers: past that the game is not offered as a replay.
+- **Snapshots may lack the part.** A guest restores the host's public snapshot with or without its own part, and with the mode's own fields missing (a host of another build, the first frame, a seat that has just come back): `restoreSnapshot` must not need `restoreSeatState` first, and neither may throw on `null`.
+
+```ts
+class SecretPick extends ClassicMatch {
+  private picks = new Map<number, number>();     // host: every seat's answer, in the order it came
+  revealed: { seat: number; pick: number }[] = []; // everybody: shown at the end of the turn
+  seatState(seat: number) { const pick = this.picks.get(seat); return pick === undefined ? null : { mine: pick }; }
+  receiveSecret(seat: number, value: unknown) { if (Number.isInteger(value)) this.picks.set(seat, value as number); }
+  snapshot() { return { ...super.snapshot(), revealed: this.revealed }; }
+  private reveal() { this.revealed = [...this.picks].map(([seat, pick]) => ({ seat, pick })); this.picks.clear(); }
+}
+```
+
+[`secret-pick.ts`](examples/secret-pick.ts) is the whole mode, with the guest's half (`restoreSeatState`, `restoreSnapshot`, the seat's button calling `sendSecret`). A hide-and-seek mode is the same with a different answer: each hider's place is in a private map and returned from `seatState(hider)`, each turn's `{ stay: true }` or `{ jump: [x, y] }` comes in through `receiveSecret`, and at the end of the shot the host moves the found ships and every answer's outcome into `snapshot()` together.
+
+**Online it means:** the relay hands each seat's part to that seat's connection and to nobody else (not the other seats, not the stands, not the host's own seat, which has the match), and a secret to the host only; it keeps neither. A client says it can keep a mode's secrets (`?s=` on its address), and a room whose host's client keeps a mode's secrets is open only to clients that do, at a seat and in the stands. The others are told "This game mode keeps secrets that your version cannot hold". The stands see the public snapshot and the reveals when they are made. The statistics are written down as for any game, and a game of a secret mode is a replay too: the host reports what the seats answered with each round's report, once the round is over, and the replay gives every answer to `receiveSecret` again at the moment it came. Until the round is over the relay holds none. See [multiplayer.md](multiplayer.md#secret-state-of-game-modes).
 
 **The banner at the end of a round.** The banner that opens a round's end on the field has three texts: the title ("Niemand übrig"), the line under it (who won the round and what it paid, or that no ship survived) and the small line (the last kill). They fit the game's own rules, and a mode with other rules may need to say something else. Override `roundText(summary)` and return only what differs; a part left out stays the game's own text, and the default, `{}`, changes nothing:
 

@@ -10,6 +10,7 @@ import { createExtensionMatch } from './extension-modes';
 
 export { ChallengeMatch, ShotReplay, type ChallengeResult, type SectorResult, type ShotLog } from './challenge';
 export { ClassicMatch } from './classic';
+export { MAX_SECRET_BYTES } from './match';
 export { HorizonMatch } from './horizon';
 export { SolarMatch } from './solar';
 export * from './match';

@@ -598,6 +598,7 @@ impl RoomManager {
                 reported_round: 0,
                 reported_turn: (0, 0),
                 seat_change_lost: false,
+                secret: false,
                 tournament: Some(MatchRef {
                     code: code.to_owned(),
                     game,

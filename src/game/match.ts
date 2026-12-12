@@ -15,7 +15,7 @@ import { generateWorld } from '../sim/world';
 import { ruleObjectGenerators, type ObjectGenerator } from '../sim/objects';
 import { ShotLog } from './shotLog';
 import { NEAR_MISS_GAP, type BanterCue } from './banter';
-import { type ReplayTurn, type SeatChange, type SeatChangeKind, type SeatChangeWhen } from './replay';
+import { MAX_SECRET_ANSWERS, type ReplayTurn, type SeatChange, type SeatChangeKind, type SeatChangeWhen, type SecretAnswer } from './replay';
 import { Crowd } from './crowd';
 import { Killcam } from './killcam';
 import { BetBook, stakeOptions, type SettledBet, type StakeOption } from './bets';
@@ -33,6 +33,9 @@ import type { MatchSnapshot } from './match-types';
 
 export * from './match-types';
 import { newPlayer, atTable, shotDown, sidesOf, teamName, type Mode, type Phase, type PlayerState, type Trail, type KillRecord, type Falling, type RoundTitle, type SkipVote, type RoundSummary, type Scene, type GameEvent, type Bonus, type Mark, type MatchOptions } from './match-types';
+
+/** The most a seat's secret may be, as the JSON it is sent as; the relay turns away more (`MAX_SECRET_BYTES` in `server/src/protocol.rs`). */
+export const MAX_SECRET_BYTES = 2048;
 
 /**
  * Everything the modes share: players, rounds, scoring, CPU thinking and flying volleys.
@@ -244,6 +247,7 @@ export abstract class Match {
       removePlayer: (id) => this.removePlayer(id),
       setAway: (id, away) => this.setAway(id, away),
       placeLogged: (placement) => this.power.placeLogged(placement),
+      hearSecret: (seat, value) => this.receiveSecret(seat, value),
       splitInFlight: (player) => this.power.splitInFlight(player),
       skipRound: () => this.skipRound(),
       advance: () => this.advance(),
@@ -373,6 +377,84 @@ export abstract class Match {
   }
 
   private mayShowFailed = false;
+
+  /**
+   * Secret state, online (a mode registered with `secret: true`; `docs/extensions.md`, "Secret state"). The host's match has everything and
+   * snapshots only what every client may see. What one seat alone may know is kept out of `snapshot()` and handed over here, one part per seat:
+   * the host asks for it each frame, the relay gives it to that seat's connection and nobody else's, and that seat's `restoreSeatState` puts it back.
+   * The default has none, so a mode that overrides nothing sends nothing extra.
+   *
+   * Host: what `seat` alone may have, as something JSON can carry, or `null` for nothing. A pure function of the match, asked for every seat that
+   * is a person at the table about 30 times a second: only a change is sent. When the mode makes the part public (a reveal) it moves into
+   * `snapshot()` and this answers `null` from then on. Never put it in the players, the world or an event: those go to everybody.
+   */
+  seatState(_seat: number): unknown {
+    return null;
+  }
+
+  /**
+   * Guest: this seat's part from the host, `null` when it has none (yet, or any more). Called with every change and once at the start of a
+   * game or after a reconnect, so a mode keeps it in a field of its own and reads it from there; the host's `snapshot()` may arrive with or
+   * without it, so `restoreSnapshot` must not need it.
+   */
+  restoreSeatState(_state: unknown): void {}
+
+  /**
+   * Host: the secret answer of `seat`, a person at the table (the host's own comes here too, straight from `sendSecret`). Nobody else was
+   * told it was sent. The value is whatever the seat's screen gave `sendSecret`: check its shape, and whether this seat may answer now.
+   * The host decides the order simultaneous answers take effect in, by the order they arrive here; keep the answers, then act on them
+   * at a turn boundary the match decides (no clock of its own), so the match stays a function of the seed, the rules and what was sent: a replay
+   * calls this again with the recorded answers (`hearSecret` notes them), and the game must come out the same.
+   */
+  receiveSecret(_seat: number, _value: unknown): void {}
+
+  /** Host: the answers heard since the last round was reported, with the moment each came at (see `takeSecrets`). */
+  private secretLog: SecretAnswer[] = [];
+  /** More answers came than a report carries: the recording is missing some, so none is reported and the game is not offered as a replay. */
+  private secretsLost = false;
+
+  /**
+   * Host: a seat's answer has arrived. It goes to the mode (`receiveSecret`) and into the recording, with the moment it came at: a replay has
+   * no seat to hear it from. Nothing leaves the host here; `takeSecrets` hands the answers of a round over when the round is over.
+   */
+  hearSecret(seat: number, value: unknown): void {
+    this.noteSecret(seat, value);
+    this.receiveSecret(seat, value);
+  }
+
+  private noteSecret(player: number, value: unknown): void {
+    const at = this.momentNow();
+    if (!at || this.replaying) return;
+    if (this.secretLog.length >= MAX_SECRET_ANSWERS) this.secretsLost = true;
+    else this.secretLog.push({ ...at, player, value });
+  }
+
+  /**
+   * Host, at a round's end: the answers of the seats up to this round for the round report, which the relay writes down for the replay, and the
+   * log is emptied. By then the mode has shown what it means to show; the relay never has an answer before. Answers heard between two rounds belong
+   * to the next. `undefined` when the log overran (the game is then not offered as a replay). The net layer asks only for a mode that keeps secrets.
+   */
+  takeSecrets(round: number): SecretAnswer[] | undefined {
+    const taken = this.secretLog.filter((a) => a.round <= round);
+    this.secretLog = this.secretLog.filter((a) => a.round > round);
+    return this.secretsLost ? undefined : taken;
+  }
+
+  /** Online: where this screen's secret goes (set by the net layer: to the host, or, on the host, to `receiveSecret`). */
+  secretOut: ((value: unknown) => void) | null = null;
+
+  /**
+   * This screen's seat answers in secret: the host alone hears it. False when there is nobody to tell (a local game, the stands, a replay).
+   * `value` is JSON, at most about 2 KB.
+   */
+  sendSecret(value: unknown): boolean {
+    if (!this.secretOut || this.viewer === null || this.replaying) return false;
+    // What the relay would turn away, and what JSON cannot carry, is refused here, where the mode can hear it.
+    const json = value === undefined || value === null ? undefined : JSON.stringify(value);
+    if (json === undefined || json.length > MAX_SECRET_BYTES) return false;
+    this.secretOut(value);
+    return true;
+  }
 
   /** Told when a CPU has something to say about how a shot went. Kept off the wire: the host is the one who speaks for the CPUs. */
   onBanter(listener: (cue: BanterCue) => void): void {
@@ -1081,6 +1163,8 @@ export abstract class Match {
     this.rng = createRng(seed ^ 0x4f1bbcdc);
     this.cpu.newMatch();
     this.ledger.newMatch();
+    this.secretLog = [];
+    this.secretsLost = false;
     const seats = this.options.seats ?? this.settings.seats;
     const taken = seats.flatMap((seat, i) => (seat === 'off' ? [] : [{ seat: i, kind: seat }]));
     const teams = this.attract ? null : (this.options.teams ?? seatTeamsFor(this.settings, taken.map((s) => s.seat)));
@@ -1425,13 +1509,21 @@ export abstract class Match {
 
   /** The room's news about a seat goes into the recording, with the moment it came at: a replay has no room to hear it from. */
   private noteSeatChange(player: number, change: SeatChangeKind): void {
-    // Once the game is over there is no turn left for it to change.
-    if (this.replaying || this.phase === 'gameOver' || (this.phase === 'killcam' && this.killcam.active?.returnTo === 'gameOver')) return;
-    // The turn it belongs to: the one in the air, the one being aimed, or the next one to go off. It need not ever go off.
+    const at = this.momentNow();
+    if (!at || this.replaying) return;
+    for (const listener of this.seatListeners) listener({ ...at, player, change });
+  }
+
+  /**
+   * The moment news from the room (a seat's change, a secret answer) comes at, as a recording numbers it: the turn it belongs to (the one in the
+   * air, the one being aimed, or the next one to go off; it need not ever go off) and where in it. Null once the game is over: there is no turn
+   * left for it to change.
+   */
+  private momentNow(): { round: number; turn: number; when: SeatChangeWhen; at?: number } | null {
+    if (this.phase === 'gameOver' || (this.phase === 'killcam' && this.killcam.active?.returnTo === 'gameOver')) return null;
     const when: SeatChangeWhen = this.phase === 'flying' ? 'flight' : this.phase === 'aiming' ? 'aiming' : 'between';
-    const at = when === 'flight' ? { round: this.round, turn: this.shotLog.turn } : when === 'aiming' ? { round: this.round, turn: this.shotLog.turn + 1 } : this.nextTurnKey();
-    const step = when === 'flight' ? { at: this.volley?.steps ?? 0 } : {};
-    for (const listener of this.seatListeners) listener({ ...at, player, change, when, ...step });
+    const key = when === 'flight' ? { round: this.round, turn: this.shotLog.turn } : when === 'aiming' ? { round: this.round, turn: this.shotLog.turn + 1 } : this.nextTurnKey();
+    return when === 'flight' ? { ...key, when, at: this.volley?.steps ?? 0 } : { ...key, when };
   }
 
   /**

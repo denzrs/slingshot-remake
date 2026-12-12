@@ -146,6 +146,7 @@ where
         anomalies,
         rules,
         game_modes,
+        secret_modes,
         bonuses,
         cosmetics,
         worlds,
@@ -199,6 +200,7 @@ where
         manager.set_anomalies(conn_id, &anomalies);
         manager.set_extra_rules(conn_id, &rules);
         manager.set_game_modes(conn_id, &game_modes);
+        manager.set_secret_modes(conn_id, &secret_modes);
         manager.set_cosmetics(conn_id, &cosmetics);
         manager.set_bonuses(conn_id, &bonuses);
         manager.set_worlds(conn_id, &worlds);
@@ -325,6 +327,7 @@ async fn accept_with_negotiation<S>(
         Vec<String>,
         Vec<String>,
         Vec<String>,
+        Vec<String>,
         [Vec<String>; 4],
         [Vec<String>; 2],
     ),
@@ -341,6 +344,7 @@ where
     let mut anomalies = Vec::new();
     let mut rules = Vec::new();
     let mut game_modes = Vec::new();
+    let mut secret_modes = Vec::new();
     let mut cosmetics: [Vec<String>; 4] = Default::default();
     let mut bonuses = Vec::new();
     let mut worlds: [Vec<String>; 2] = Default::default();
@@ -354,6 +358,7 @@ where
             anomalies = client_list(request.uri().query(), "a=");
             rules = client_list(request.uri().query(), "r=");
             game_modes = client_list(request.uri().query(), "g=");
+            secret_modes = client_list(request.uri().query(), "s=");
             for kind in crate::cosmetics::Kind::ALL {
                 cosmetics[kind as usize] =
                     client_list(request.uri().query(), &format!("{}=", kind.param()));
@@ -385,7 +390,17 @@ where
     )
     .await?;
     Ok((
-        ws, browser, protocol, bot, power_ups, anomalies, rules, game_modes, bonuses, cosmetics,
+        ws,
+        browser,
+        protocol,
+        bot,
+        power_ups,
+        anomalies,
+        rules,
+        game_modes,
+        secret_modes,
+        bonuses,
+        cosmetics,
         worlds,
     ))
 }

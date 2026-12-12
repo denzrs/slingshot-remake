@@ -36,6 +36,8 @@ pub const DEFAULT_DB_REQUESTS_PER_MINUTE: usize = 120;
 pub const DB_WINDOW: Duration = Duration::from_secs(60);
 /// How many inputs a spectator may send per second; a bet needs a few clicks, not a stream.
 pub const MAX_SPECTATOR_INPUTS_PER_SECOND: usize = 8;
+/// How many secrets a seat may send the host per second: an answer to the question of a turn, not a stream.
+pub const MAX_SECRETS_PER_SECOND: usize = 8;
 /// Chat messages one connection may send in `CHAT_WINDOW`.
 pub const MAX_CHAT_MESSAGES: usize = 5;
 pub const CHAT_WINDOW: Duration = Duration::from_secs(10);
@@ -194,6 +196,9 @@ pub struct Connections {
     extra_rules: HashMap<u64, Vec<&'static str>>,
     /// The game modes of extensions each connection's client says it has (and the relay knows): a room of such a mode is for these clients only.
     game_modes: HashMap<u64, Vec<&'static str>>,
+    /// The game modes whose secret state each connection's client can keep (`?s=`): a subset of its game modes. A room of such a mode
+    /// whose host's client keeps secrets is for the clients that do too.
+    secret_modes: HashMap<u64, Vec<&'static str>>,
     /// The avatars, emblems, room symbols and room colours of extensions each client says it has (of those the relay knows).
     cosmetics: HashMap<u64, crate::cosmetics::Claims>,
     /// The extras of extensions each client says it has (of those the relay knows).
@@ -211,6 +216,7 @@ pub struct Connections {
     db_requests: PerBrowser,
     db_requests_per_minute: usize,
     spectator_windows: HashMap<u64, VecDeque<Instant>>,
+    secret_windows: HashMap<u64, VecDeque<Instant>>,
     chat_windows: HashMap<u64, VecDeque<Instant>>,
     cpu_chat_windows: HashMap<u64, VecDeque<Instant>>,
     spectate_windows: HashMap<u64, VecDeque<Instant>>,
@@ -230,6 +236,7 @@ impl Default for Connections {
             anomalies: HashMap::new(),
             extra_rules: HashMap::new(),
             game_modes: HashMap::new(),
+            secret_modes: HashMap::new(),
             cosmetics: HashMap::new(),
             bonuses: HashMap::new(),
             worlds: HashMap::new(),
@@ -240,6 +247,7 @@ impl Default for Connections {
             db_requests: PerBrowser::new(DB_WINDOW),
             db_requests_per_minute: DEFAULT_DB_REQUESTS_PER_MINUTE,
             spectator_windows: HashMap::new(),
+            secret_windows: HashMap::new(),
             chat_windows: HashMap::new(),
             cpu_chat_windows: HashMap::new(),
             spectate_windows: HashMap::new(),
@@ -288,6 +296,7 @@ impl Connections {
         // The per-client counts outlive the connection: that is what they are for.
         self.lobby_requests.forget(&conn);
         self.spectator_windows.remove(&conn);
+        self.secret_windows.remove(&conn);
         self.chat_windows.remove(&conn);
         self.cpu_chat_windows.remove(&conn);
         self.spectate_windows.remove(&conn);
@@ -297,6 +306,7 @@ impl Connections {
         self.anomalies.remove(&conn);
         self.extra_rules.remove(&conn);
         self.game_modes.remove(&conn);
+        self.secret_modes.remove(&conn);
         self.cosmetics.remove(&conn);
         self.bonuses.remove(&conn);
         self.worlds.remove(&conn);
@@ -440,6 +450,49 @@ impl Connections {
                 .is_some_and(|modes| modes.contains(&name)),
             _ => true,
         }
+    }
+
+    /// What a client says it can keep secret of the game modes the relay was told about: a mode that holds part of its state for one
+    /// seat (see `docs/multiplayer.md`, "Secret state"). Only a claim of a mode the client also has counts.
+    pub fn set_secret_modes(&mut self, conn: u64, names: &[String]) {
+        if !self.connected.contains(&conn) {
+            return;
+        }
+        let kept: Vec<&'static str> = crate::protocol::extra_game_modes()
+            .into_iter()
+            .filter(|mode| names.iter().any(|name| name == mode))
+            .filter(|mode| self.has_game_mode(conn, crate::wire::GameMode::Extension(mode)))
+            .collect();
+        self.secret_modes.insert(conn, kept);
+    }
+
+    /// Whether a connection's client can keep the secret state of a game mode: only a mode of an extension can have any, and only the
+    /// clients that said so (a build from before it was asked says nothing, and does not).
+    pub fn keeps_secrets(&self, conn: u64, mode: crate::wire::GameMode) -> bool {
+        match mode {
+            crate::wire::GameMode::Extension(name) => self
+                .secret_modes
+                .get(&conn)
+                .is_some_and(|modes| modes.contains(&name)),
+            _ => false,
+        }
+    }
+
+    /// Counts one more secret from a seat; false when it is sending too many.
+    pub fn allow_secret(&mut self, conn: u64) -> bool {
+        let now = Instant::now();
+        let window = self.secret_windows.entry(conn).or_default();
+        while window
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= Duration::from_secs(1))
+        {
+            window.pop_front();
+        }
+        if window.len() >= MAX_SECRETS_PER_SECOND {
+            return false;
+        }
+        window.push_back(now);
+        true
     }
 
     /// Who a connection counts as for the abuse limits.

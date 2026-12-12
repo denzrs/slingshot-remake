@@ -2,7 +2,7 @@
   "powerUps": ["example-lob:lob"],
   "anomalies": ["example-updraft:updraft"],
   "rules": ["example-headwind:on=flag"],
-  "gameModes": ["example-triple:triple"],
+  "gameModes": ["example-triple:triple", "example-secret:pick"],
   "cpuLevels": ["example-pilots:ace"],
   "avatars": ["example-cosmetics:comet"],
   "roomColors": ["example-cosmetics:ember"],

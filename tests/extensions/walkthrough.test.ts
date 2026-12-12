@@ -9,7 +9,7 @@ import { installExtension } from '../../src/extensions/installed';
 import { hasLanguage } from '../../src/platform/i18n';
 import { allAnomalies } from '../../src/sim/anomalies';
 import { registeredCpuLevels } from '../../src/sim/cpu-levels';
-import { allGameModes } from '../../src/sim/modes';
+import { allGameModes, registeredSecretModes } from '../../src/sim/modes';
 import { registeredPlanetStyles } from '../../src/sim/planet-styles';
 import { allPowerUps } from '../../src/sim/powerups';
 import { helpSections } from '../../src/ui/screens/extension-help';
@@ -18,7 +18,7 @@ import type { App } from '../../src/ui/screens';
 /** The extensions of `docs/extending.md`: what the guide shows has to compile, start and match the relay's list. */
 describe('the examples of the guide', () => {
   it('are well formed, and joining the build from outside its folders is one call each', () => {
-    expect(exampleExtensions).toHaveLength(11);
+    expect(exampleExtensions).toHaveLength(12);
     for (const extension of exampleExtensions) {
       expect(problemsWith(extension), extension.id).toEqual([]);
       expect(installExtension(extension)).toBe(true);
@@ -28,13 +28,14 @@ describe('the examples of the guide', () => {
 
   it('register something in each registry of the game when the host starts them', () => {
     const on = enabledExtensions(installedExtensions).filter((extension) => extension.id.startsWith('example-'));
-    expect(on).toHaveLength(11);
+    expect(on).toHaveLength(12);
     new ExtensionHost({ app: {} as App, extensions: on }).start();
     expect(allPowerUps()).toContain('example-lob:lob');
     expect(allAnomalies()).toContain('example-updraft:updraft');
     expect(registeredRules().map((rule) => rule.id)).toContain('example-headwind:on');
     expect(registeredBonuses()).toContain('example-bonus:close');
     expect(allGameModes()).toContain('example-triple:triple');
+    expect(registeredSecretModes()).toEqual(['example-secret:pick']);
     expect(allLooks()).toContain('example-looks:ember');
     expect(registeredPlanetStyles()).toContain('example-worlds:ember');
     expect(registeredCpuLevels()).toContain('example-pilots:ace');

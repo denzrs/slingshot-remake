@@ -70,7 +70,12 @@ impl RoomManager {
                 .iter()
                 .filter_map(|player| player.conn)
                 .chain(room.spectators.iter().map(|spectator| spectator.conn))
-                .any(|member| !self.net.has_game_mode(member, mode));
+                .any(|member| {
+                    !self.net.has_game_mode(member, mode)
+                        // The host's client keeps this mode's secrets: so must everybody at the table.
+                        || (self.net.keeps_secrets(conn, mode)
+                            && !self.net.keeps_secrets(member, mode))
+                });
             if lacking {
                 self.error(conn, NO_GAME_MODE_AT_TABLE);
                 return;

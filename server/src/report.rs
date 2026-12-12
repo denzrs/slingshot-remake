@@ -230,6 +230,9 @@ pub struct RoundReport {
     pub tips: Vec<TipRound>,
     /// The extras paid in the round, in order; None from a client that does not pay them.
     pub bonuses: Option<Vec<BonusRound>>,
+    /// What the seats of a game that keeps secrets answered up to this round, in the order the host heard it, for a replay (see
+    /// `SecretReport`). None from a client that does not say: that game is not offered as a replay.
+    pub secrets: Option<Vec<SecretReport>>,
     /// Indexed like `RECORD_KEYS`.
     pub records: [Option<RecordRound>; RECORD_KEYS.len()],
 }
@@ -332,9 +335,12 @@ fn parse_seat(value: &Value) -> Option<SeatRound> {
 }
 
 impl RoundReport {
-    /// The rows writing it down takes: the round's, one per ship and one per tip.
+    /// The rows writing it down takes: the round's, one per ship, one per tip, bonus and secret answer.
     pub fn rows(&self) -> u64 {
-        (1 + self.seats.len() + self.tips.len() + self.bonuses.as_ref().map_or(0, Vec::len)) as u64
+        (1 + self.seats.len()
+            + self.tips.len()
+            + self.bonuses.as_ref().map_or(0, Vec::len)
+            + self.secrets.as_ref().map_or(0, Vec::len)) as u64
     }
 }
 
@@ -401,8 +407,19 @@ pub fn parse_round_report(value: &Value) -> Option<RoundReport> {
                 .collect::<Option<_>>()?,
         ),
     };
+    let round = int(value.get("round"), 1..=MAX_ROUND)?;
+    let secrets: Option<Vec<SecretReport>> = match value.get("secrets") {
+        None | Some(Value::Null) => None,
+        Some(list) => Some(
+            list.as_array()
+                .filter(|list| list.len() <= MAX_SECRETS)?
+                .iter()
+                .map(|answer| parse_secret(answer, seats.len(), round))
+                .collect::<Option<_>>()?,
+        ),
+    };
     Some(RoundReport {
-        round: int(value.get("round"), 1..=MAX_ROUND)?,
+        round,
         title,
         survivor: seat(value.get("survivor"), seats.len())?,
         team,
@@ -412,7 +429,44 @@ pub fn parse_round_report(value: &Value) -> Option<RoundReport> {
         turns: optional_int(value.get("turns"), 0..=MAX_TURN)?,
         tips,
         bonuses,
+        secrets,
         records,
+    })
+}
+
+/// A seat answered in secret, and the moment the host heard it at: the replay gives it to the mode again at the same point of the same turn.
+/// It is reported with the round it belongs to, when the round is over: the relay holds no answer before the game has had its say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SecretReport {
+    pub turn: i64,
+    pub seat: usize,
+    pub when: &'static str,
+    /// For an answer in flight: the physics step of the flight it came at.
+    pub at: Option<i64>,
+    /// What the seat sent, as the host got it: JSON, at most `MAX_SECRET_BYTES` long.
+    pub value: Value,
+}
+
+/// Answers a round report carries, at most (the host's own log has the same limit): a game with more is not offered as a replay.
+const MAX_SECRETS: usize = 256;
+
+fn parse_secret(value: &Value, seats: usize, round: i64) -> Option<SecretReport> {
+    if !is_record(value) {
+        return None;
+    }
+    let answer = value.get("value").filter(|v| !v.is_null())?;
+    // The same limit as the answer had on its way in.
+    if answer.to_string().len() > crate::protocol::MAX_SECRET_BYTES {
+        return None;
+    }
+    // The host reports each answer once, with the round it came in: this one's.
+    int(value.get("round"), round..=round)?;
+    Some(SecretReport {
+        turn: int(value.get("turn"), 1..=MAX_TURN)?,
+        seat: seat(value.get("player"), seats)??,
+        when: choice(value.get("when"), &SEAT_CHANGE_WHENS)??,
+        at: optional_int(value.get("at"), 0..=MAX_STEP)?,
+        value: answer.clone(),
     })
 }
 
@@ -610,6 +664,14 @@ pub fn parse_local_game(value: &Value) -> Option<LocalGame> {
         .iter()
         .map(parse_round_report)
         .collect::<Option<Vec<_>>>()?;
+    // A game on one device keeps no secrets from its seats and cannot be flown again.
+    let rounds: Vec<RoundReport> = rounds
+        .into_iter()
+        .map(|round| RoundReport {
+            secrets: None,
+            ..round
+        })
+        .collect();
     // The rounds count up from 1, and every one has a ship for every seat.
     let in_order = rounds
         .iter()
@@ -759,6 +821,55 @@ mod tests {
             })
         );
         assert!(report.records[0].is_none());
+    }
+
+    #[test]
+    fn the_secret_answers_of_a_round_are_kept_in_order_and_held_to_the_round_the_seats_and_the_size(
+    ) {
+        let mut report = sample();
+        let round = report["round"].as_i64().unwrap();
+        // A client of a game that keeps no secrets leaves them out; one that keeps them sends the list, empty or not.
+        assert_eq!(parse_round_report(&report).unwrap().secrets, None);
+        report["secrets"] = json!([]);
+        assert_eq!(parse_round_report(&report).unwrap().secrets, Some(vec![]));
+        report["secrets"] = json!([
+            {"round": round, "turn": 3, "player": 1, "when": "flight", "at": 7, "value": {"jump": [4, 5]}},
+            {"round": round, "turn": 3, "player": 0, "when": "aiming", "value": "stay"},
+        ]);
+        let secrets = parse_round_report(&report).unwrap().secrets.unwrap();
+        assert_eq!(
+            secrets
+                .iter()
+                .map(|a| (a.turn, a.seat, a.when, a.at))
+                .collect::<Vec<_>>(),
+            vec![(3, 1, "flight", Some(7)), (3, 0, "aiming", None)]
+        );
+        assert_eq!(secrets[0].value, json!({"jump": [4, 5]}));
+        // Each of these turns the whole report away, as a bad bonus does.
+        let answer = |change: Value| {
+            let mut a =
+                json!({"round": round, "turn": 1, "player": 0, "when": "between", "value": 1});
+            for (key, value) in change.as_object().unwrap() {
+                a[key] = value.clone();
+            }
+            json!([a])
+        };
+        for bad in [
+            json!({"round": round + 1}),
+            json!({"player": 2}),
+            json!({"turn": 0}),
+            json!({"when": "later"}),
+            json!({"at": -1}),
+            json!({"value": null}),
+            json!({"value": "x".repeat(crate::protocol::MAX_SECRET_BYTES)}),
+        ] {
+            report["secrets"] = answer(bad.clone());
+            assert!(parse_round_report(&report).is_none(), "{bad}");
+        }
+        report["secrets"] = json!(vec![answer(json!({}))[0].clone(); MAX_SECRETS + 1]);
+        assert!(parse_round_report(&report).is_none());
+        // A game on one device has no seats to keep a secret from.
+        assert_eq!(MAX_SECRETS, 256);
     }
 
     #[test]

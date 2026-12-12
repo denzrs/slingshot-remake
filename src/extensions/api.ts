@@ -15,9 +15,10 @@ export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo } fro
 
 // Matches to build a game mode on, and what they report.
 // `MatchOptions`, `PlayerState` and `RoundTitle` are `game/match-types`'s own, which `../game` re-exports: one name, one type.
-export { ChallengeMatch, ClassicMatch, HorizonMatch, SolarMatch, type GameEvent, type KillRecord, type Match, type MatchOptions, type PlayerState, type RoundSummary, type RoundTitle } from '../game';
+export { ChallengeMatch, ClassicMatch, HorizonMatch, MAX_SECRET_BYTES, SolarMatch, type GameEvent, type KillRecord, type Match, type MatchOptions, type PlayerState, type RoundSummary, type RoundTitle } from '../game';
 // Dark Matter: the matter that hides the field from each player but where their own shots flew, and how close a rival's shot must come to a ship to find it.
 export { DARK_FOUND_RADIUS, type DarkMatter } from '../game/dark-matter';
+export type { ClassicSnapshot } from '../game/classic';
 
 // The flight and the world: shots, planets, things in the world, sectors and the random numbers that lay them out.
 // `Shot` is a value, so a CPU can fly its candidates: `new Shot(world, shooter, angle, power, rules)` and `shot.step()` until it ends. The other

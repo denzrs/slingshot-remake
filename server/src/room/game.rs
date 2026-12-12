@@ -206,7 +206,9 @@ impl RoomManager {
         let rules = self.rules_in_common(self.rooms.get(room_id).unwrap());
         let bonuses = self.bonuses_in_common(self.rooms.get(room_id).unwrap());
         let worlds = self.worlds_in_common(self.rooms.get(room_id).unwrap());
+        let secret = self.table_keeps_secrets(self.rooms.get(room_id).unwrap());
         let room = self.rooms.get_mut(room_id).unwrap();
+        room.secret = secret;
         room.extra_power_ups = common;
         room.extra_anomalies = anomalies;
         room.extra_rules = rules;
@@ -485,6 +487,63 @@ impl RoomManager {
         }
     }
 
+    /// Whether the room plays a mode that keeps part of its state for one seat: the host's client says it can keep that mode's
+    /// secrets (`?s=`). Asked of the host alone: the host chose the mode, and everybody else at the table has to be able to keep
+    /// what the host's client keeps (`lacks_secret_state`), or is not let in.
+    pub(super) fn table_keeps_secrets(&self, room: &Room) -> bool {
+        room.players
+            .iter()
+            .find(|p| p.id == 0)
+            .and_then(|p| p.conn)
+            .is_some_and(|host| self.net.keeps_secrets(host, room.game_mode))
+    }
+
+    /// Whether the room keeps secrets that this connection's client cannot: it would be given the whole state, or none it can read.
+    pub(super) fn lacks_secret_state(&self, room: &Room, conn: u64) -> bool {
+        self.table_keeps_secrets(room) && !self.net.keeps_secrets(conn, room.game_mode)
+    }
+
+    /// A seat's answer for the host alone. The host gets it as `secret` with the seat it came from; nobody else at the table, the stands
+    /// included, is told that it was sent, and the relay does not look into it or keep it. It is the host's mode that decides what
+    /// to do with it and what, much later, to make public.
+    pub(super) fn relay_secret(&mut self, conn: u64, value: Parsed<&Value>) {
+        if self.watching.contains_key(&conn) {
+            self.error(conn, "The stands have no secrets to send");
+            return;
+        }
+        let Some((my_id, host_conn, secret)) = self.memberships.get(&conn).and_then(|mb| {
+            let room = self.rooms.get(&mb.room_id)?;
+            (room.status == RoomStatus::Playing).then(|| {
+                let host = room.players.iter().find(|p| p.id == 0).and_then(|p| p.conn);
+                (mb.player_id, host, room.secret)
+            })
+        }) else {
+            self.error(conn, "You are not in a running game");
+            return;
+        };
+        if !secret {
+            self.error(conn, "This game keeps no secrets");
+            return;
+        }
+        // The host has the whole game; its own answer does not need the relay.
+        if my_id == 0 {
+            self.error(conn, "Host input is not accepted");
+            return;
+        }
+        let Some(value) = self.accept(conn, value) else {
+            return;
+        };
+        if !self.net.allow_secret(conn) {
+            return;
+        }
+        if let Some(host) = host_conn {
+            self.send_value(
+                host,
+                &json!({ "type": "secret", "from": my_id, "value": value }),
+            );
+        }
+    }
+
     /// The checks every report from the host has to pass: it comes from the host of a running game
     /// and has one entry per seat. Gives the room, and what the statistics need to know about
     /// `round` in it (nothing, when they are off, or when somebody has just left a seat).
@@ -575,7 +634,7 @@ impl RoomManager {
 
     /// The host says how a round went. It is written down once per round, in order.
     pub(super) fn report_round(&mut self, conn: u64, report: Parsed<RoundReport>) {
-        let Some(report) = self.accept(conn, report) else {
+        let Some(mut report) = self.accept(conn, report) else {
             return;
         };
         let Some((room_id, reporting)) =
@@ -591,10 +650,21 @@ impl RoomManager {
         room.reported_round = report.round;
         room.scores = report.seats.iter().map(|seat| seat.score).collect();
         let tournament = room.tournament.as_ref().map(|m| m.code.clone());
+        // A game that keeps secrets is flown again with what its seats answered. The host reports that with the round, once the mode has
+        // shown what it means to show, so no answer is held here before: a host that leaves it out (an old one, or a game with more
+        // answers than a report carries) makes it no replay. Any other game has none to keep.
+        let withhold = room.secret && report.secrets.is_none() && !room.seat_change_lost;
+        if !room.secret {
+            report.secrets = None;
+        }
         // Queued for the writer: the dispatch is synchronous, the database is not.
         if let Some(Reporting { stats, facts, host }) = reporting {
             if stats.admit(host, report.rows(), std::time::Instant::now()) {
-                stats.submit(Job::Round(facts, report));
+                if withhold {
+                    room.seat_change_lost = true;
+                    stats.submit(Job::Unreplayable(facts.clone()));
+                }
+                stats.submit(Job::Round(facts, Box::new(report)));
             }
         }
         // A match's round is news for its whole tournament: the arena shows how it stands.
@@ -694,7 +764,13 @@ impl RoomManager {
             self.error(conn, "You are not in a running game");
             return;
         };
-        match relay.forward(conn, seq, bytes) {
+        let forwarded = match crate::codec::state_frame_kind(bytes) {
+            Some(crate::codec::StateFrame::Seat { seq, seat }) => {
+                relay.forward_seat(conn, seq, seat, bytes)
+            }
+            _ => relay.forward(conn, seq, bytes),
+        };
+        match forwarded {
             super::Forward::Sent => {}
             super::Forward::Refused(reason) => self.error(conn, reason),
             super::Forward::NotHost => self.error(conn, "Only the room host can send state"),

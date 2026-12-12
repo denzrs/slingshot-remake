@@ -1,6 +1,6 @@
 import type { Volley } from '../sim/volley';
 import { isExtraPowerUp } from '../sim/powerups';
-import { replayKey, RIDERS, type ReplayPlacement, type ReplayScript, type ReplayTurn, type SeatChange, type SeatChangeWhen } from './replay';
+import { replayKey, RIDERS, type ReplayPlacement, type ReplayScript, type ReplayTurn, type SeatChange, type SeatChangeWhen, type SecretAnswer } from './replay';
 import type { Phase, PlayerState } from './match-types';
 
 /** What the driver reads of, and asks of, the match that flies a recording. */
@@ -17,6 +17,8 @@ export interface ReplayDeps {
   setAway(id: number, away: boolean): void;
   /** Lays a placement the recording logged; false when the match does not hold what it says (nothing to lay it with). */
   placeLogged(placement: ReplayPlacement): boolean;
+  /** What the host did when a seat answered in secret: the mode takes the answer in. */
+  hearSecret(seat: number, value: unknown): void;
   /** Presses the fire key of a split shot; false when there was nothing to split. */
   splitInFlight(player: number): boolean;
   skipRound(): void;
@@ -39,6 +41,8 @@ export class ReplayDriver {
   private readonly skipped: Set<number>;
   /** The changes at the table of a recorded match that the replay has still to make, by the turn they belong to (see `makeSeatChanges`). */
   private readonly seats = new Map<string, SeatChange[]>();
+  /** The secret answers of a recorded match that the replay has still to give, by the turn they belong to: the same moments as the changes. */
+  private readonly answers = new Map<string, SecretAnswer[]>();
   /** Splits still to make in the flight on screen: whose, and the step of the flight they went off at. */
   private pendingSplits: { player: number; at: number }[] = [];
   /**
@@ -53,6 +57,10 @@ export class ReplayDriver {
     for (const change of script?.seatChanges ?? []) {
       const key = replayKey(change.round, change.turn);
       this.seats.set(key, [...(this.seats.get(key) ?? []), change]);
+    }
+    for (const answer of script?.secrets ?? []) {
+      const key = replayKey(answer.round, answer.turn);
+      this.answers.set(key, [...(this.answers.get(key) ?? []), answer]);
     }
   }
 
@@ -74,7 +82,9 @@ export class ReplayDriver {
    * aimed), in the order they came.
    */
   seatChanges(turn: { round: number; turn: number }, when: Exclude<SeatChangeWhen, 'flight'>): void {
-    if (this.seats.size) this.makeSeatChanges(replayKey(turn.round, turn.turn), (c) => c.when === when);
+    const key = replayKey(turn.round, turn.turn);
+    if (this.seats.size) this.makeSeatChanges(key, (c) => c.when === when);
+    if (this.answers.size) this.giveAnswers(key, (a) => a.when === when);
   }
 
   /**
@@ -82,7 +92,10 @@ export class ReplayDriver {
    * a ship that goes off the field mid-flight is not there for what follows. `last`: the flight is over, so whatever is left is due.
    */
   flightSeatChanges(volley: Volley, last: boolean): void {
-    if (this.seats.size) this.makeSeatChanges(replayKey(this.deps.round(), this.deps.turn()), (c) => c.when === 'flight' && (last || (c.at ?? 0) <= volley.steps));
+    const key = replayKey(this.deps.round(), this.deps.turn());
+    const due = (c: { when: SeatChangeWhen; at?: number }): boolean => c.when === 'flight' && (last || (c.at ?? 0) <= volley.steps);
+    if (this.seats.size) this.makeSeatChanges(key, due);
+    if (this.answers.size) this.giveAnswers(key, due);
   }
 
   /**
@@ -102,6 +115,21 @@ export class ReplayDriver {
       if (c.change === 'left') this.deps.removePlayer(c.player);
       else this.deps.setAway(c.player, c.change === 'away');
     }
+  }
+
+  /**
+   * Gives the mode the recorded secret answers of the turn `key` that are `due`, each once, in the order the host heard them, after the changes
+   * at the table of the same moment (an answer of a seat that had left is turned away by the mode, as it was).
+   */
+  private giveAnswers(key: string, due: (a: SecretAnswer) => boolean): void {
+    const answers = this.answers.get(key);
+    if (!answers) return;
+    const now = answers.filter(due);
+    if (!now.length) return;
+    const later = answers.filter((a) => !due(a));
+    if (later.length) this.answers.set(key, later);
+    else this.answers.delete(key);
+    for (const a of now) this.deps.hearSecret(a.player, a.value);
   }
 
   /** Between flights a replay does what the recording says, where a game waits for its players. */

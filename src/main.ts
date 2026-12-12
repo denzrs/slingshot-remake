@@ -658,7 +658,7 @@ const app: App = {
     return screen === 'play' && !!match?.replaying;
   },
   watchReplay(data) {
-    const replay = netMatch({ ...data, players: data.seats }, settings, { script: { turns: data.turns, skipped: data.skipped, seatChanges: data.seatChanges } });
+    const replay = netMatch({ ...data, players: data.seats }, settings, { script: { turns: data.turns, skipped: data.skipped, seatChanges: data.seatChanges, secrets: data.secrets } });
     if (!replay) return;
     lastReplay = data;
     match?.dispose();

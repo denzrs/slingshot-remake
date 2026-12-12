@@ -10,7 +10,12 @@ const decoder = new Unpackr({ useRecords: false });
 const STATE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4e, 0x47]); // SLNG
 const STATE_VERSION = 1;
 const STATE_KIND = 1;
+/** The kind of a frame for one seat: the part of the state only that seat may have. The header has the seat after the sequence. */
+const STATE_KIND_SEAT = 2;
 const STATE_HEADER_BYTES = 14;
+const SEAT_HEADER_BYTES = 16;
+/** A seat is two bytes in the header. */
+const MAX_SEAT = 0xffff;
 /** A supernova shatters at most this many planets (the field holds 8, and a few planted by power-ups), none bigger than this. */
 const NOVA_PLANETS = 16;
 const NOVA_PLANET_RADIUS = 200;
@@ -43,6 +48,7 @@ export function unpackMessage(bytes: Uint8Array): unknown {
 
 /** Encode state updates with a readable fixed header and opaque MessagePack payload. */
 export function packWireMessage(value: unknown): Uint8Array {
+  if (value && typeof value === 'object' && (value as { type?: unknown }).type === 'seat_state') return packSeatState(value as { seq?: unknown; seat?: unknown; state?: unknown });
   if (!value || typeof value !== 'object' || (value as { type?: unknown }).type !== 'state') {
     return packMessage(value);
   }
@@ -58,6 +64,30 @@ export function packWireMessage(value: unknown): Uint8Array {
   return bytes;
 }
 
+/**
+ * A frame for one seat: the readable header (the sequence of the public frame it goes with, and the seat) and the seat's part of the state,
+ * which is `null` when the seat has none any more. The relay reads the header to know where to send it and never the payload.
+ */
+function packSeatState(message: { seq?: unknown; seat?: unknown; state?: unknown }): Uint8Array {
+  validateSeatMessage(message);
+  const payload = packMessage({ state: message.state });
+  const bytes = new Uint8Array(SEAT_HEADER_BYTES + payload.byteLength);
+  bytes.set(STATE_MAGIC, 0);
+  bytes[4] = STATE_VERSION;
+  bytes[5] = STATE_KIND_SEAT;
+  const view = new DataView(bytes.buffer);
+  view.setBigUint64(6, BigInt(message.seq as number), false);
+  view.setUint16(14, message.seat as number, false);
+  bytes.set(payload, SEAT_HEADER_BYTES);
+  return bytes;
+}
+
+function validateSeatMessage(message: { seq?: unknown; seat?: unknown; state?: unknown }): void {
+  if (!Number.isSafeInteger(message.seq) || (message.seq as number) < 0) throw new Error('Invalid state sequence');
+  if (!Number.isSafeInteger(message.seat) || (message.seat as number) < 0 || (message.seat as number) > MAX_SEAT) throw new Error('Invalid seat');
+  if (message.state === undefined) throw new Error('Invalid seat state');
+}
+
 /** Decode standard MessagePack messages or state envelopes from the relay. */
 export function unpackWireMessage(bytes: Uint8Array): unknown {
   if (!isStateEnvelope(bytes)) {
@@ -67,6 +97,7 @@ export function unpackWireMessage(bytes: Uint8Array): unknown {
     }
     return value;
   }
+  if (bytes.byteLength > 5 && bytes[4] === STATE_VERSION && bytes[5] === STATE_KIND_SEAT) return unpackSeatState(bytes);
   if (bytes.byteLength < STATE_HEADER_BYTES || bytes[4] !== STATE_VERSION || bytes[5] !== STATE_KIND) {
     throw new Error('Invalid state envelope header');
   }
@@ -78,6 +109,18 @@ export function unpackWireMessage(bytes: Uint8Array): unknown {
   const state = { ...(payload as { patch?: unknown; events?: unknown }), type: 'state', seq };
   validateStateMessage(state);
   return state;
+}
+
+function unpackSeatState(bytes: Uint8Array): { type: 'seat_state'; seq: number; seat: number; state: unknown } {
+  if (bytes.byteLength <= SEAT_HEADER_BYTES) throw new Error('Invalid state envelope header');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const seq = Number(view.getBigUint64(6, false));
+  const seat = view.getUint16(14, false);
+  const payload = unpackMessage(bytes.subarray(SEAT_HEADER_BYTES));
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('state' in payload)) throw new Error('Invalid state envelope payload');
+  const message = { type: 'seat_state' as const, seq, seat, state: (payload as { state: unknown }).state };
+  validateSeatMessage(message);
+  return message;
 }
 
 /** Read a state sequence and the opaque payload slice without decoding the payload. */

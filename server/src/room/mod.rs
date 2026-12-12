@@ -343,6 +343,7 @@ impl RoomManager {
             RoomCommand::EndGame => self.end_game(conn),
             RoomCommand::Rematch(seed) => self.rematch(conn, seed),
             RoomCommand::Input(input) => self.relay_input(conn, input),
+            RoomCommand::Secret(value) => self.relay_secret(conn, value),
             RoomCommand::Chat(text) => self.chat(conn, text),
             RoomCommand::CpuChat { seat, text } => self.cpu_chat(conn, seat, text),
             RoomCommand::RoundStats(report) => self.report_round(conn, *report),
@@ -396,6 +397,11 @@ impl RoomManager {
 
     pub fn set_game_modes(&mut self, conn: u64, names: &[String]) {
         self.net.set_game_modes(conn, names);
+    }
+
+    /// What a client says it can keep secret of the game modes the relay was told about (set after `set_game_modes`).
+    pub fn set_secret_modes(&mut self, conn: u64, names: &[String]) {
+        self.net.set_secret_modes(conn, names);
     }
 
     pub fn set_browser(&mut self, conn: u64, browser: crate::admission::BrowserId) {

@@ -8,7 +8,7 @@ use tracing::{debug, info, warn};
 
 use crate::auth::Hashed;
 use crate::command::{CreateRoom, JoinRoom, JoinTarget, Parsed};
-use crate::protocol::{default_room_name, free_name, NAME_TAKEN, NO_GAME_MODE};
+use crate::protocol::{default_room_name, free_name, NAME_TAKEN, NO_GAME_MODE, NO_SECRET_STATE};
 
 use super::model::*;
 use super::RoomManager;
@@ -192,6 +192,7 @@ impl RoomManager {
                 reported_round: 0,
                 reported_turn: (0, 0),
                 seat_change_lost: false,
+                secret: false,
                 tournament: None,
                 scores: Vec::new(),
                 extra_power_ups: Vec::new(),
@@ -222,6 +223,16 @@ impl RoomManager {
             .is_some_and(|room| !self.net.has_game_mode(conn, room.game_mode))
         {
             self.error(conn, NO_GAME_MODE);
+            return;
+        }
+        // A mode that keeps part of its state for one seat is for the clients that can keep it, the stands too: the others would be
+        // given the whole state, or could not read what they are given.
+        if self
+            .rooms
+            .get(join.room_id())
+            .is_some_and(|room| self.lacks_secret_state(room, conn))
+        {
+            self.error(conn, NO_SECRET_STATE);
             return;
         }
         // A game under way has no seat to take: whoever follows a link or code to it watches instead.
