@@ -21,9 +21,10 @@ import type { AnomalyDefinition } from '../sim/anomalies';
 import type { BonusDefinition } from '../game/bonuses';
 import type { GameEvent, GameModeDefinition, Match, Mode } from '../game';
 import type { GameMode } from '../sim/modes';
-import type { Screen } from '../ui/menu/menu';
+import type { MenuItem, Screen } from '../ui/menu/menu';
 import type { App } from '../ui/screens';
 import type { HelpPage, PreviewHook } from '../ui/screens/extension-help';
+import type { SettingsGroup } from '../ui/screens/settings-rows';
 
 /**
  * What an extension may use is on this page. The shape is experimental: it can change between versions, and an
@@ -280,6 +281,20 @@ export interface ExtensionRoomColor extends ExtensionCosmetic {
   color: string;
 }
 
+/** A row an extension adds to the settings page (`Extension.settingsRows`). */
+export interface SettingsRow {
+  /** Lower case, digits and hyphens, once in the extension. The extension's id goes in front of it. */
+  id: string;
+  /** The group of the page it stands in: one of the page's own six. A row of `touch` is shown on a touch device only. */
+  group: SettingsGroup;
+  /**
+   * The row, built each time the page is built: read texts with `pick(text)` and values with `get()` here, not once, so the page follows a
+   * change of language and what the player did elsewhere. Any row of the page's kinds (`segmented`, `toggle`, `choice`, `slider`, `action`);
+   * its `section` is set by the page.
+   */
+  item(app: App): MenuItem;
+}
+
 export interface Extension {
   /** Lower case, digits and hyphens: it is the name in `?ext=` and the key of the extension's layer. */
   id: string;
@@ -346,6 +361,14 @@ export interface Extension {
    * the build is drawn as the Simple look until the extension is back.
    */
   looks?: ExtensionLook[];
+  /**
+   * Rows of your own for the settings page, each in one of its groups (`display`, `language`, `device`, `online`, `access`, `touch`), after the
+   * game's own rows of that group, extensions in the order they were added. They look and work like the game's own: arrow keys, gamepad, touch and
+   * the sheet on a phone. The value is the extension's, kept in its own `extensionStore`: a device preference and nothing else. It is not part of
+   * `Settings`, of a room or its rules, and never sent to the relay or the other players. A row that is not well formed, or whose `item` throws,
+   * is left out alone, with a message on the console.
+   */
+  settingsRows?: SettingsRow[];
   /**
    * Mechanics on a flying shot (wind, a mirror, a field): added when the game starts, named `<extension id>:<id>`. Each acts
    * at one or more stages of the step (`force`, `drag`, `touch`). They act only in the flights of a match that stays on this

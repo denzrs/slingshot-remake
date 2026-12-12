@@ -11,6 +11,7 @@ import { hintText } from '../../platform/input-device';
 import { platform } from '../../platform/ports';
 import { onlineAllowed, setOnline } from '../../data/online';
 import { openPrivacyPage } from './online';
+import { groupSection, withExtraRows, type SettingsGroup } from './settings-rows';
 
 interface SettingsSelection extends SheetSelection { confirmClearData?: boolean }
 
@@ -67,7 +68,7 @@ function settingsScreen(app: App, selection: SettingsSelection): Screen {
       ...(touch ? [{ id: 'prefs-touch', title: t('shell.touch') }] : []),
     ],
   ], t('common.settings'), () => app.menu.refresh(), selection);
-  const inGroup = (item: MenuItem, group: 'display' | 'device' | 'online' | 'language' | 'access' | 'touch'): MenuItem => ({ ...item, section: `prefs-${group}` } as MenuItem);
+  const inGroup = (item: MenuItem, group: SettingsGroup): MenuItem => ({ ...item, section: groupSection(group) } as MenuItem);
   return {
     build: () => menuPage({
       title: t('common.settings'), className: 'menu-page--settings',
@@ -76,7 +77,7 @@ function settingsScreen(app: App, selection: SettingsSelection): Screen {
       keys: hintText('briefing.keys'),
       footer: h('div.items.items--row.menu-page__actions', { 'data-section': 'actions' }),
     }),
-    items: ([
+    items: withExtraRows([
       inGroup({
         kind: 'segmented',
         label: t('settings.look'),
@@ -172,7 +173,7 @@ function settingsScreen(app: App, selection: SettingsSelection): Screen {
         window.location.reload();
       } },
       { kind: 'action', section: 'actions', label: t('briefing.done'), primary: true, run: () => app.menu.back() },
-    ] satisfies MenuItem[]).map(sheet.bind),
+    ] satisfies MenuItem[], app.extraSettingsRows, app, (group) => group !== 'touch' || touch).map(sheet.bind),
     dispose: sheet.dispose,
   };
 }
