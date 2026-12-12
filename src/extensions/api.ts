@@ -42,12 +42,13 @@ export { choosePalette, seatColor, teamColor } from '../data/palette';
 export { extensionStore } from '../data/extension-store';
 export { getLang, getLangCode, pick, t, tn, type Lang } from '../platform/i18n';
 
-// Drawing: colours, the ship's hull, and the registered kinds of world and sun, for a page that lists them.
+// Drawing: colours, the ship's hull, which seat flies which ship design, and the registered kinds of world and sun, for a page that lists them.
 export { rgba } from '../render/color';
 export { setLookOverlay, type LookOverlay } from '../render/looks';
 export type { FrameInfo } from '../render/looks/painter';
 export { strokePolyline } from '../render/polyline';
 export { hullPath } from '../render/ship';
+export { chooseShipDesigns, type ShipDesign } from '../render/ship-designs';
 export { registeredPlanetStyleArts } from '../render/planet-style-art';
 export { registeredSunKinds } from '../render/sun-kinds';
 
