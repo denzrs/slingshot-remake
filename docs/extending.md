@@ -70,6 +70,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | Avatars, emblems, room symbols and colours that others see | `avatars`, `emblems`, `roomSymbols`, `roomColors` | [`cosmetics.ts`](examples/cosmetics.ts) | [Avatars, emblems and room looks](extensions.md#avatars-emblems-and-room-looks) |
 | A kind of planet or sun | `planetStyles`, `sunKinds` | [`world.ts`](examples/world.ts) | [Planet styles and sun kinds](extensions.md#planet-styles-and-sun-kinds) |
 | A personality for a CPU seat | `cpuLevels` | [`cpu-level.ts`](examples/cpu-level.ts) | [CPU levels of your own](extensions.md#cpu-levels-of-your-own) |
+| A setting on the settings page | `settingsRows` | [`settings-row.ts`](examples/settings-row.ts) | [A setting of your own](extensions.md#a-setting-of-your-own) |
 | A language | `languages` | [`language.ts`](examples/language.ts) | [Languages of your own](extensions.md#languages-of-your-own) |
 | A chapter of the help | `helpPages` | [`help.ts`](examples/help.ts) | [Help and tutorial pages](extensions.md#help-and-tutorial-pages) |
 | Things in the world (a mirror, a wall, a portal) | `worldObjects` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Things in the world](extensions.md#things-in-the-world) |
@@ -121,7 +122,7 @@ At a table:
 - A **game mode** is the identity of a room. Only clients that have it create, join or watch it.
 - **Cosmetics** are for seeing. A client without the extension draws a neutral stand-in, and the relay lets it in.
 - A **CPU level** runs on the host's page, so only the host needs it.
-- **Looks** and **languages** are choices of one device and never cross the wire.
+- **Looks**, **languages** and **settings rows** are choices of one device and never cross the wire.
 
 A match started through a `mode` card stays on the device. For rooms use `gameModes`.
 

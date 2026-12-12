@@ -26,6 +26,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | `avatars`, `emblems`, `roomSymbols`, `roomColors` | The symbol a player shows, a tournament team's emblem, a room's symbol and colour, which other players see online (see below). | [`badge-pack`](../src/extensions/bundled/badge-pack.ts) |
 | `planetStyles`, `sunKinds` | Kinds of world and of sun of your own: how a planet or a sun looks in every look, where it turns up, what it plays like (see below). | [`prism-worlds`](../src/extensions/bundled/prism-worlds.ts) |
 | `looks` | A look of your own: how the playing field is drawn, chosen in Settings → Graphics (see below). | [`radar-look`](../src/extensions/bundled/radar-look.ts) |
+| `settingsRows` | A row for the settings page, in one of its groups, that works like the game's own: a device preference of the extension's, never on the wire (see below). | [`settings-row`](examples/settings-row.ts) |
 | `languages` | A language beyond German and English, offered in the language picker (see below). | [`language-nl`](../src/extensions/bundled/language-nl.ts) |
 | `start` | Runs once when the game starts: the place to put what the player chose last time back in force. | |
 
@@ -589,6 +590,36 @@ setLookOverlay({
 - Like a look, it changes pixels on this device only. Nothing is sent to the relay or the other players.
 
 `choosePalette(name)` (see [colour sets](#colour-sets-and-ship-designs)) and `extensionStore` (see [remembering things](#remembering-things)) go with it: the [`winter`](../src/extensions/local/winter.ts) extension in `local/` lays ice on the planets and sparkles on the tracks, dresses the players in its colours, puts its own CSS on the menu and remembers whether the player turned it off. It is on for everybody in December; `?season=winter` turns it on outside December, `?season=off` keeps it off for a visit.
+
+## A setting of your own
+
+`settingsRows: [row]` puts rows on the settings page, where a player looks for a setting of this device.
+
+```ts
+settingsRows: [{
+  id: 'show',          // the row is named `<extension id>:show`
+  group: 'display',    // display, language, device, online, access or touch
+  item: () => segmentedRow({
+    store,             // the extension's own `extensionStore`
+    label: { de: 'Zähler im Spiel zeigen', en: 'Show counter in the game' },
+    options: [
+      { value: 'always', label: { de: 'Immer', en: 'Always' } },
+      { value: 'end', label: { de: 'Nur am Ende', en: 'At the end only' } },
+    ],
+    read: (stored) => stored.show,
+    write: (stored, show) => ({ ...stored, show }),
+  }),
+}],
+```
+
+- A row is `{ id, group, item(app) }`. `id` is lower case letters, digits and hyphens, once in the extension. `group` is one of the page's six (`display`, `language`, `device`, `online`, `access`, `touch`); an extension cannot add a seventh. The row of group `touch` is shown on a touch device only, as the game's own touch rows are.
+- `item(app)` returns a row of the menu (`MenuItem`: `segmented`, `toggle`, `choice`, `slider` or `action`). It is called each time the page is built, not once: read texts with `pick(text)` and values with `get()` inside it, so the page follows a change of language and shows what is stored now. The page sets the row's `section`; do not set it.
+- The row stands at the end of its group, after the game's own rows, and the rows of several extensions in the order the extensions were added. It is a row like any other: it takes focus, the arrow keys and a gamepad change it, it works by touch, and on a phone it is in the sheet of its group.
+- `segmentedRow({ store, label, options, read, write, changed? })` builds a `segmented` row that keeps its value in your `extensionStore`: it shows the first option for a stored value that is none of them, and writes only an option. Texts are `{ de, en }` pairs, read with `pick` when the row is built. For a toggle or a slider write the `MenuItem` yourself.
+- Put the value back in force in `start`, from the same store, as for any saved choice (see "Remembering things"), and act on a change in `changed`.
+- A row that is not well formed (no id or one twice, a group the page does not have, no `item`) is left out alone, and so is a row whose `item` throws or returns no row, with a message on the console. The extension and its other rows stay.
+
+**A setting is a device preference and nothing else.** The value belongs to the extension and lives in its own store. It is not part of `Settings`, of a room or its rules, and it never goes over the wire: no relay, no manifest entry, no message and no statistic carries it, and no rule depends on it. Two players at one table can each have a different value, and a client without your extension plays any game as before.
 
 ## Languages of your own
 

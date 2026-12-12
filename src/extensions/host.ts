@@ -23,12 +23,14 @@ import { prepareModeScreen } from '../ui/screens/setup';
 import type { App } from '../ui/screens/app';
 import { registerHelpSection, registerKindHelp, type ResolvedBlock } from '../ui/screens/extension-help';
 import { EXTENSION_ORDER, type LauncherEntry } from '../ui/screens/launcher-entries';
+import type { SettingsRowEntry } from '../ui/screens/settings-rows';
 import { registerExtensionCosmetics } from './cosmetics';
 import { registerExtensionWorlds } from './worlds';
 import { registerExtensionLooks } from './looks';
 import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
+import { resolveSettingsRows } from './settings-rows';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
@@ -83,6 +85,9 @@ export class ExtensionHost {
 
   /** The effect handlers of the extensions (`effectEvent`, `effectFrame`, `effectAlert`); none when the host has no `effects` to draw into. */
   private readonly fx: ExtensionFx | null;
+
+  /** The rows the extensions that are on add to the settings page, in the order the extensions were started. */
+  private readonly rows: SettingsRowEntry[] = [];
 
   /** The extensions that are on now: the ones the host was given, and those `add` brought when a feature was unlocked after the start. */
   private readonly on: Extension[];
@@ -189,6 +194,9 @@ export class ExtensionHost {
         if (!registerFieldLayer({ ...layer, id: `${extension.id}:${layer.id}` })) console.error(`Extension ${extension.id}: the field layer ${layer.id} was left out: its name is not well formed or is taken.`);
       }
       registerExtensionObjects(extension);
+      const { entries, problems } = resolveSettingsRows(extension);
+      for (const problem of problems) console.error(`Extension ${extension.id}: a settings row was left out: ${problem}.`);
+      this.rows.push(...entries);
       for (const [name, spec] of Object.entries(extension.sounds ?? {})) {
         const problems = registerSound(`${extension.id}:${name}`, spec);
         if (problems.length) console.error(`Extension ${extension.id}: the sound ${name} was left out. ${problems.join(' ')}`);
@@ -200,6 +208,11 @@ export class ExtensionHost {
         report(extension, error);
       }
     }
+  }
+
+  /** The rows for the settings page, each in a group of the page, in the order the extensions were started. */
+  settingsRows(): readonly SettingsRowEntry[] {
+    return this.rows;
   }
 
   /** What the help screen shows of an extension: its pages (with the ids of its power-ups and anomalies qualified) and its mode with a Play button. */

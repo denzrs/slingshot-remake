@@ -722,6 +722,9 @@ const app: App = {
   get extraEntries() {
     return extensions.entries();
   },
+  get extraSettingsRows() {
+    return extensions.settingsRows();
+  },
   get ownMatch() {
     return screen === 'play' && match ? ownMatches.get(match) ?? null : null;
   },

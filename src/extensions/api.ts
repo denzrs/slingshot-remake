@@ -11,7 +11,10 @@
 // What an extension is made of.
 export { defineExtension, defineWorldObject } from './registry';
 export { localized } from './text';
-export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo } from './types';
+export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo, SettingsRow } from './types';
+// A row for the settings page (`settingsRows`): the groups it can stand in, and a segmented row that keeps its value in your `extensionStore`.
+export { segmentedRow, type SegmentedRowOptions } from './settings-rows';
+export type { SettingsGroup } from '../ui/screens/settings-rows';
 
 // Matches to build a game mode on, and what they report.
 // `MatchOptions`, `PlayerState` and `RoundTitle` are `game/match-types`'s own, which `../game` re-exports: one name, one type.
