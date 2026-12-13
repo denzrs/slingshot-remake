@@ -67,6 +67,7 @@ export function problemsWith(extension: Extension): string[] {
     if (!mode.hint?.de?.trim() || !mode.hint?.en?.trim()) problems.push(`game mode ${mode.id} needs a hint in both languages`);
     if (!isGameMode(mode.family)) problems.push(`game mode ${mode.id}: family is classic, solar or horizon`);
     if (mode.art !== undefined && !isGameMode(mode.art)) problems.push(`game mode ${mode.id}: art is classic, solar or horizon`);
+    if (mode.online !== undefined && mode.online !== 'only') problems.push(`game mode ${mode.id}: online is 'only' or left out`);
     if (typeof mode.create !== 'function') problems.push(`game mode ${mode.id} needs create(settings, options) that returns a match`);
   }
   for (const bonus of extension.bonuses ?? []) {

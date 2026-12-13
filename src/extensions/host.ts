@@ -268,7 +268,9 @@ export class ExtensionHost {
       }
       for (const own of extension.gameModes ?? []) {
         const id = `${extension.id}:${own.id}` as const;
-        if (!gameModeInfo(id)) continue;
+        const info = gameModeInfo(id);
+        // A mode for rooms has no card on the Local overview.
+        if (!info || info.online === 'only') continue;
         entries.push({
           id,
           slot: 'modes',

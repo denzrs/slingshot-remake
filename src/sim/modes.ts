@@ -40,6 +40,12 @@ export interface GameModeInfo {
    * and is sent, as every mode did.
    */
   secret?: boolean;
+  /**
+   * `'only'`: the mode is for rooms. It stays out of local play (no card on the Local overview, no tab in the local mode pager, skipped
+   * by Q/E and swipe) and in the create-room pager and in rooms as any mode. Left out, the mode is played everywhere, as every mode was.
+   * Only the local menus read it (`localGameModes`); the relay and the wire do not need it, a room is the same either way.
+   */
+  online?: 'only';
 }
 
 const infos = new Map<ExtraGameMode, GameModeInfo>();
@@ -67,6 +73,9 @@ export const keepsSecrets = (mode: string): boolean => infos.get(mode as ExtraGa
 
 /** Every mode this build can play: the game's own first, then the extensions'. */
 export const allGameModes = (): AnyGameMode[] => [...GAME_MODES, ...infos.keys()];
+
+/** The modes local play offers (the cards of the Local overview, the local mode pager and its Q/E and swipe cycle): every mode but those that are online only. The lobby keeps `allGameModes`. */
+export const localGameModes = (): AnyGameMode[] => allGameModes().filter((mode) => infos.get(mode as ExtraGameMode)?.online !== 'only');
 
 /** Whether the build knows this mode: one of the game's or a registered one. */
 export const isAnyGameMode = (value: unknown): value is AnyGameMode =>
