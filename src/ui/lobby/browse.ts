@@ -9,9 +9,10 @@ import { eyeIcon } from '../dom';
 import { h } from '../menu/menu';
 import { modeArt } from '../menu/mode-icons';
 import { modeName } from '../menu/mode-name';
-import { isAnyGameMode } from '../../sim/modes';
+import { isAnyGameMode, type AnyGameMode } from '../../sim/modes';
 import { roomIcon } from '../room/roomLook';
 import type { App } from '../screens';
+import { roomsOfLock } from './lock';
 import { button, field, lockIcon, matchTypeName, passwordInput, pips, secretField, textInput } from './widgets';
 
 /** What finding a room needs of the lobby around it. */
@@ -21,6 +22,8 @@ export interface BrowseContext {
   prefs: LobbyPrefs;
   /** The invite the page was opened with: its code and password start in the fields. */
   invited: Invite | null;
+  /** The game mode the lobby is locked to: the list shows the rooms that play it only. */
+  lock?: AnyGameMode | null;
   /** Runs the action with the player's name, asking for it first when there is none. */
   withName(action: (name: string) => void): void;
   /** The player wants to open a room of their own instead. */
@@ -43,7 +46,7 @@ export interface Browse {
 }
 
 /** Finding a room to join: the list of open rooms, with a button for each, and the page to join one by its code. */
-export function createBrowse({ app, session, prefs, invited, withName, onOpenCreate }: BrowseContext): Browse {
+export function createBrowse({ app, session, prefs, invited, lock = null, withName, onOpenCreate }: BrowseContext): Browse {
   const sound = app.menu.sound;
   /** Join passwords typed so far, per room — the room list is rebuilt whenever it changes. */
   const joinPasswords = new Map<string, string>();
@@ -185,7 +188,8 @@ export function createBrowse({ app, session, prefs, invited, withName, onOpenCre
   let roomsFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   const retryRooms = button(t('multiplayer.retryRooms'));
   retryRooms.addEventListener('click', () => session.requestRooms());
-  const renderRooms = (open: LobbyRoom[], loaded: boolean, failed: boolean) => {
+  const renderRooms = (all: LobbyRoom[], loaded: boolean, failed: boolean) => {
+    const open = roomsOfLock(all, lock);
     const key = `${loaded}:${failed}:${JSON.stringify(open)}`;
     if (key === shownRooms) return;
     shownRooms = key;

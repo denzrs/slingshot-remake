@@ -283,6 +283,26 @@ class MyMatch extends ClassicMatch {
 
 Both change the picture on this screen only. Every client of a room still receives the same state from the host, and the hooks do not alter what is sent. When a client must not have the knowledge at all, not even in memory or in the network traffic, the mode keeps it as secret state (below).
 
+### A lobby for your mode
+
+A game mode is listed with the others in the online lobby. To give it a lobby of its own, open the lobby locked to it from a page of yours:
+
+```ts
+// inside a page's open(app) of my-ext
+app.openLobby('rooms', { mode: 'my-ext:duel' });
+```
+
+`app.openLobby(entry?, options?)` takes `entry` as before (`'rooms'`, `'create'` or `'code'`; the room list by default). `options.mode` is any mode of the game or of an extension (`AnyGameMode`, from [`api.ts`](../src/extensions/api.ts), as are `LobbyEntry` and `LobbyOptions`). While it is set:
+
+- the pager of the host of a waiting room offers that mode only, with nothing to switch to;
+- the room list shows the rooms that play it, and no others (the relay still sends them all; the list is filtered on the client);
+- a room opened there plays it, with the rules of that mode's first preset;
+- the page and the line above it name the mode (the mode's name in front of the section, and after "Online"), in the language the extension gave its `title` in;
+- the lobby is a page on top of the one that opened it, so Back returns there, also when you leave out `entry`;
+- the player's own pick (what the open lobby had last) and their rules stay as they were. The relay, the name, the room's look, the capacity and the avatar are saved as usual.
+
+Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` is the test.
+
 ### Secret state
 
 `mayShow` and `shipVisible` decide what a screen draws. The client still has the data: whoever looks in the network traffic or in the page's memory finds it. That is fine for Dark Matter and wrong for a mode in which something has to stay secret, such as where a ship hides. A mode that registers with `secret: true` can keep a part of its state for one seat, and take a secret answer from one seat, that the relay hands to the host alone.

@@ -33,6 +33,11 @@ export interface OpenRoom {
   dialog: LookDialog;
 }
 
+/** What opening a room asks of the relay: the game and rules of the lobby's preferences (a locked lobby's mode, not the player's own pick). */
+export function createRoomOptions(prefs: LobbyPrefs, name: string, roomName: string, password: string): Parameters<MultiplayerSession['createRoom']>[0] {
+  return { name, roomName, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: prefs.capacity, password, look: prefs.look, avatar: prefs.avatar };
+}
+
 /** The form to open a room with: a name and a symbol, who may come in, and how many. The game is the host's to pick once the room stands. */
 export function createOpenRoom({ app, session, prefs, save, playerName, withName, copyText, onCreated }: OpenRoomContext): OpenRoom {
   const sound = app.menu.sound;
@@ -79,7 +84,7 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
   createButton.addEventListener('click', () => {
     withName((name) => {
       // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
-      session.createRoom({ name, roomName: roomName.value.trim() || roomName.placeholder, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: prefs.capacity, password: password.value, look: prefs.look, avatar: prefs.avatar });
+      session.createRoom(createRoomOptions(prefs, name, roomName.value.trim() || roomName.placeholder, password.value));
       onCreated(password.value);
       password.value = '';
     });

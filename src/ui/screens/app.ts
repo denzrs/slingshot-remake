@@ -3,7 +3,7 @@ import type { AnyGameMode } from '../../sim/modes';
 import type { ShotOfDay, StatsReplay } from '../../net/net';
 import type { Settings } from '../../data/settings';
 import type { LocalizedText } from '../../platform/i18n';
-import type { LobbyEntry } from '../lobby';
+import type { LobbyEntry, LobbyOptions } from '../lobby';
 import type { Menu } from '../menu/menu';
 import type { Pwa } from '../../platform/pwa';
 import type { LauncherEntry } from './launcher-entries';
@@ -61,7 +61,12 @@ export interface App {
   watchAgain(): void;
   /** Back to where the replay was started from: the statistics, or the daily challenge for a shot of the day. */
   leaveReplay(): void;
-  openLobby(entry?: LobbyEntry): void;
+  /**
+   * The online lobby, on the page `entry` names (the room list by default). `options.mode` locks it to one game mode, an extension's own for
+   * one: the pager offers that mode only, the list shows its rooms only, a room opened there plays it, and the page is named after it. A
+   * locked lobby is a page on top of the one that opened it, so Back returns there; the player's own pick of a mode is left as it was.
+   */
+  openLobby(entry?: LobbyEntry, options?: LobbyOptions): void;
   /** The online tournament: make one, join one with its code, or come back to yours. */
   openTournament(): void;
   /** The tournament card's line on the title screen. */
