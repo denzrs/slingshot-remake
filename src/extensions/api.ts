@@ -60,6 +60,9 @@ export { registeredSunKinds } from '../render/sun-kinds';
 export { h, type MenuItem, type Screen } from '../ui/menu/menu';
 export { menuGroup, menuPage } from '../ui/menu/menu-page';
 export type { App, StartMatchOptions } from '../ui/screens';
+// `app.openLobby(entry, { mode })` opens the online lobby locked to one game mode (see "Online lobby of your own mode" in docs/extensions.md).
+export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
+export type { AnyGameMode } from '../sim/modes';
 export { openPlayers } from '../ui/screens/players';
 // The crew panel of the game's own setup page ("Spieler": the ships, the line of humans and CPUs, the row that changes them).
 export { crewSection, type CrewSection } from '../ui/screens/crew-section';

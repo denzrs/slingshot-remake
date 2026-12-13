@@ -1,9 +1,8 @@
 import { platform } from '../../platform/ports';
 import { relayText, t, type Key } from '../../platform/i18n';
 import { inviteJoinAttempt, readInvite, shouldAutoConnectInvite, withoutInvite, withoutInvitePassword } from '../../net/invite';
-import { loadLobbyPrefs, saveLobbyPrefs } from '../../data/lobbyPrefs';
 import { DEFAULT_SERVER, isSecureRelay, type MultiplayerSession } from '../../net/multiplayer';
-import { allGameModes, type AnyGameMode } from '../../sim/modes';
+import type { AnyGameMode } from '../../sim/modes';
 import { h, type Screen } from '../menu/menu';
 import type { App } from '../screens';
 import { menuPage } from '../menu/menu-page';
@@ -11,6 +10,7 @@ import { modeName } from '../menu/mode-name';
 import { createBriefing } from './briefing';
 import { createBrowse } from './browse';
 import { createConnection } from './connection';
+import { lobbyLock, lobbyModes, lobbyState, type LobbyOptions } from './lock';
 import { createOpenRoom } from './open-room';
 import { createRoomView } from './room';
 import { button, flashCopied } from './widgets';
@@ -18,6 +18,7 @@ import { cap, hintText } from '../../platform/input-device';
 
 /** Direct child views reachable from the Online section of the main launcher. */
 export type LobbyEntry = 'rooms' | 'create' | 'code';
+export type { LobbyOptions } from './lock';
 type View = LobbyEntry;
 type OnlineSectionDirection = 'next' | 'previous';
 // Keep the focused section at the anchor and preview the next two, wrapping back to the start.
@@ -39,9 +40,13 @@ const ONLINE_SECTION_TITLE: Record<LobbyEntry, Key> = {
  *
  * This is the frame: it holds the page, the pager between the pages and what the player came for (an invite). The
  * connection, the list of rooms, the form to open one and the room itself are the modules beside it.
+ *
+ * `options.mode` locks the lobby to one game mode (an extension's own, say): the pager offers that mode only, the list shows its rooms only,
+ * a room opened here plays it, and the page is named after it. What the player picked in the open lobby stays as it was ({@link lobbyState}).
  */
-export function lobbyScreen(app: App, session: MultiplayerSession, entry?: LobbyEntry): Screen {
-  const prefs = loadLobbyPrefs(DEFAULT_SERVER);
+export function lobbyScreen(app: App, session: MultiplayerSession, entry?: LobbyEntry, options?: LobbyOptions): Screen {
+  const lock = lobbyLock(options);
+  const { prefs, save } = lobbyState(DEFAULT_SERVER, lock);
   const configuredServer = Boolean(import.meta.env.VITE_MULTIPLAYER_SERVER);
   const hosted = configuredServer && isSecureRelay(DEFAULT_SERVER);
   /** The invite this page was opened with; it stays until the room is joined or the lobby is left. */
@@ -57,7 +62,6 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   let invitePending = !!invited;
   /** The invite is still in the address bar; the code, the relay and the password have been read out of it. */
   let inviteInUrl = !!invited;
-  const save = () => saveLobbyPrefs(prefs);
   const sound = app.menu.sound;
   let view: View = invited ? 'code' : entry ?? 'rooms';
   let lastContentState: string | null = null;
@@ -80,7 +84,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   };
 
   const browse = createBrowse({
-    app, session, prefs, invited,
+    app, session, prefs, invited, lock,
     withName: connection.withName,
     onOpenCreate: () => {
       createFromRooms = true;
@@ -131,8 +135,12 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const onlineHeader = h('div.mode-carousel.online-section-header', null, roomTabs, onlineSectionViewport, onlineSectionKeys, onlineHeading);
 
   const lobbyEl = h('div.lobby', null, connection.bar, connection.slot, browse.roomsView, openForms, roomView.el, status);
+  /** The page's name: the section, with the mode in front of it while the lobby is locked to one. */
+  const sectionTitle = (): string => (lock ? `${modeName(lock)} · ${t(ONLINE_SECTION_TITLE[view])}` : t(ONLINE_SECTION_TITLE[view]));
+  /** The line above it: Online, and the locked mode. */
+  const onlineEyebrow = (): string => (lock ? `${t('launcher.online')} · ${modeName(lock)}` : t('launcher.online'));
   const root = menuPage({
-    title: t(({ rooms: 'flow.find', create: 'flow.create', code: 'flow.code' } as const)[view]), eyebrow: t('launcher.online'), className: 'menu-page--lobby menu-page--mode-enter-next',
+    title: sectionTitle(), eyebrow: onlineEyebrow(), className: 'menu-page--lobby menu-page--mode-enter-next',
     headerTitle: onlineHeader,
     body: [lobbyEl], footer: footerActions, keys: hintText('flow.tabKeys'),
   });
@@ -157,7 +165,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const paintOnlineSectionNav = (inRoom: boolean): void => {
     const picking = hostPicking();
     const entries: { id: string; label: string }[] = picking
-      ? allGameModes().map((mode) => ({ id: mode, label: modeName(mode) }))
+      ? lobbyModes(lock).map((mode) => ({ id: mode, label: modeName(mode) }))
       : ONLINE_SECTIONS.map((section) => ({ id: section, label: t(ONLINE_SECTION_TITLE[section]) }));
     const index = Math.max(0, entries.findIndex((entry) => entry.id === (picking ? currentMode() : view)));
     onlineSectionButtons.forEach((item, distance) => {
@@ -230,10 +238,10 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   const render = () => {
     const { connected, connecting, room, rooms: open } = session;
-    const title = room ? room.name : t(ONLINE_SECTION_TITLE[view]);
+    const title = room ? room.name : sectionTitle();
     heading.textContent = room && !hostPicking() ? modeName(room.gameMode, room.rules.mayhem > 0) : title;
     root.setAttribute('aria-label', title);
-    eyebrow.textContent = room ? `${t('launcher.online')} · ${t('multiplayer.roomNumber', { n: room.number })} · ${room.name}` : t('launcher.online');
+    eyebrow.textContent = room ? `${t('launcher.online')} · ${t('multiplayer.roomNumber', { n: room.number })} · ${room.name}` : onlineEyebrow();
     page.classList.toggle('menu-page--room', !!room);
     connection.paint(connected, lobbyEl, page);
     const browsing = connected && !room;
@@ -323,7 +331,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const stepPager = (direction: OnlineSectionDirection): void => {
     const step = direction === 'next' ? 1 : -1;
     if (hostPicking()) {
-      const modes = allGameModes();
+      const modes = lobbyModes(lock);
       setMode(modes[(modes.indexOf(currentMode()) + step + modes.length) % modes.length], direction);
       focusOnlineSection();
       return;

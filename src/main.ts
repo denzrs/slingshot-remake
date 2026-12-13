@@ -55,7 +55,7 @@ import { firstDuelSettings, Training } from './game/training';
 import { finishOnboarding, introSkipped, needsOnboarding } from './data/onboarding';
 import { allowOnlineForVisit, keepOnlineForReturningPlayer, onlineAllowed, onlineDecided, onOnlineChange, setOnline } from './data/online';
 import { requireOnline } from './ui/screens/online';
-import { lobbyScreen, type LobbyEntry } from './ui/lobby';
+import { lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
 import { keepTournamentTicker, tournamentMenuHint, tournamentScreen, watchMatchCalls } from './ui/tournament';
 import { fromNavigator, Gamepads, pressMenuKey } from './ui/gamepad/gamepad';
 import { FAKE_PAD, fakePadOn, mountDevToggles } from './debug/dev-toggles';
@@ -390,6 +390,8 @@ wire(attract);
 
 /** Created on first use; it outlives single matches, so leaving a game lands you back in the lobby. */
 let session: MultiplayerSession | null = null;
+/** What the online lobby was last opened with: a lobby locked to a game mode is the one a match ends in. */
+let lobbyOptions: LobbyOptions | undefined;
 function multiplayer(): MultiplayerSession {
   if (session) return session;
   session = new MultiplayerSession({
@@ -414,7 +416,7 @@ function multiplayer(): MultiplayerSession {
         menu.open(() => page);
         return;
       }
-      const lobby = lobbyScreen(app, multiplayer());
+      const lobby = lobbyScreen(app, multiplayer(), undefined, lobbyOptions);
       menu.open(() => lobby);
     },
   });
@@ -614,9 +616,12 @@ const app: App = {
     else menu.open(() => page);
   },
   tournamentHint: () => tournamentMenuHint(session),
-  openLobby(entry?: LobbyEntry) {
-    const lobby = lobbyScreen(app, multiplayer(), entry);
-    if (entry) menu.push(() => lobby);
+  openLobby(entry?: LobbyEntry, options?: LobbyOptions) {
+    // Whatever opens the lobby next decides again; the lock follows the player to the room list a match ends in.
+    lobbyOptions = options;
+    const lobby = lobbyScreen(app, multiplayer(), entry, options);
+    // A locked lobby belongs to the page that opened it, so Back comes back there.
+    if (entry || options?.mode) menu.push(() => lobby);
     else menu.open(() => lobby);
   },
   backToLobby() {
@@ -633,7 +638,7 @@ const app: App = {
       menu.open(() => page);
       return;
     }
-    const lobby = lobbyScreen(app, multiplayer(), 'rooms');
+    const lobby = lobbyScreen(app, multiplayer(), 'rooms', lobbyOptions);
     menu.open(() => lobby);
   },
   resume() {
