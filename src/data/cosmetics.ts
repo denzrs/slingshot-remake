@@ -56,11 +56,18 @@ export function pathProblems(paths: unknown): string[] {
 export interface Cosmetic {
   id: ExtensionName;
   name: CosmeticText;
+  /**
+   * Whether the client offers it right now: in a picker and in what it announces and sends. Asked each time a list is built, so a change
+   * takes effect without a restart; no `available` means always. It never affects drawing (`has`, `get`). Must be synchronous and not throw.
+   */
+  available?: () => boolean;
 }
 
 /** The names registered for one kind of cosmetic, in the order they were added. */
 export class CosmeticRegistry<D extends Cosmetic> {
   private readonly items = new Map<string, D>();
+  /** The names whose `available` threw, so that a throw is logged once and not on every list. */
+  private readonly threw = new Set<string>();
 
   constructor(private readonly check: (definition: D) => string[] = () => []) {}
 
@@ -76,6 +83,7 @@ export class CosmeticRegistry<D extends Cosmetic> {
     if (!isExtensionName(definition.id)) problems.push(`"${definition.id}" is not extension:name in lower case, digits and hyphens`);
     else if (this.items.has(definition.id)) problems.push(`"${definition.id}" is taken`);
     if (!definition.name?.de?.trim() || !definition.name?.en?.trim()) problems.push('it needs a name in both languages');
+    if (definition.available !== undefined && typeof definition.available !== 'function') problems.push('available must be a function');
     if (this.items.size >= MAX_REGISTERED) problems.push(`there are already ${MAX_REGISTERED}`);
     return [...problems, ...this.check(definition)];
   }
@@ -92,13 +100,34 @@ export class CosmeticRegistry<D extends Cosmetic> {
     return [...this.items.values()];
   }
 
-  /** The names this client has, in the order they were added. */
+  /** Whether a name is registered and offered right now (`available`); for what the client sends. `has` is for drawing and ignores `available`. */
+  owns(name: unknown): boolean {
+    const definition = this.get(name);
+    return definition !== undefined && this.offered(definition);
+  }
+
+  /** The names this client offers right now, in the order they were added: what it announces and what its pickers list. A name whose `available` says no is left out. */
   ids(): ExtensionName[] {
-    return [...this.items.keys()] as ExtensionName[];
+    return this.all().filter((definition) => this.offered(definition)).map((definition) => definition.id) as ExtensionName[];
+  }
+
+  /** A throw in `available` counts as false and is named on the console once. */
+  private offered(definition: D): boolean {
+    if (!definition.available) return true;
+    try {
+      return Boolean(definition.available());
+    } catch (error) {
+      if (!this.threw.has(definition.id)) {
+        this.threw.add(definition.id);
+        console.error(`The cosmetic ${definition.id}: available threw, so it is not offered.`, error);
+      }
+      return false;
+    }
   }
 
   /** For tests. */
   clear(): void {
     this.items.clear();
+    this.threw.clear();
   }
 }

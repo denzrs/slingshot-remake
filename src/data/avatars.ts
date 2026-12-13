@@ -161,7 +161,7 @@ const registry = new CosmeticRegistry<AvatarDefinition>((definition) => pathProb
 /** Adds an avatar of an extension; what is wrong with it when it was left out, nothing when it was added. */
 export const registerAvatar = (definition: AvatarDefinition): string[] => registry.register(definition);
 export const registeredAvatars = (): AvatarDefinition[] => registry.all();
-/** The avatars of extensions this client has: what it announces to the relay, and what its picker offers beside the game's own. */
+/** The avatars of extensions this client offers now (`available`): what it announces to the relay, and what its picker offers beside the game's own. */
 export const ownedExtensionAvatars = (): ExtensionName[] => registry.ids();
 export const resetAvatars = (): void => registry.clear();
 
@@ -193,7 +193,7 @@ export function avatarFrom(value: unknown): Avatar {
   return (AVATARS as readonly unknown[]).includes(value) || isExtensionName(value) ? (value as Avatar) : DEFAULT_AVATAR;
 }
 
-/** An avatar this client can offer to others: the game's own and the extension's it has; the default for any other. */
+/** An avatar this client can offer to others: the game's own and the extension's it has and offers now; the default for any other. */
 export function ownAvatar(value: unknown): Avatar {
-  return (AVATARS as readonly unknown[]).includes(value) || registry.has(value) ? (value as Avatar) : DEFAULT_AVATAR;
+  return (AVATARS as readonly unknown[]).includes(value) || registry.owns(value) ? (value as Avatar) : DEFAULT_AVATAR;
 }

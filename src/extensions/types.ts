@@ -266,6 +266,13 @@ export interface ExtensionWorldObject<D extends ObjectData = ObjectData> extends
 interface ExtensionCosmetic {
   id: string;
   name: LocalText;
+  /**
+   * Whether the cosmetic is on offer right now, for a progression of your own (a level, a purchase). While it returns false it is in no
+   * picker and not announced to the relay, and a saved choice of it goes out as the game's default. Asked each time a list is built, so a
+   * change needs no restart. It is synchronous and must not throw (a throw counts as false and is logged once). It never affects drawing:
+   * this client still draws it when another player wears it. Local to the client, never sent. Left out: always on offer.
+   */
+  available?: () => boolean;
 }
 
 /** A drawn cosmetic: SVG path data on a 24 × 24 grid, one string per shape; cut-outs are holes (drawn even-odd), tinted in the colour around it. */

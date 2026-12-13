@@ -87,7 +87,7 @@ const registry = new CosmeticRegistry<EmblemDefinition>((definition) => pathProb
 /** Adds an emblem of an extension; what is wrong with it when it was left out, nothing when it was added. */
 export const registerEmblem = (definition: EmblemDefinition): string[] => registry.register(definition);
 export const registeredEmblems = (): EmblemDefinition[] => registry.all();
-/** The emblems of extensions this client has: what it announces to the relay, and what its picker offers beside the game's own. */
+/** The emblems of extensions this client offers now (`available`): what it announces to the relay, and what its picker offers beside the game's own. */
 export const ownedExtensionEmblems = (): ExtensionName[] => registry.ids();
 export const resetEmblems = (): void => registry.clear();
 
@@ -116,7 +116,7 @@ export function emblemFrom(value: unknown): Emblem {
   return (EMBLEMS as readonly unknown[]).includes(value) || isExtensionName(value) ? (value as Emblem) : DEFAULT_EMBLEM;
 }
 
-/** An emblem this client can offer to others: the game's own and the extension's it has; the default for any other. */
+/** An emblem this client can offer to others: the game's own and the extension's it has and offers now; the default for any other. */
 export function ownEmblem(value: unknown): Emblem {
-  return (EMBLEMS as readonly unknown[]).includes(value) || registry.has(value) ? (value as Emblem) : DEFAULT_EMBLEM;
+  return (EMBLEMS as readonly unknown[]).includes(value) || registry.owns(value) ? (value as Emblem) : DEFAULT_EMBLEM;
 }

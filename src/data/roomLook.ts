@@ -51,12 +51,14 @@ export const registerRoomSymbol = (definition: RoomSymbolDefinition): string[] =
 export const registerRoomColor = (definition: RoomColorDefinition): string[] => colors.register(definition);
 export const registeredRoomSymbols = (): RoomSymbolDefinition[] => symbols.all();
 export const registeredRoomColors = (): RoomColorDefinition[] => colors.all();
-/** What this client has of each, as it announces it to the relay and offers it in its pickers. */
+/** What this client offers now (`available`) of each, as it announces it to the relay and lists it in its pickers. */
 export const ownedExtensionRoomSymbols = (): ExtensionName[] => symbols.ids();
 export const ownedExtensionRoomColors = (): ExtensionName[] => colors.ids();
 export const resetRoomLooks = (): void => { symbols.clear(); colors.clear(); };
 
 const isOwn = (options: readonly string[], registry: { has(name: unknown): boolean }, name: unknown): boolean => (options as readonly unknown[]).includes(name) || registry.has(name);
+/** Whether this client may offer it to others: the game's own, or an extension's it has and offers now. Drawing asks `isOwn`, which ignores `available`. */
+const isOffered = (options: readonly string[], registry: { owns(name: unknown): boolean }, name: unknown): boolean => (options as readonly unknown[]).includes(name) || registry.owns(name);
 
 /** The room symbol to draw: itself when it is the game's own or this client has it, otherwise one chosen by the name's hash. */
 export function drawnRoomSymbol(symbol: RoomSymbol): RoomSymbol {
@@ -91,11 +93,11 @@ export function roomLookFrom(saved: unknown): RoomLook {
   };
 }
 
-/** A room look this client can offer to others: a symbol or colour of an extension it does not have is the default. */
+/** A room look this client can offer to others: a symbol or colour of an extension it does not have, or does not offer now, is the default. */
 export function ownRoomLook(look: RoomLook): RoomLook {
   return {
     ...look,
-    symbol: isOwn(ROOM_SYMBOLS, symbols, look.symbol) ? look.symbol : DEFAULT_ROOM_LOOK.symbol,
-    color: isOwn(ROOM_COLORS, colors, look.color) ? look.color : DEFAULT_ROOM_LOOK.color,
+    symbol: isOffered(ROOM_SYMBOLS, symbols, look.symbol) ? look.symbol : DEFAULT_ROOM_LOOK.symbol,
+    color: isOffered(ROOM_COLORS, colors, look.color) ? look.color : DEFAULT_ROOM_LOOK.color,
   };
 }

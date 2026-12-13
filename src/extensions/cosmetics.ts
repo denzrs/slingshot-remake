@@ -20,6 +20,7 @@ export function cosmeticProblems(extension: Extension): string[] {
       if (seen.has(`${kind}:${item.id}`)) problems.push(`${label} is listed twice`);
       seen.add(`${kind}:${item.id}`);
       if (!item.name?.de?.trim() || !item.name?.en?.trim()) problems.push(`${label} needs a name in both languages`);
+      if (item.available !== undefined && typeof item.available !== 'function') problems.push(`${label}: available must be a function`);
       if ('paths' in item) for (const problem of pathProblems(item.paths)) problems.push(`${label}: ${problem}`);
       if ('color' in item && !/^#[0-9a-f]{6}$/i.test(item.color ?? '')) problems.push(`${label} needs a colour as #rrggbb`);
     }
