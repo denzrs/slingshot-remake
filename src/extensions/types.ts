@@ -457,7 +457,8 @@ export interface Extension {
   helpPages?: HelpPage[];
   /**
    * Game modes of your own, named `<extension id>:<id>`: a mode is the identity of a room, so it is offered where the game's own are (the
-   * setup pager, the create-room pager, the title screen) and a room can play it. Online a room plays one only when the relay's operator named it
+   * setup pager, the create-room pager, the title screen) and a room can play it. With `online: 'only'` a mode is for rooms: it has no card
+   * on the Local overview and no tab in the local pager, and Q/E and swipe skip it. Online a room plays one only when the relay's operator named it
    * (`EXTRA_GAME_MODES`, see `docs/multiplayer.md`) and only clients that have it can create, join or watch such a room; the room list shows
    * it to the others as needing an extension. `mode` below is the older, device-only card: use that for a run of your own that never goes online.
    */

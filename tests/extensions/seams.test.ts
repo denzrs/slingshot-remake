@@ -61,3 +61,22 @@ describe('the seams of an extension', () => {
     for (const field of ONLINE) expect(examples + bundled, `no example uses \`${field}\``).toMatch(new RegExp(`^ {2}${field}: `, 'm'));
   });
 });
+
+/**
+ * `online: 'only'` of a game mode travels in the registered mode info, but it is a seam of the local menus only: a mode for rooms is the same
+ * room either way, so the relay's manifest names it like any mode, and the wire carries its name and nothing about where it is offered.
+ * So the net layer and the relay read nothing of it: only the local screens ask `localGameModes`.
+ */
+describe('the flag of a game mode that keeps it out of local play', () => {
+  const sources = (dir: string): string[] =>
+    readdirSync(new URL(`../../${dir}`, import.meta.url), { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile() && /\.(ts|rs)$/.test(entry.name))
+      .map((entry) => readFileSync(`${entry.parentPath}/${entry.name}`, 'utf8'));
+
+  it('is read by the host and the local screens, and not by the net layer or the relay', () => {
+    expect(read('src/extensions/host.ts')).toMatch(/online === 'only'/);
+    expect(read('src/ui/screens/setup.ts')).toMatch(/localGameModes\(\)/);
+    const wire = [...sources('src/net'), ...sources('server/src')].join('\n');
+    expect(wire).not.toMatch(/localGameModes|online === 'only'|online: 'only'/);
+  });
+});

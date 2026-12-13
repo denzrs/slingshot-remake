@@ -1,7 +1,7 @@
 import { loadCustomPresets } from '../../data/customPresets';
 import { pick, t } from '../../platform/i18n';
 import { extraValue } from '../../data/extraRules';
-import { allGameModes, baseMode, type AnyGameMode } from '../../sim/modes';
+import { baseMode, localGameModes, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { changedExtraRules, changedRules, presetRules } from '../presets/match-presets';
 import { h, type MenuItem, type Screen } from '../menu/menu';
@@ -63,8 +63,21 @@ function changeLocalMode(app: App, from: AnyGameMode, to: AnyGameMode, transitio
   );
 }
 
-function modePagerItems(app: App, current: AnyGameMode): MenuItem[] {
-  const all = allGameModes();
+/** The modes the local pager cycles through: those local play offers, and the one on screen even when it is online only (a page of an extension may open it), so that the cycle can leave it. */
+function localCycle(current: AnyGameMode): AnyGameMode[] {
+  const all = localGameModes();
+  return all.includes(current) ? all : [current, ...all];
+}
+
+/** The mode a Q/E press or a swipe goes to from `current`: the next or the previous of the local cycle, never an online-only mode. */
+export function neighbourLocalMode(current: AnyGameMode, direction: 'next' | 'previous'): AnyGameMode {
+  const all = localCycle(current);
+  return all[(all.indexOf(current) + (direction === 'next' ? 1 : -1) + all.length) % all.length];
+}
+
+/** The tabs of the local mode pager, the active mode first and the next two peeking in. */
+export function modePagerItems(app: App, current: AnyGameMode): MenuItem[] {
+  const all = localCycle(current);
   const currentIndex = all.indexOf(current);
   // Rotate the cycle so the active mode stays first and the next two always peek in from the right.
   const modes = all.map((_, distance) => all[(currentIndex + distance) % all.length]);
@@ -79,10 +92,7 @@ function modePagerItems(app: App, current: AnyGameMode): MenuItem[] {
 
 function enableModeSwipe(root: HTMLElement, app: App, current: AnyGameMode): () => void {
   return enablePagerNavigation(root, (direction) => {
-    const all = allGameModes();
-    const index = all.indexOf(current);
-    const next = all[(index + (direction === 'next' ? 1 : -1) + all.length) % all.length];
-    changeLocalMode(app, current, next, direction);
+    changeLocalMode(app, current, neighbourLocalMode(current, direction), direction);
   }, '.briefing__cards, .preset-carousel__nav, .briefing__quick, .briefing__players, .briefing__edit');
 }
 
