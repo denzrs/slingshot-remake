@@ -516,6 +516,16 @@ roomColors: [{ id: 'sunset', name: { de: 'Abendrot', en: 'Sunset' }, color: '#ff
 
 **A client without the extension sees a stand-in.** It draws a built-in avatar, emblem, symbol or colour chosen by a hash of the name (always the same for the same name, from a short list of calm ones), shows its name as that stand-in's, and is never refused or crashed by a name it does not know. `avatarPaths`, `emblemPaths`, `roomColorCss` and the lobby's icons do this; code that draws one of these goes through them and never indexes `AVATAR_PATHS` with a name from the wire. A saved choice whose extension is not in this visit keeps its name in the settings and goes out as the game's default until the extension is back.
 
+**Offering one only when it is earned.** Each of the four takes an optional `available: () => boolean`, for cosmetics that come from a progression of your own (a level, an unlock):
+
+```ts
+avatars: [
+  { id: 'comet', name: { de: 'Komet', en: 'Comet' }, paths: ['M3 21 12 12'], available: () => myLevel() >= 5 },
+],
+```
+
+While it returns false the cosmetic is in no picker, is not announced in the connection address, and a saved choice of it goes out as the game's default (as a choice whose extension is missing does); when it returns true again the saved name goes out as it is. The game asks each time it builds a list (a picker opens, a message is sent, a connection is made), so a change needs no restart. `available` is synchronous and must not throw: a throw counts as false and is named on the console once. It is local to the client and never sent, and it never affects drawing: a client that has the extension still draws the cosmetic when another player wears it, whatever `available` says here. The relay does not know about it and keeps checking names against the operator's list only. Without `available` a cosmetic is always on offer. The names go to the relay in the connection address, so one that becomes available while a connection is open is announced from the next connection on, and the relay refuses it until then ("That symbol is not one your game has").
+
 **Why a ship design or a colour set is not sent.** Both stay a choice of this device, like a look. A ship design is drawn in the field for every ship every frame, so showing a stranger's would need its drawing in every client (or a stand-in per frame) and a new field on every seat in `room_update`, `game_start` and the host's snapshots: a wire change across the relay's room code for something no rule depends on. A colour set is worse: the seat colours are what a game reads players by (teams, the kill ticker, a colour-blind setting that always wins), and two clients that paint the same seat in two colours would make a table's talk of "the red one" wrong. The avatar and the room's colour already tell others who you are; a design or a set is for your own eyes.
 
 ## Planet styles and sun kinds

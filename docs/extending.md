@@ -120,7 +120,7 @@ At a table:
 - Each client names the parts it has in its connection address. The relay keeps the names it knows.
 - Power-ups, anomalies, rules, bonuses, planet styles and sun kinds play by the **smallest set**. The table drops a name that somebody lacks, and the lobby shows who lacks what.
 - A **game mode** is the identity of a room. Only clients that have it create, join or watch it.
-- **Cosmetics** are for seeing. A client without the extension draws a neutral stand-in, and the relay lets it in.
+- **Cosmetics** are for seeing. A client without the extension draws a neutral stand-in, and the relay lets it in. A cosmetic with `available` is offered, and announced, only while it returns true (for one that is earned); drawing never asks it.
 - A **CPU level** runs on the host's page, so only the host needs it.
 - **Looks**, **languages** and **settings rows** are choices of one device and never cross the wire.
 

@@ -7,8 +7,7 @@ import { avatarLabel, avatarSvg } from '../room/avatars';
 import { h } from '../menu/menu';
 
 export const matchTypeName = (mode: RoomMode) => (mode === 'team' ? t('players.teams', { n: 2 }) : t('players.ffa'));
-/** The symbols a player can pick, as the choices of a picker. */
-/** The symbols a player can pick: the game's own, then those of the extensions this client has. */
+/** The symbols a player can pick: the game's own, then those of the extensions this client has and offers now (`available`). */
 export const avatarOptions = () => [...AVATARS, ...ownedExtensionAvatars()].map((avatar) => ({ value: avatar as Avatar, label: avatarLabel(avatar), face: avatarSvg(avatar) }));
 export const lookOf = (room: RoomInfo): RoomLook => ({ visibility: room.visibility, symbol: room.symbol, color: room.color });
 
