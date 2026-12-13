@@ -303,6 +303,16 @@ app.openLobby('rooms', { mode: 'my-ext:duel' });
 - the lobby is a page on top of the one that opened it, so Back returns there, also when you leave out `entry`;
 - the player's own pick (what the open lobby had last) and their rules stay as they were. The relay, the name, the room's look, the capacity and the avatar are saved as usual.
 
+**Ask before you connect.** `app.openLobby` connects to the relay as soon as the lobby opens, and it does not ask whether the player has turned the online features on. A page that opens the lobby goes through the game's own gate, as the game's online rows do. `onlineItem(app, row)` (from `api.ts`) takes an `action` row and returns it greyed while online is off ("Online ist aus" in the corner of a card); choosing it shows the consent page and runs the row after a yes. With online on the row is returned as it is.
+
+```ts
+import { onlineItem } from '../api';
+// in a page's items
+onlineItem(app, { kind: 'action', section: 'actions', label: 'Online', run: () => app.openLobby('rooms', { mode: 'my-ext:duel' }) })
+```
+
+`requireOnline(app, run)` is the same for a `run` of your own (a button that is not a row), and `onlineAllowed(): boolean` only reads the choice, for a page that wants to show something else while online is off. All three are the game's own, unchanged: what the consent page says and when the lobby connects stay as they were. `tests/extensions/online-consent.test.ts` is the test.
+
 Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` is the test.
 
 ### Secret state

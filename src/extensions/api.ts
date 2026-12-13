@@ -64,6 +64,11 @@ export type { App, StartMatchOptions } from '../ui/screens';
 export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
 export type { AnyGameMode } from '../sim/modes';
 export { openPlayers } from '../ui/screens/players';
+// The player's choice about the online features, for a page that opens the lobby (see "A lobby for your mode" in docs/extensions.md):
+// `onlineItem(app, row)` is a row greyed while online is off that asks on selection and runs after a yes; `requireOnline(app, run)` is the same
+// for a `run` of your own; `onlineAllowed()` only reads the choice.
+export { onlineAllowed } from '../data/online';
+export { onlineItem, requireOnline } from '../ui/screens/online';
 // The crew panel of the game's own setup page ("Spieler": the ships, the line of humans and CPUs, the row that changes them).
 export { crewSection, type CrewSection } from '../ui/screens/crew-section';
 // The footer of the title screen, for a build that embeds the game (`setFooterBranding`: its own credit line, the coffee link left out).
