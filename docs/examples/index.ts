@@ -15,7 +15,8 @@ import look from './look';
 import powerUp from './power-up';
 import rule from './rule';
 import secretPick from './secret-pick';
+import section from './section';
 import settingsRow from './settings-row';
 import world from './world';
 
-export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow];
+export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section];

@@ -9,7 +9,8 @@ import { pickQuickGame, prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
 import { hintText } from '../../platform/input-device';
 import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
-import { launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { entriesOf, launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { firstCards, railPlace, sectionCards, sectionPanels, sectionToOpen } from './launcher-sections';
 
 let launcherSection: LauncherSection = 'local';
 /** While a quick game waits for the favourites: across a rebuild of the page, so that a second press is not a second game. */
@@ -43,64 +44,70 @@ export function gameTitleScreen(app: App): Screen {
   const dailyWrap = h('div.items.launcher__daily', { 'data-section': 'daily' });
   const onlineWrap = h('div.items.items--row.launcher__online', { 'data-section': 'online', role: 'group', 'aria-label': t('launcher.online') });
   const tournamentWrap = h('div.items.launcher__tournament', { 'data-section': 'tournament' });
+  // The sections of the extensions that stand in the rail: their cards are laid out like the mode cards.
+  const rail = entriesOf('navigation', app.extraEntries);
+  const sections = sectionPanels(rail);
+  const panels = sections.map((own) => ({ ...own, wrap: h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': own.id, role: 'group', 'aria-label': own.panel.title }) }));
+  // A section that is gone (an extension off, its entry out of the rail or hidden) is not shown on the next visit.
+  launcherSection = sectionToOpen(launcherSection, sections);
   const content = h('div.launcher__content', null,
     h('div.launcher__section-head', null, sectionTitle),
     modesWrap,
     dailyWrap,
     onlineWrap,
     tournamentWrap,
+    ...panels.map((p) => p.wrap),
   );
   const showSection = (section: LauncherSection): void => {
-    sectionTitle.textContent = t(section === 'local' ? 'launcher.choose' : 'launcher.online');
-    modesWrap.hidden = section !== 'local';
-    dailyWrap.hidden = section !== 'local';
-    onlineWrap.hidden = section !== 'online';
-    tournamentWrap.hidden = section !== 'online';
+    sectionTitle.textContent = section === 'local' ? t('launcher.choose') : section === 'online' ? t('launcher.online') : panels.find((p) => p.id === section)?.panel.title ?? '';
     for (const [wrap, visible] of [
       [modesWrap, section === 'local'],
       [dailyWrap, section === 'local'],
       [onlineWrap, section === 'online'],
       [tournamentWrap, section === 'online'],
+      ...panels.map((p) => [p.wrap, section === p.id] as const),
     ] as const) {
+      wrap.hidden = !visible;
       for (const item of wrap.children) (item as HTMLElement).hidden = !visible;
     }
   };
-  /** The mode cards fill their rows evenly however many there are; a second row also gets smaller pictures. */
-  const layoutModes = (): void => {
-    const spans = cardSpans(modesWrap.children.length);
+  /** The cards fill their rows evenly however many there are; a second row also gets smaller pictures. */
+  const layoutCards = (wrap: HTMLElement): boolean => {
+    const spans = cardSpans(wrap.children.length);
     spans.forEach((span, i) => {
-      const card = modesWrap.children[i] as HTMLElement;
+      const card = wrap.children[i] as HTMLElement;
       card.style.setProperty('--span', String(span));
       // A card wider than the usual third lies down: the picture on the left, the words beside it.
       card.classList.toggle('item--wide', span > GRID_COLUMNS / CARDS_PER_ROW);
     });
     const dense = spans.length > CARDS_PER_ROW;
-    modesWrap.classList.toggle('launcher__modes--dense', dense);
-    modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
+    wrap.classList.toggle('launcher__modes--dense', dense);
+    return dense;
   };
   const update = (): void => {
-    layoutModes();
-    // Measure both sections at the current width and reserve the taller one. This keeps the
+    const dense = [modesWrap, ...panels.map((p) => p.wrap)].map(layoutCards).some(Boolean);
+    modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
+    // Measure every section at the current width and reserve the tallest. This keeps the
     // footer anchored even on short viewports where the content itself cannot fill the shell.
     // Retain fractional pixels so repeated measurements cannot grow the shell.
     content.style.minHeight = '';
-    showSection('local');
-    const localHeight = parseFloat(getComputedStyle(content).height);
-    showSection('online');
-    const onlineHeight = parseFloat(getComputedStyle(content).height);
+    const heights = (['local', 'online', ...panels.map((p) => p.id)] as LauncherSection[]).map((section) => {
+      showSection(section);
+      return parseFloat(getComputedStyle(content).height);
+    });
     showSection(launcherSection);
-    content.style.minHeight = `${Math.max(localHeight, onlineHeight)}px`;
+    content.style.minHeight = `${Math.max(...heights)}px`;
   };
   const chooseSection = (section: LauncherSection): void => {
     if (section !== launcherSection) {
-      const direction = section === 'online' ? 'next' : 'previous';
+      const direction = railPlace(rail, section) > railPlace(rail, launcherSection) ? 'next' : 'previous';
       content.classList.remove('launcher__content--enter-next', 'launcher__content--enter-previous');
       void content.offsetWidth;
       content.classList.add(`launcher__content--enter-${direction}`);
     }
     launcherSection = section;
     app.menu.refresh();
-    app.menu.focusSection(section === 'local' ? 'modes' : 'online');
+    app.menu.focusSection(firstCards(section));
   };
   // A resize fires many times per frame while a window is dragged; measuring both sections once per frame is enough.
   let resizeFrame = 0;
@@ -140,6 +147,8 @@ export function gameTitleScreen(app: App): Screen {
     ...entries('daily'),
     ...entries('online'),
     ...entries('tournament'),
+    // The cards of each section of an extension; each is shown only while its section is open, and an extension's own `hidden` still applies.
+    ...sectionCards(sections, () => launcherSection),
     { ...languageItem(app), section: 'language' },
   ];
   return {
@@ -176,14 +185,14 @@ export function gameTitleScreen(app: App): Screen {
     ),
     items,
     // The first card of the open section.
-    focusItem: items.findIndex((item) => item.section === (launcherSection === 'local' ? 'modes' : 'online')),
+    focusItem: items.findIndex((item) => item.section === firstCards(launcherSection)),
     update,
     dispose: () => {
       window.removeEventListener('resize', onResize);
       cancelAnimationFrame(resizeFrame);
     },
     onEscape: () => {
-      if (launcherSection === 'online') chooseSection('local');
+      if (launcherSection !== 'local') chooseSection('local');
     },
   };
 }
