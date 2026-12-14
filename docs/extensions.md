@@ -12,6 +12,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | --- | --- | --- |
 | `observe` | Looks at every match that starts and shows something about it. It gets a read-only view of the match and a layer over the field. It reads, it never changes the game. | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts) |
 | `page` | Adds an entry to the menu's left rail that opens a page of the menu (see "Pages of your own"). | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts), [`match-setup`](../src/extensions/bundled/match-setup.ts) |
+| `section` | Adds a section to the title screen, a rail entry beside "Local" and "Online" that fills the content area with cards of its own while it is chosen (see "A section of the title screen"). | [`section`](examples/section.ts) |
 | `mode` | Adds a card to the launcher that plays a match of its own, a subclass of one of the game's matches. | [`heavy-planets`](../src/extensions/bundled/heavy-planets.ts) |
 | `gameModes` | A game mode of your own, like Classic or the Solar System: offered in the setup and the create-room pagers, played offline and in rooms (see below). | [`double-stakes`](../src/extensions/bundled/double-stakes.ts) |
 | `powerUps` | Power-ups of your own: a pickup, armed with the key, carried by the next shot (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) |
@@ -30,7 +31,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | `languages` | A language beyond German and English, offered in the language picker (see below). | [`language-nl`](../src/extensions/bundled/language-nl.ts) |
 | `start` | Runs once when the game starts: the place to put what the player chose last time back in force. | |
 
-The title screen is built from one list, `LAUNCHER_ENTRIES` in [`launcher-entries.ts`](../src/ui/screens/launcher-entries.ts): the rail on the left (`navigation`), the mode cards, the quick game and the daily challenge, the online cards and the tournament each have a place (a `slot`), and the game's own modes, rows and pages are entries in it like any other. The mode cards arrange themselves: up to three stand as they always did, and beyond that the rows are as even as they can be (four are two and two, five are three and two) and fill the width, so no row ends in one lonely card; the frame grows with them instead of squeezing the footer. A `page` or `mode` of an extension becomes an entry of the same kind, put into the rail or among the mode cards; read that file to see what the menu is made of.
+The title screen is built from one list, `LAUNCHER_ENTRIES` in [`launcher-entries.ts`](../src/ui/screens/launcher-entries.ts): the rail on the left (`navigation`), the mode cards, the quick game and the daily challenge, the online cards and the tournament each have a place (a `slot`), and the game's own modes, rows and pages are entries in it like any other. The mode cards arrange themselves: up to three stand as they always did, and beyond that the rows are as even as they can be (four are two and two, five are three and two) and fill the width, so no row ends in one lonely card; the frame grows with them instead of squeezing the footer. A `page` or `mode` of an extension becomes an entry of the same kind, put into the rail or among the mode cards, and a `section` becomes an entry of the rail that has a `panel`: the cards it shows in the content area. Read that file to see what the menu is made of.
 
 The examples sit in `src/extensions/bundled/`. They load in a development build (`npm run dev`, the tests) and are not part of a production build. They are off until the page address asks for them: `/?ext=kill-ticker`, or several at once, `/?ext=kill-ticker,heavy-planets,planet-lexicon`. An extension that is not marked `optIn` is on without being asked.
 
@@ -164,6 +165,43 @@ run: () => openPlayers(app, { teams: [2] }),
 **Starting a match from a page.** `app.settings` is what the player has set (seats, teams, rules); a page may read it and, like the game's own pages, change it and call `app.settingsChanged()`. `app.startMatch(make, options?)` plays a match of your own: it closes the menu and calls `make` with a copy of the settings, and `make` returns a match, usually a subclass of one of the game's (`ClassicMatch`, `SolarMatch`). A rematch on the game-over page calls `make` again. `options.newGame` is what "Neues Spiel" in the pause menu runs for this match: push your own setup page with `app.menu.push(...)`, or start the match again. Without it the pause menu shows no "Neues Spiel", because the setup page of a game mode would replace your match with that mode's. `options.title` is what the pause page calls the match above "Pause" (a `{ de, en }` text or a plain string, read when the page is built, so a language change is followed); without it the page names the game mode your match is built on, so a subclass of `ClassicMatch` would say "Klassisch". (`app.ownMatch` holds the options while such a match is on screen; the pause menu reads it.) Call `newMatch()` on the match before returning it, as the `mode` examples do. Such a match stays on this device (no room, no statistics) and flies under the mechanics of extensions. The same `startMatch` is what a `mode` card calls, with a `newGame` that plays the mode again from the player's settings and the extension's `title`; a page gives you the choice of rules before it starts.
 
 [`match-setup`](../src/extensions/bundled/match-setup.ts) is the example of the whole chain: an entry in the rail, a page that picks a rule, shows `crewSection` and starts a subclass of `ClassicMatch` with `app.startMatch`, giving it a `newGame` and a `title` (`/?ext=match-setup`). `tests/extensions/match-setup.test.ts` runs it from the entry to the match.
+
+## A section of the title screen
+
+A `page` opens a new screen. A `section` keeps the player on the title screen: it adds an entry to the rail that, when chosen, fills the content area with cards of its own, the way "Local" and "Online" do. Use it when an extension has several modes or doors of its own that belong beside the game's two halves rather than behind one rail entry.
+
+```ts
+import { defineExtension, modeArt, pick, prepareModeScreen } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Mein Modus', en: 'My mode' },
+  description: { de: '…', en: '…' },
+  section: {
+    title: { de: 'Arena', en: 'Arena' },
+    order: 15,                                   // between local (10) and online (20)
+    items: (app) => [
+      { kind: 'action', label: pick({ de: 'Klassisch', en: 'Classic' }), hint: pick({ de: '…', en: '…' }), icon: () => modeArt('classic'), run: () => app.menu.push(prepareModeScreen(app, 'classic')) },
+      { kind: 'action', label: pick({ de: 'Räume', en: 'Rooms' }), hint: pick({ de: '…', en: '…' }), run: () => app.openLobby('rooms', { mode: 'my-ext:arena' }) },
+    ],
+  },
+});
+```
+
+| Field | |
+| --- | --- |
+| `title` | `{ de, en }`: the text of the rail entry and the heading over the cards. Needs both languages. |
+| `order` | A number: where the entry stands in the rail, smaller first. The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); the default is `EXTENSION_ORDER.section`, 25, right after online. Entries with the same number keep the order of the extensions. A number that is not finite leaves the section out, with a message. |
+| `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
+| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. |
+
+**How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local". The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
+
+**What it does not do.** There are no group headings in the rail, and the game's own modes stay in "Local". A section is local to the device: nothing of it goes over the wire, the relay's manifest does not list it, and a room does not know it. A cards' `run` can open anything a page can, including the online lobby locked to a mode of yours (see [A lobby for your mode](#a-lobby-for-your-mode)).
+
+**Not well formed.** A section without a title in both languages or without `items`, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
+
+**What `api.ts` gives it.** Besides the names of [Pages of your own](#pages-of-your-own): `modeArt(kind)` is the picture of one of the game's cards (`'classic'`, `'horizon'`, `'solar'`, `'quick'`, `'daily'`, `'rooms'`, `'create'`, `'code'`, `'tournament'`, …; `ModeArt` is the type of the names), and `prepareModeScreen(app, mode)` returns the game's setup page for a game mode, to push with `app.menu.push(...)`. `tests/extensions/section.test.ts` shows each part; [`section.ts`](examples/section.ts) is the whole example.
 
 ## A single-player run of your own
 

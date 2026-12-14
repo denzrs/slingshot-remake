@@ -18,7 +18,7 @@ import type { App } from '../../src/ui/screens';
 /** The extensions of `docs/extending.md`: what the guide shows has to compile, start and match the relay's list. */
 describe('the examples of the guide', () => {
   it('are well formed, and joining the build from outside its folders is one call each', () => {
-    expect(exampleExtensions).toHaveLength(13);
+    expect(exampleExtensions).toHaveLength(14);
     for (const extension of exampleExtensions) {
       expect(problemsWith(extension), extension.id).toEqual([]);
       expect(installExtension(extension)).toBe(true);
@@ -28,7 +28,7 @@ describe('the examples of the guide', () => {
 
   it('register something in each registry of the game when the host starts them', () => {
     const on = enabledExtensions(installedExtensions).filter((extension) => extension.id.startsWith('example-'));
-    expect(on).toHaveLength(13);
+    expect(on).toHaveLength(14);
     const host = new ExtensionHost({ app: {} as App, extensions: on });
     host.start();
     expect(allPowerUps()).toContain('example-lob:lob');
@@ -42,6 +42,7 @@ describe('the examples of the guide', () => {
     expect(registeredCpuLevels()).toContain('example-pilots:ace');
     expect(hasLanguage('fr')).toBe(true);
     expect(helpSections().map((section) => section.id)).toContain('example-help');
+    expect(host.entries().map((entry) => entry.id)).toContain('ext:example-arena');
     expect(host.settingsRows().map((row) => `${row.id}@${row.group}`)).toEqual(['example-counter:show@display']);
   });
 

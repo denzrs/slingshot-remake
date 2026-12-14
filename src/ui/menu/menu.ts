@@ -344,8 +344,8 @@ export class Menu {
     if (section === 'navigation' && key === 'ArrowRight') {
       const navItems = this.focusables.filter((el) => el.parentElement?.dataset.section === 'navigation' && this.isVisible(el));
       const navIndex = navItems.indexOf(from);
-      // Local and Online act as tabs: a single right arrow enters the selected panel.
-      if (navIndex === 0 || navIndex === 1) {
+      // The halves (Local, Online, a section of an extension) act as tabs, which are the entries that hold a selection: a single right arrow enters the selected panel.
+      if (navIndex >= 0 && from.hasAttribute('aria-pressed')) {
         from.click();
         return true;
       }
@@ -353,7 +353,7 @@ export class Menu {
 
     if (this.focusInDirection(from, key)) return true;
 
-    if (key === 'ArrowLeft' && (section === 'modes' || section === 'daily' || section === 'online')) {
+    if (key === 'ArrowLeft' && (section === 'modes' || section === 'daily' || section === 'online' || section?.startsWith('ext:'))) {
       const selectedTab = this.focusables.find((el) =>
         el.parentElement?.dataset.section === 'navigation' && el.getAttribute('aria-pressed') === 'true' && this.isVisible(el),
       );

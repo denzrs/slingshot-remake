@@ -316,6 +316,32 @@ export interface SettingsRow {
   item(app: App): MenuItem;
 }
 
+/**
+ * A section of the title screen (`Extension.section`): an entry in the rail that, when chosen, shows its own cards in the content
+ * area, as "Local" and "Online" do.
+ */
+export interface ExtensionSection {
+  /** The text of the rail entry and the heading over the cards. */
+  title: LocalText;
+  /**
+   * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.section`, 25, when left out: right after Online). The game's
+   * own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); entries with the same number stand in the
+   * order of the extensions. A number that is not finite leaves the section out, with a message; the extension stays.
+   */
+  order?: number;
+  /**
+   * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
+   * refreshes, so keep it cheap; a throw is named on the console and counts as shown. Left out, the entry is always shown.
+   */
+  hidden?(): boolean;
+  /**
+   * The cards, built each time the title screen is built: read texts with `pick(text)` here, not once, so the screen follows a change
+   * of language. Cards of kind `action` with an `icon` (`modeArt`) and a `hint` look like the game's own mode cards; the `section` of each is set by
+   * the title screen. A throw leaves the area empty and is named once on the console.
+   */
+  items(app: App): MenuItem[];
+}
+
 export interface Extension {
   /** Lower case, digits and hyphens: it is the name in `?ext=` and the key of the extension's layer. */
   id: string;
@@ -344,6 +370,12 @@ export interface Extension {
      */
     hidden?(): boolean;
   };
+  /**
+   * A section of the title screen next to "Local" and "Online": a rail entry that keeps the player on the title screen and fills its
+   * content area with the cards of `items` while it is chosen. Local to the device, nothing of it reaches a room. A section that is not well
+   * formed is left out, with a message on the console; the rest of the extension stays.
+   */
+  section?: ExtensionSection;
   /**
    * Colour sets for the players, by name: added to the game when it starts, and chosen with `choosePalette`. The colour-blind
    * setting always wins over a chosen set. A set that is not well formed is left out, with a message on the console.

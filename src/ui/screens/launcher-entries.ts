@@ -12,8 +12,8 @@ import { openSettings } from './settings';
 import { prepareModeScreen } from './setup';
 import { tutorialScreen } from './tutorial';
 
-/** The two halves of the title screen. */
-export type LauncherSection = 'local' | 'online';
+/** The halves of the title screen: the game's two, and a section of an extension (`ext:<extension id>`). */
+export type LauncherSection = 'local' | 'online' | `ext:${string}`;
 
 /**
  * A place on the title screen where entries stand:
@@ -28,7 +28,7 @@ export type LauncherSlot = 'navigation' | 'modes' | 'daily' | 'online' | 'tourna
 /** What an entry may ask of the title screen it stands on. */
 export interface LauncherContext {
   app: App;
-  /** The half that is open. */
+  /** The half or section that is open. */
   section(): LauncherSection;
   choose(section: LauncherSection): void;
   quickGame(): void;
@@ -36,19 +36,31 @@ export interface LauncherContext {
   quickWaiting(): boolean;
 }
 
+/** What an entry of the rail shows in the content area while it is chosen, when it is a section of its own rather than a page. */
+export interface LauncherPanel {
+  /** The heading over the cards. */
+  title: string;
+  /** The cards, built once for each build of the title screen; the title screen sets their `section`. */
+  items(): MenuItem[];
+  /** Whether the entry is out of the rail now, as its item says. */
+  hidden?(): boolean;
+}
+
 /**
  * One entry of the title screen: where it stands, in which order within that place (small first), and how it is drawn.
  * The game's own modes, rows and pages are entries like any other; an extension adds its own to the same list.
+ * An entry of the rail with a `panel` is a section: its `id` is the `LauncherSection` it chooses.
  */
 export interface LauncherEntry {
   id: string;
   slot: LauncherSlot;
   order: number;
   item(context: LauncherContext): MenuItem;
+  panel?: LauncherPanel;
 }
 
-/** Where the entries of an extension go: a page into the rail between statistics and help, a mode after the game's own. */
-export const EXTENSION_ORDER = { navigation: 35, modes: 100 } as const;
+/** Where the entries of an extension go: a section into the rail right after Online, a page between statistics and help, a mode after the game's own. */
+export const EXTENSION_ORDER = { section: 25, navigation: 35, modes: 100 } as const;
 
 const local = ({ section }: LauncherContext) => () => section() !== 'local';
 const online = ({ section }: LauncherContext) => () => section() !== 'online';

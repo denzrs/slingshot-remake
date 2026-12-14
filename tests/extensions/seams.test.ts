@@ -18,7 +18,7 @@ const IDENTITY = ['id', 'title', 'description', 'optIn', 'requires'];
 const ONLINE = ['powerUps', 'anomalies', 'rules', 'gameModes', 'cpuLevels', 'avatars', 'emblems', 'roomSymbols', 'roomColors', 'planetStyles', 'sunKinds', 'bonuses'];
 
 /** The fields that stay on the device, or reach a room through another field. A new field has to be put in one of the two lists, on purpose. */
-const LOCAL = ['observe', 'page', 'palettes', 'ships', 'looks', 'settingsRows', 'mechanics', 'fieldLayers', 'worldObjects', 'sounds', 'languages', 'start', 'helpPages', 'mode'];
+const LOCAL = ['observe', 'page', 'palettes', 'ships', 'looks', 'settingsRows', 'mechanics', 'fieldLayers', 'worldObjects', 'sounds', 'languages', 'start', 'helpPages', 'mode', 'section'];
 
 describe('the seams of an extension', () => {
   const fields = extensionFields().filter((field) => !IDENTITY.includes(field));

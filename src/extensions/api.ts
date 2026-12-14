@@ -77,3 +77,7 @@ export { crewSection, type CrewSection } from '../ui/screens/crew-section';
 export { setFooterBranding, type FooterBranding } from '../ui/screens/footer-branding';
 // The privacy page and the terms page, for a build that embeds the game (`setLegalPages`: its own text in place of the game's).
 export { setLegalPages, type LegalPage, type LegalPages, type LegalText } from '../ui/screens/legal-pages';
+// The cards of a section of the title screen (`section`, see "A section of the title screen" in docs/extensions.md): the picture of one of the game's
+// mode cards (`icon: () => modeArt('classic')`), and the setup page of a game mode (`run: () => app.menu.push(prepareModeScreen(app, 'classic'))`).
+export { modeArt, type ModeArt } from '../ui/menu/mode-icons';
+export { prepareModeScreen } from '../ui/screens/setup';

@@ -17,7 +17,7 @@ import { registerCpuLevel, type ExtraCpuLevel } from '../sim/cpu-levels';
 import { registerPowerUp, type ExtraPowerUp } from '../sim/powerups';
 import { registerBonus } from '../game/bonuses';
 import type { ExtraBonus } from '../sim/config';
-import type { Screen } from '../ui/menu/menu';
+import type { MenuItem, Screen } from '../ui/menu/menu';
 import { modeArt } from '../ui/menu/mode-icons';
 import { modeArtName, modeName } from '../ui/menu/mode-name';
 import { prepareModeScreen } from '../ui/screens/setup';
@@ -32,6 +32,7 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
+import { sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
@@ -81,8 +82,11 @@ export class ExtensionHost {
   /** Which mode of an extension each match it started belongs to. */
   private readonly modes = new WeakMap<Match, NonNullable<Extension['mode']>>();
 
-  /** The extensions whose `page.hidden` threw: named once, then asked again quietly. */
+  /** The extensions whose `page.hidden` or `section.hidden` threw: named once, then asked again quietly. */
   private readonly failedHidden = new Set<string>();
+
+  /** The extensions whose `section.items` threw, and those whose section was found not well formed: named once. */
+  private readonly failedSections = new Set<string>();
 
   /** The effect handlers of the extensions (`effectEvent`, `effectFrame`, `effectAlert`); none when the host has no `effects` to draw into. */
   private readonly fx: ExtensionFx | null;
@@ -271,6 +275,24 @@ export class ExtensionHost {
           }),
         });
       }
+      const section = this.sectionOf(extension);
+      if (section) {
+        const id = `ext:${extension.id}` as const;
+        const title = localized(section.title, lang);
+        const hidden = section.hidden ? () => this.guardedHidden(extension, `${extension.id}:section`, section.hidden!) : undefined;
+        entries.push({
+          id,
+          slot: 'navigation',
+          order: section.order ?? EXTENSION_ORDER.section,
+          item: (context) => ({
+            kind: 'action', section: 'navigation', label: title,
+            ...(hidden ? { hidden } : {}),
+            selected: () => context.section() === id,
+            run: () => context.choose(id),
+          }),
+          panel: { title, items: () => this.sectionItems(extension, section), ...(hidden ? { hidden } : {}) },
+        });
+      }
       for (const own of extension.gameModes ?? []) {
         const id = `${extension.id}:${own.id}` as const;
         const info = gameModeInfo(id);
@@ -307,14 +329,46 @@ export class ExtensionHost {
 
   /** Asks an extension's page whether its entry is out of the rail now; a hook that throws is named once and the entry stays. */
   private pageHidden(extension: Extension, hidden: () => boolean): boolean {
+    return this.guardedHidden(extension, extension.id, hidden);
+  }
+
+  private guardedHidden(extension: Extension, key: string, hidden: () => boolean): boolean {
     try {
       return hidden();
     } catch (error) {
-      if (!this.failedHidden.has(extension.id)) {
-        this.failedHidden.add(extension.id);
+      if (!this.failedHidden.has(key)) {
+        this.failedHidden.add(key);
         report(extension, error);
       }
       return false;
+    }
+  }
+
+  /** The section of an extension if it is well formed; one that is not is named once on the console and left out, the extension stays. */
+  private sectionOf(extension: Extension): NonNullable<Extension['section']> | null {
+    if (!extension.section) return null;
+    const problems = sectionProblems(extension);
+    if (!problems.length) return extension.section;
+    const key = `${extension.id}:section-problems`;
+    if (!this.failedSections.has(key)) {
+      this.failedSections.add(key);
+      console.error(`Extension ${extension.id}: the section was left out. ${problems.join('; ')}.`);
+    }
+    return null;
+  }
+
+  /** The cards of an extension's section; `items` that throws or returns no list leaves the area empty and is named once. */
+  private sectionItems(extension: Extension, section: NonNullable<Extension['section']>): MenuItem[] {
+    try {
+      const items: unknown = section.items(this.options.app);
+      if (!Array.isArray(items)) throw new TypeError('section.items did not return a list');
+      return items as MenuItem[];
+    } catch (error) {
+      if (!this.failedSections.has(extension.id)) {
+        this.failedSections.add(extension.id);
+        console.error(`Extension ${extension.id}: the cards of its section could not be built, the area stays empty:`, error);
+      }
+      return [];
     }
   }
 
