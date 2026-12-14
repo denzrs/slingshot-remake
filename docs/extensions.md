@@ -147,10 +147,19 @@ return {
 | --- | --- |
 | `menuPage`, `menuGroup`, `h` | The frame of a page, a labelled group of rows (`menuGroup(title, section)`: the rows whose `section` is that name go in), and element building. |
 | `MenuItem`, `Screen` | The types of a row (`action`, `choice`, `toggle`, `slider`, `segmented`, …) and of a page. |
-| `openPlayers(app)` | Opens the players page, as the crew panel's row does. |
+| `openPlayers(app, options?)` | Opens the players page, as the crew panel's row does. `options.teams` (`readonly (2 \| 3)[]`) names the team counts the page offers next to free for all, which is always there; see below. |
 | `activeSeats(settings)`, `seatTeamsFor(settings, seats)`, `Settings` | Which seats take part and which team each is in. |
 | `seatColor(seat)`, `teamColor(team, shade?)` | The colour of a seat or a team (a chosen palette and the colour-blind setting apply). |
 | `t`, `tn`, `pick` | The game's own texts by key (`t('common.back')`), a count in the right form (`tn('lineup.human', 2)`), and a `{ de, en }` pair in the language in force (`pick(text)`, or `localized`). Never read `text[getLang()]`. |
+
+**Limiting the teams of the players page.** Without a second argument the page offers free for all, 2 teams and 3 teams. A match that plays only two teams passes `{ teams: [2] }`: the choice then shows "Free for all" and "2 teams", and a game last set to three teams is dealt out to two (`balanceTeams`) when the page opens, so the page never shows a state it cannot produce. A game set to a count the page does not offer is dealt to the largest count it does. An empty list, or one with no 2 or 3 in it, counts as not given. The option belongs to that one page: nothing is stored in `Settings`, nothing is sent, and the game's own setup page and every other call are unchanged. (An online room's lobby offers two teams only and needs no option.)
+
+```ts
+import { openPlayers } from './api';
+
+// from the extension's own setup page
+run: () => openPlayers(app, { teams: [2] }),
+```
 
 **Starting a match from a page.** `app.settings` is what the player has set (seats, teams, rules); a page may read it and, like the game's own pages, change it and call `app.settingsChanged()`. `app.startMatch(make, options?)` plays a match of your own: it closes the menu and calls `make` with a copy of the settings, and `make` returns a match, usually a subclass of one of the game's (`ClassicMatch`, `SolarMatch`). A rematch on the game-over page calls `make` again. `options.newGame` is what "Neues Spiel" in the pause menu runs for this match: push your own setup page with `app.menu.push(...)`, or start the match again. Without it the pause menu shows no "Neues Spiel", because the setup page of a game mode would replace your match with that mode's. `options.title` is what the pause page calls the match above "Pause" (a `{ de, en }` text or a plain string, read when the page is built, so a language change is followed); without it the page names the game mode your match is built on, so a subclass of `ClassicMatch` would say "Klassisch". (`app.ownMatch` holds the options while such a match is on screen; the pause menu reads it.) Call `newMatch()` on the match before returning it, as the `mode` examples do. Such a match stays on this device (no room, no statistics) and flies under the mechanics of extensions. The same `startMatch` is what a `mode` card calls, with a `newGame` that plays the mode again from the player's settings and the extension's `title`; a page gives you the choice of rules before it starts.
 
