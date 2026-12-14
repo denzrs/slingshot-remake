@@ -1,4 +1,5 @@
 import type { ExtraRuleDefinition, ExtraRuleValue } from '../data/extraRules';
+import type { TableRules } from '../data/roomRules';
 import type { Palette } from '../data/palette';
 import type { Settings } from '../data/settings';
 import type { FieldLayer } from '../render/field-layers';
@@ -215,18 +216,31 @@ export interface ExtensionLook extends Omit<LookRegistration, 'id' | 'title' | '
   extends?: Look;
 }
 
+/** The name of a rule of the game's own table (a key of `RULES` in `roomRules.ts`), as `hideRules` of a game mode names it. */
+export type RuleKey = keyof TableRules;
+
 /**
  * A game mode an extension adds (`docs/extensions.md`): a game like Classic, Event Horizon or the Solar System, named `<extension id>:<id>`, played
  * offline and in rooms. It is built on one of the game's own modes (`family`) and its match is a subclass of that mode's, so a room runs it as
  * any other: the host plays the match and the guests follow its state. It changes what is scored and how a round goes, never how a shot flies.
  */
-export interface ExtensionGameMode extends Omit<GameModeDefinition, 'id' | 'title' | 'hint'> {
+export interface ExtensionGameMode extends Omit<GameModeDefinition, 'id' | 'title' | 'hint' | 'hideRules'> {
   /** The name of its own: lower case, digits and hyphens. The extension's id goes in front of it. */
   id: string;
   title: LocalText;
   /** What it is, in a sentence: on its card and in the room list. */
   hint: LocalText;
   family: GameMode;
+  /**
+   * Rows of the game's own rules (the keys of `RULES`) this mode does not use: its rules pages, the setup page and the room's, leave them
+   * out, and so do the quick controls above them. Only what the page lists changes: the values, the presets, `rules.extra`, the relay's
+   * lists and the wire are as before, and a hidden rule keeps its value in `rules` (the match decides what it does with it). The shot
+   * power takes its cap and fixed level with it, the power-up kinds their amount. A key that is not a rule of the game is reported once
+   * on the console and ignored.
+   */
+  hideRules?: readonly RuleKey[];
+  /** The mode's rules pages leave out the preset cards. The presets still start the rules of a game; only the cards are not listed. */
+  hidePresets?: boolean;
 }
 
 /**

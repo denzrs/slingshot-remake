@@ -1,6 +1,6 @@
 import type { LocalizedText } from '../platform/i18n';
 import type { ExtraRuleValue } from '../sim/physics';
-import type { GameMode } from '../sim/modes';
+import { baseMode, isExtensionModeName, isGameMode, type AnyGameMode } from '../sim/modes';
 
 export type { ExtraRuleValue };
 
@@ -32,9 +32,17 @@ export interface ExtraRuleDefinition {
   hint: ExtraRuleText;
   /** The block it is listed in; `twists` when left out. */
   group: ExtraRuleGroup;
-  /** The game modes the rule exists in; every mode when left out. */
-  modes?: readonly GameMode[];
+  /**
+   * Where the rule is listed; every mode when left out. A name of one of the game's own modes lists it on the page of every mode built
+   * on it (an extension's too); the full name of a mode of an extension (`my-ext:arena`) lists it on the page of that mode alone.
+   * Only what the pages list: the value, `rules.extra` and the relay do not look at it.
+   */
+  modes?: readonly AnyGameMode[];
 }
+
+/** Whether a rule is listed on the rules page of a mode: it names the mode itself, or the game's mode the mode is built on; every mode when it names none. */
+export const ruleListedIn = (rule: Pick<ExtraRuleDefinition, 'modes'>, mode: AnyGameMode): boolean =>
+  !rule.modes || rule.modes.includes(mode) || rule.modes.includes(baseMode(mode));
 
 const WELL_FORMED = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
 /** A word option: lower case, digits and hyphens, and never one that reads as a number (it would be one on the wire). */
@@ -52,6 +60,9 @@ export function extraRuleProblems(definition: ExtraRuleDefinition): string[] {
   if (!['flag', 'choice', 'set'].includes(kind)) problems.push('its kind is none of flag, choice and set');
   for (const field of ['label', 'hint'] as const) {
     if (!definition[field]?.de?.trim() || !definition[field]?.en?.trim()) problems.push(`its ${field} needs both languages`);
+  }
+  if (definition.modes !== undefined && (!Array.isArray(definition.modes) || definition.modes.some((mode) => !isGameMode(mode) && !isExtensionModeName(mode)))) {
+    problems.push('modes names game modes: the game\'s own, or an extension\'s as extension:name');
   }
   if (kind === 'flag') {
     if (options.length) problems.push('a switch has no options');

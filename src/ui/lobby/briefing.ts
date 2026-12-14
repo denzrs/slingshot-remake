@@ -2,7 +2,7 @@ import { t, type Key } from '../../platform/i18n';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
 import type { RoomInfo, RoomRules, TableCuts } from '../../net/net';
-import { baseMode, type AnyGameMode } from '../../sim/modes';
+import { baseMode, hidesPresets, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { buildControl, type Control } from '../menu/controls';
 import { h } from '../menu/menu';
@@ -14,7 +14,7 @@ import { tableNote } from './table-note';
 import { PresetCards, type PresetCard, type PresetCreator, type PresetSelection } from '../presets/preset-cards';
 import { presetNameField } from '../presets/preset-name';
 import { presetCarousel } from '../presets/preset-carousel';
-import { ruleItems } from '../menu/rules';
+import { ruleHidden, ruleItems } from '../menu/rules';
 import type { App } from '../screens';
 import { rulesForm, type RulesForm } from './rules-form';
 import { hintText } from '../../platform/input-device';
@@ -205,7 +205,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
   const buildCreateRules = () => {
     if (readOnly() || !presetCards.selection()) presetCards.detect();
     createRulesForm?.dispose();
-    createRulesForm = rulesForm(baseMode(prefs.gameMode), {
+    createRulesForm = rulesForm(prefs.gameMode, {
       get: () => prefs.rules,
       patch: (v) => (prefs.rules = { ...prefs.rules, ...v }),
       commit: commitRules,
@@ -221,7 +221,8 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
       rulesDialog.append(createRulesForm.picker);
     }
     rulesNavigation.replaceChildren(createRulesForm.navigation);
-    const cards = presetCards.cards();
+    // A mode of an extension may leave the preset cards off its page (`hidePresets`).
+    const cards = hidesPresets(prefs.gameMode) ? [] : presetCards.cards();
     const choices: { card: PresetCard; element: HTMLButtonElement; shell: HTMLDivElement; status: HTMLButtonElement; save: HTMLButtonElement; count: HTMLSpanElement; flag: HTMLElement }[] = [];
     const addCard = (card: PresetCard) => {
       // The player's own presets are slim strips; the first empty slot is a card of its own.
@@ -317,7 +318,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     const quickKeys = ['rounds', 'shotTime', 'mayhem'];
     /** What a host wants to flip during a room, one click away instead of in the rules page. */
     const switchLabels: Partial<Record<keyof RoomRules, Key>> = { betting: 'room.betting', chatPlayersOnly: 'room.chatPlayersOnly' };
-    const all = ruleItems(baseMode(prefs.gameMode), {
+    const all = ruleItems(prefs.gameMode, {
       get: () => prefs.rules,
       patch: (v) => (prefs.rules = { ...prefs.rules, ...v }),
       commit: commitRules,
@@ -327,18 +328,19 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
       createPowerups.update(); createAnomalies.update();
       createRulesForm?.refresh();
     } };
-    createQuickControls = all
+    const quickItems = all
       .filter(({ key }) => quickKeys.includes(key))
       .sort((a, b) => quickKeys.indexOf(a.key) - quickKeys.indexOf(b.key))
-      .map(({ key, item }) => (finiteRounds && key === 'rounds' && item.kind === 'slider' ? { ...item, steps: item.steps.filter((step) => step.value !== 0) } : item))
-      .map((item) => buildControl(item, env));
+      .map(({ key, item }) => ({ key, item: finiteRounds && key === 'rounds' && item.kind === 'slider' ? { ...item, steps: item.steps.filter((step) => step.value !== 0) } : item }));
+    const quickBuilt = quickItems.map(({ key, item }) => ({ key, control: buildControl(item, env) }));
     const switches = all
       .filter(({ key }) => key in switchLabels)
       .map(({ key, item }) => buildControl({ ...item, label: t(switchLabels[key]!) }, env));
-    createQuickControls.push(...switches);
-    const sliders = createQuickControls.slice(0, createQuickControls.length - switches.length).map(({ el }) => el);
-    const mayhem = sliders.pop()!;
-    createQuick.replaceChildren(...sliders, h('div.briefing__mayhem', null, mayhem), createPowerups.el, createAnomalies.el, createTable.el, h('div.briefing__switches', null, ...switches.map(({ el }) => el), rulesLink));
+    createQuickControls = [...quickBuilt.map(({ control }) => control), ...switches];
+    // A mode of an extension may leave rows off its page (`hideRules`): the strength of Mayhem and the sliders are there only when it has them.
+    const sliders = quickBuilt.filter(({ key }) => key !== 'mayhem').map(({ control }) => control.el);
+    const mayhem = quickBuilt.find(({ key }) => key === 'mayhem')?.control.el;
+    createQuick.replaceChildren(...sliders, h('div.briefing__mayhem', null, ...(mayhem ? [mayhem] : [])), ...(ruleHidden('powerUpKinds', prefs.gameMode) ? [] : [createPowerups.el]), ...(ruleHidden('anomalies', prefs.gameMode) ? [] : [createAnomalies.el]), createTable.el, h('div.briefing__switches', null, ...switches.map(({ el }) => el), rulesLink));
     createPowerups.update(); createAnomalies.update(); createTable.show(tableCuts);
   };
 

@@ -1,7 +1,7 @@
 import { loadCustomPresets } from '../../data/customPresets';
 import { pick, t } from '../../platform/i18n';
 import { extraValue } from '../../data/extraRules';
-import { baseMode, localGameModes, type AnyGameMode } from '../../sim/modes';
+import { baseMode, hidesPresets, localGameModes, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { changedExtraRules, changedRules, presetRules } from '../presets/match-presets';
 import { h, type MenuItem, type Screen } from '../menu/menu';
@@ -9,7 +9,7 @@ import { menuPage } from '../menu/menu-page';
 import { modeName } from '../menu/mode-name';
 import { powerUpSummary } from '../presets/powerup-summary';
 import { PresetCards, type PresetCard, type PresetHost, type PresetSelection } from '../presets/preset-cards';
-import { extraValueText, ruleItems, ruleValueText } from '../menu/rules';
+import { extraValueText, ruleHidden, ruleItems, ruleValueText } from '../menu/rules';
 import type { App } from './app';
 import { enablePagerNavigation, modePagerHeader, positionModeCarousel, type ModeTransition } from './mode-pager';
 import { crewSection } from './crew-section';
@@ -101,7 +101,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
   const s = app.settings;
   const base = baseMode(mode);
   const customs = loadCustomPresets(base);
-  const presets: PresetCards = localPresetCards(app, mode, (creator) => app.menu.push(() => rulesScreen(app, base, { creator })));
+  const presets: PresetCards = localPresetCards(app, mode, (creator) => app.menu.push(() => rulesScreen(app, mode, { creator })));
   if (!presets.selection()) presets.detect();
   const summary = h('dl.briefing__facts', { 'aria-live': 'polite' });
   const rulesLabel = h('p.briefing__rules-label', { 'aria-live': 'polite' });
@@ -120,19 +120,21 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
       app.menu.refresh();
     },
   });
-  const rules = ruleItems(base, {
+  // A mode of an extension may leave rows and the preset cards off its page (`hideRules`, `hidePresets`): what the page lists, nothing else.
+  const noPresets = hidesPresets(mode);
+  const rules = ruleItems(mode, {
     get: () => rulesOf(s),
     patch: (values) => { Object.assign(s, values); app.settingsChanged(); app.menu.refresh(); },
   });
   const quick = rules.filter(({ key }) => quickKeys.some((quickKey) => quickKey === key));
   // The strength of Mayhem shows up under the sliders while Mayhem is on.
-  const mayhem = rules.find(({ key }) => key === 'mayhem')!;
+  const mayhem = rules.find(({ key }) => key === 'mayhem');
   const update = (): void => {
     crew.update();
     const rules = rulesOf(s);
-    const changes = changedRules(rules, standard, base).filter(({ key }) => !shownInPage.includes(key));
+    const changes = changedRules(rules, standard, base).filter(({ key }) => !shownInPage.includes(key) && !ruleHidden(key, mode));
     // The rules of extensions that differ, after the game's own.
-    const extraChanges = changedExtraRules(rules, standard, base);
+    const extraChanges = changedExtraRules(rules, standard, mode);
     const total = changes.length + extraChanges.length;
     rulesHeading.textContent = t(total ? 'briefing.rulesChanged' : 'briefing.rules');
     rulesLabel.textContent = total === 1 ? t('preset.modified.one') : total > 1 ? t('preset.modified.many', { n: total }) : t('briefing.rulesStandard');
@@ -153,11 +155,11 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
   let disposeModeCarousel = (): void => {};
   const items: MenuItem[] = [
     ...modePagerItems(app, mode),
-    ...presets.cards().map(presetItem),
+    ...(noPresets ? [] : presets.cards().map(presetItem)),
     ...quick.map(({ item }): MenuItem => ({ ...item, section: 'quick' })),
-    { ...mayhem.item, section: 'quick-mayhem' },
+    ...(mayhem ? [{ ...mayhem.item, section: 'quick-mayhem' } satisfies MenuItem] : []),
     crew.item,
-    { kind: 'action', section: 'edit', label: t('briefing.editRules'), run: () => app.menu.push(() => rulesScreen(app, base, { reset: () => presets.resetToStandard() })) },
+    { kind: 'action', section: 'edit', label: t('briefing.editRules'), run: () => app.menu.push(() => rulesScreen(app, mode, { reset: () => presets.resetToStandard() })) },
     { kind: 'action', section: 'actions', label: t('common.back'), run: () => app.menu.back() },
     { kind: 'action', section: 'actions', label: t('setup.start'), primary: true, run: () => app.start(mode) },
   ];
@@ -166,6 +168,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
       const cards = h('div.items.items--row.briefing__cards', { 'data-section': 'presets', role: 'group', 'aria-label': t('preset.choose') },
         h('div.briefing__own', { 'data-section': 'presets-own', 'data-own': String(customs.length) }));
       const carousel = presetCarousel(cards);
+      if (noPresets) cards.hidden = carousel.navigation.hidden = true;
       const page = menuPage({
         title: modeName(mode), eyebrow: t('launcher.prepare'),
         headerTitle: modePagerHeader(mode, transition),
@@ -176,7 +179,7 @@ function setupScreen(app: App, mode: AnyGameMode, transition?: ModeTransition): 
             h('div.briefing__quick', null,
               h('div.briefing__quick-controls', { 'data-section': 'quick' }),
               h('div.briefing__mayhem', { 'data-section': 'quick-mayhem' }),
-              powerups.el,
+              ...(ruleHidden('powerUpKinds', mode) ? [] : [powerups.el]),
             ),
           ),
         ],

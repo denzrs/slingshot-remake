@@ -31,7 +31,37 @@ export class FakeElement {
     this.append(...nodes);
   }
 
-  setAttribute(name: string, value: string): void {
+  /** Events never fire here: a test that needs one calls the handler itself. */
+  addEventListener(): void {}
+
+  removeEventListener(): void {}
+
+  matches(): boolean {
+    return false;
+  }
+
+  /** The classes in `className`, which is where a test reads them. */
+  classList = {
+    contains: (name: string): boolean => this.className.split(' ').includes(name),
+    add: (...names: string[]): void => {
+      for (const name of names) if (!this.classList.contains(name)) this.className = `${this.className} ${name}`.trim();
+    },
+    remove: (...names: string[]): void => {
+      this.className = this.className.split(' ').filter((name) => name && !names.includes(name)).join(' ');
+    },
+    toggle: (name: string, force?: boolean): boolean => {
+      const on = force ?? !this.classList.contains(name);
+      if (on) this.classList.add(name); else this.classList.remove(name);
+      return on;
+    },
+  };
+
+  /** A canvas with no drawing context, which the code that draws icons already allows for. */
+  getContext(): null {
+    return null;
+  }
+
+    setAttribute(name: string, value: string): void {
     // `hidden=""` is the attribute for the property, as in a browser.
     if (name === 'hidden') this.hidden = true;
     this.attributes.set(name, value);

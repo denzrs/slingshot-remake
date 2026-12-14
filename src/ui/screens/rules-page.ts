@@ -1,5 +1,5 @@
 import { t } from '../../platform/i18n';
-import type { GameMode } from '../../sim/modes';
+import { baseMode, type AnyGameMode } from '../../sim/modes';
 import { rulesOf } from '../../data/roomRules';
 import { resetRules } from '../presets/match-presets';
 import { h, type MenuItem, type Screen } from '../menu/menu';
@@ -19,7 +19,7 @@ import { hintText } from '../../platform/input-device';
  * All rules on one page, grouped by subject in two columns. As the preset creator it has a name above it, and leaving it any
  * way but Save puts the rules back; `reset` is what its Reset button does (it goes back to the standard rules by default).
  */
-export function rulesScreen(app: App, mode: GameMode, { creator, reset }: { creator?: PresetCreator; reset?: () => void } = {}): Screen {
+export function rulesScreen(app: App, mode: AnyGameMode, { creator, reset }: { creator?: PresetCreator; reset?: () => void } = {}): Screen {
   // The creator edits the live rules like any rules page.
   const restore = (): void => creator?.cancel();
   const source: RuleSource = {
@@ -46,15 +46,16 @@ export function rulesScreen(app: App, mode: GameMode, { creator, reset }: { crea
     selection,
     orderRulesForMobile,
   );
-  const anomalyGroup = sheet.el.querySelector<HTMLElement>('.menu-group[id$="-rules-anomalies"]')!;
-  const anomalyRows = anomalyGroup.querySelector<HTMLElement>('.setup__rows')!;
+  // A mode of an extension may leave the anomalies off its page (`hideRules`): then there is no group, no picker and no entry for it.
+  const anomalyGroup = sheet.el.querySelector<HTMLElement>('.menu-group[id$="-rules-anomalies"]');
+  const anomalyRows = anomalyGroup?.querySelector<HTMLElement>('.setup__rows');
   const closePicker = (): void => {
-    picker.setOpen(false);
+    picker?.setOpen(false);
     hideActiveTooltip();
     app.menu.refresh();
-    anomalyGroup.querySelector<HTMLElement>('.anomaly-menu__trigger')?.focus({ preventScroll: true });
+    anomalyGroup?.querySelector<HTMLElement>('.anomaly-menu__trigger')?.focus({ preventScroll: true });
   };
-  const picker = anomalyPicker(anomalyGroup, narrow, () => source.get().anomalies, closePicker);
+  const picker = anomalyGroup ? anomalyPicker(anomalyGroup, narrow, () => source.get().anomalies, closePicker) : undefined;
   const rows: MenuItem[] = rules
     .filter(({ group }) => order.includes(group))
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))
@@ -69,26 +70,30 @@ export function rulesScreen(app: App, mode: GameMode, { creator, reset }: { crea
         keys: hintText('briefing.keys'),
         footer: h('div.items.items--row.menu-page__actions', { 'data-section': 'actions' }),
       });
-      picker.setFrame(page.querySelector<HTMLElement>('.menu-page'));
-      page.append(picker.layer);
-      picker.sync();
+      if (picker) {
+        picker.setFrame(page.querySelector<HTMLElement>('.menu-page'));
+        page.append(picker.layer);
+        picker.sync();
+      }
       return page;
     },
     items: [
       ...rows,
-      {
-        kind: 'action', section: 'rules-anomalies-trigger', label: groupTitle('anomalies'),
-        className: 'anomaly-menu__trigger', hidden: () => Boolean(narrow.matches || anomalyGroup.hidden),
-        run: () => {
-          selection.current = 'rules-anomalies';
-          picker.setOpen(true);
-          app.menu.refresh();
-          anomalyRows.querySelector<HTMLElement>('.item--tiles')?.focus({ preventScroll: true });
-        },
-      },
-      { kind: 'action', section: 'anomaly-picker-actions', label: t('briefing.done'), primary: true, hidden: () => narrow.matches || !picker.isOpen, run: closePicker },
+      ...(picker && anomalyGroup ? [
+        {
+          kind: 'action', section: 'rules-anomalies-trigger', label: groupTitle('anomalies'),
+          className: 'anomaly-menu__trigger', hidden: () => Boolean(narrow.matches || anomalyGroup.hidden),
+          run: () => {
+            selection.current = 'rules-anomalies';
+            picker.setOpen(true);
+            app.menu.refresh();
+            anomalyRows?.querySelector<HTMLElement>('.item--tiles')?.focus({ preventScroll: true });
+          },
+        } satisfies MenuItem,
+        { kind: 'action', section: 'anomaly-picker-actions', label: t('briefing.done'), primary: true, hidden: () => narrow.matches || !picker.isOpen, run: closePicker } satisfies MenuItem,
+      ] : []),
       { kind: 'action', section: 'actions', label: t('setup.reset'), run: reset ?? (() => {
-        Object.assign(app.settings, resetRules(rulesOf(app.settings), mode).rules);
+        Object.assign(app.settings, resetRules(rulesOf(app.settings), baseMode(mode)).rules);
         app.settingsChanged(); app.menu.refresh();
       }) },
       ...(creator
@@ -108,14 +113,14 @@ export function rulesScreen(app: App, mode: GameMode, { creator, reset }: { crea
         : [{ kind: 'action', section: 'actions', label: t('briefing.done'), primary: true, run: () => app.menu.back() } satisfies MenuItem]),
     ],
     focus: 0,
-    update: () => { note.update(anyTwisted(mode, source.get())); picker.sync(); },
+    update: () => { note.update(anyTwisted(mode, source.get())); picker?.sync(); },
     // Escape closes the picker first; leaving the page restores an unfinished preset.
     onEscape: () => {
-      if (picker.isOpen) { closePicker(); return true; }
+      if (picker?.isOpen) { closePicker(); return true; }
       restore();
     },
     dispose: () => {
-      picker.dispose();
+      picker?.dispose();
       sheet.dispose();
     },
   };
