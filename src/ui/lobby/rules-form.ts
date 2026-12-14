@@ -1,4 +1,4 @@
-import type { GameMode } from '../../sim/modes';
+import type { AnyGameMode } from '../../sim/modes';
 import { anomalyPicker, type AnomalyPicker } from '../menu/anomaly-picker';
 import { buildControl, twistNote, type Control, type Env } from '../menu/controls';
 import { h } from '../menu/menu';
@@ -26,7 +26,7 @@ export interface RulesForm {
  * The rules of a game as sliders and switches, in the blocks and columns of the rules page. Read-only, they
  * are what everybody but the host sees of a room.
  */
-export function rulesForm(mode: GameMode, source: RuleSource, app: App, readonly = false, changed?: () => void): RulesForm {
+export function rulesForm(mode: AnyGameMode, source: RuleSource, app: App, readonly = false, changed?: () => void): RulesForm {
   const controls: Control[] = [];
   const note = twistNote();
   let anomalies: AnomalyPicker | undefined;

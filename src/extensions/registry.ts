@@ -68,8 +68,11 @@ export function problemsWith(extension: Extension): string[] {
     if (!isGameMode(mode.family)) problems.push(`game mode ${mode.id}: family is classic, solar or horizon`);
     if (mode.art !== undefined && !isGameMode(mode.art)) problems.push(`game mode ${mode.id}: art is classic, solar or horizon`);
     if (mode.online !== undefined && mode.online !== 'only') problems.push(`game mode ${mode.id}: online is 'only' or left out`);
+    if (mode.hideRules !== undefined && (!Array.isArray(mode.hideRules) || mode.hideRules.some((key) => typeof key !== 'string'))) problems.push(`game mode ${mode.id}: hideRules is a list of rule names`);
+    if (mode.hidePresets !== undefined && typeof mode.hidePresets !== 'boolean') problems.push(`game mode ${mode.id}: hidePresets is true or false`);
     if (typeof mode.create !== 'function') problems.push(`game mode ${mode.id} needs create(settings, options) that returns a match`);
   }
+  const ownModes = new Set((extension.gameModes ?? []).map((mode) => `${extension.id}:${mode.id}`));
   for (const bonus of extension.bonuses ?? []) {
     for (const problem of bonusProblems({ ...bonus, id: `${extension.id}:${bonus.id}` })) problems.push(`bonus ${bonus.id}: ${problem}`);
   }
@@ -81,6 +84,10 @@ export function problemsWith(extension: Extension): string[] {
   for (const rule of extension.rules ?? []) {
     const { id, mechanic: _mechanic, acts: _acts, objects: _objects, group, ...definition } = rule;
     for (const problem of extraRuleProblems({ ...definition, id: `${extension.id}:${id}`, group: group ?? 'twists' })) problems.push(`rule ${id}: ${problem}`);
+    // A mode named with this extension's id has to be one of its own: a typo would list the rule nowhere.
+    for (const mode of Array.isArray(definition.modes) ? definition.modes : []) {
+      if (typeof mode === 'string' && mode.startsWith(`${extension.id}:`) && !ownModes.has(mode)) problems.push(`rule ${id}: "${mode}" is not a game mode of this extension`);
+    }
   }
   for (const [name, spec] of Object.entries(extension.sounds ?? {})) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) problems.push(`sound "${name}" is not lower case letters, digits and hyphens`);

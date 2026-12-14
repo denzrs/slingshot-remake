@@ -1,5 +1,6 @@
 import { registerGameMode, type GameEvent, type Match } from '../game';
 import { gameModeInfo } from '../sim/modes';
+import { RULE_KEYS } from '../data/roomRules';
 import { getLangCode, registerLanguage } from '../platform/i18n';
 import { prepareSounds, registerSound } from '../platform/sound-registry';
 import type { Effects } from '../render/effects';
@@ -145,8 +146,12 @@ export class ExtensionHost {
         if (!registerMechanic({ ...mechanic, id: `${extension.id}:${mechanic.id}` })) console.error(`Extension ${extension.id}: the mechanic ${mechanic.id} was left out: its name is not well formed or is taken.`);
       }
       for (const mode of extension.gameModes ?? []) {
-        const { id: own, ...definition } = mode;
-        if (!registerGameMode({ ...definition, id: `${extension.id}:${own}` })) console.error(`Extension ${extension.id}: the game mode ${own} was left out: its name is not well formed or is taken.`);
+        const { id: own, hideRules, ...definition } = mode;
+        // Keys that are no rule of the game are reported once and left out; the page lists what is left.
+        const unknown = (hideRules ?? []).filter((key) => !RULE_KEYS.includes(key));
+        if (unknown.length) console.error(`Extension ${extension.id}: the game mode ${own} hides rules the game does not have (${[...new Set(unknown)].join(', ')}): they were ignored.`);
+        const hidden = (hideRules ?? []).filter((key) => RULE_KEYS.includes(key));
+        if (!registerGameMode({ ...definition, ...(hideRules ? { hideRules: hidden } : {}), id: `${extension.id}:${own}` })) console.error(`Extension ${extension.id}: the game mode ${own} was left out: its name is not well formed or is taken.`);
       }
       for (const anomaly of extension.anomalies ?? []) {
         const id = `${extension.id}:${anomaly.id}` as ExtraAnomaly;

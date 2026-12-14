@@ -46,6 +46,14 @@ export interface GameModeInfo {
    * Only the local menus read it (`localGameModes`); the relay and the wire do not need it, a room is the same either way.
    */
   online?: 'only';
+  /**
+   * Rows of the game's own rules (the keys of `RULES`) that the mode does not use: its rules pages (setup and room) leave them out. Only
+   * what the page lists changes: the values, the presets, `rules.extra` and the wire stay as they are. A rule that stands for several
+   * rows takes them along (`fixedPower` the cap and the fixed level, `powerUpKinds` the amount).
+   */
+  hideRules?: readonly string[];
+  /** The mode's rules pages leave out the preset cards. Presets still start a game's rules; only the cards are not listed. */
+  hidePresets?: boolean;
 }
 
 const infos = new Map<ExtraGameMode, GameModeInfo>();
@@ -55,7 +63,7 @@ const WELL_FORMED = /^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Adds a mode. False when the id is not well formed or taken, or the family is not one of the game's own. */
 export function registerGameModeInfo(info: GameModeInfo): boolean {
   if (!WELL_FORMED.test(info.id) || infos.has(info.id) || !isGameMode(info.family)) return false;
-  infos.set(info.id, { ...info });
+  infos.set(info.id, { ...info, ...(info.hideRules ? { hideRules: [...info.hideRules] } : {}) });
   return true;
 }
 
@@ -91,3 +99,9 @@ export const gameModeInfo = (mode: string): GameModeInfo | undefined => infos.ge
  * does not have (a room that plays one) is read as Classic, which is only what its rules page and presets are listed under.
  */
 export const baseMode = (mode: AnyGameMode): GameMode => (isGameMode(mode) ? mode : (infos.get(mode)?.family ?? 'classic'));
+
+/** The rows of the game's own rules a mode leaves off its rules pages; none for the game's own modes. */
+export const hiddenRuleKeys = (mode: AnyGameMode): readonly string[] => infos.get(mode as ExtraGameMode)?.hideRules ?? [];
+
+/** Whether a mode's rules pages leave out the preset cards. */
+export const hidesPresets = (mode: AnyGameMode): boolean => infos.get(mode as ExtraGameMode)?.hidePresets === true;

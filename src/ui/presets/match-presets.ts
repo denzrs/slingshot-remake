@@ -1,8 +1,8 @@
 import { ANOMALIES } from '../../sim/config';
-import { GAME_MODES, type GameMode } from '../../sim/modes';
+import { GAME_MODES, type AnyGameMode, type GameMode } from '../../sim/modes';
 import { loadCustomPresets, loadOverride, type CustomPreset } from '../../data/customPresets';
 import { defaultRoomRules } from '../../data/roomRules';
-import { extraValue, registeredRules, sameExtraValue, type ExtraRuleDefinition } from '../../data/extraRules';
+import { extraValue, registeredRules, ruleListedIn, sameExtraValue, type ExtraRuleDefinition } from '../../data/extraRules';
 import type { Key } from '../../platform/i18n';
 import type { RoomRules } from '../../net/net';
 import type { PowerUpKind } from '../../sim/powerups';
@@ -76,8 +76,8 @@ const sameItems = (a: readonly unknown[], b: readonly unknown[]): boolean => a.l
  * The rules extensions added that two sets of rules play differently in a mode. The game's own presets never set one, so a preset
  * stands for the default of each; a player's own preset holds what it was saved with.
  */
-export function changedExtraRules(rules: RoomRules, baseline: RoomRules, mode: GameMode): ExtraRuleDefinition[] {
-  return registeredRules().filter((rule) => (!rule.modes || rule.modes.includes(mode))
+export function changedExtraRules(rules: RoomRules, baseline: RoomRules, mode: AnyGameMode): ExtraRuleDefinition[] {
+  return registeredRules().filter((rule) => ruleListedIn(rule, mode)
     && !sameExtraValue(extraValue(rules.extra, rule.id) ?? rule.default, extraValue(baseline.extra, rule.id) ?? rule.default));
 }
 

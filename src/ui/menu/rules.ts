@@ -1,9 +1,9 @@
 import { allAnomalies, type AnyAnomaly } from '../../sim/anomalies';
 import { AIM, EDGE_MODES, type Anomaly, type EdgeMode } from '../../sim/config';
 import { KILLCAM_MODES, RULES, type KillcamMode } from '../../data/roomRules';
-import type { GameMode } from '../../sim/modes';
+import { baseMode, hiddenRuleKeys, type AnyGameMode, type GameMode } from '../../sim/modes';
 import { pick, t, type Key, type LocalizedText } from '../../platform/i18n';
-import { extraValue, registeredRules, withExtraValue, type ExtraRuleDefinition, type ExtraRuleValue } from '../../data/extraRules';
+import { extraValue, registeredRules, ruleListedIn, withExtraValue, type ExtraRuleDefinition, type ExtraRuleValue } from '../../data/extraRules';
 import type { RoomRules } from '../../net/net';
 import { allPowerUps, type AnyPowerUp } from '../../sim/powerups';
 import { twistedRules } from '../../game/mayhem';
@@ -174,9 +174,24 @@ export function ruleValueText(row: RuleRow, rules: RoomRules): string {
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The rows that apply to a game mode — and, for the rules of a room, the ones that only an online game has. */
-export const rulesFor = (mode: GameMode, online = false): RuleRow[] =>
-  ruleRows().filter((row) => (!row.modes || row.modes.includes(mode)) && (online || !row.onlineOnly));
+/** Rows that follow another: a mode that leaves the first off its page leaves these off too (the cap and the fixed level go with the shot power, the amount with the power-up kinds). */
+const FOLLOWS: Partial<Record<keyof RoomRules, keyof RoomRules>> = { maxPower: 'fixedPower', fixedPowerLevel: 'fixedPower', powerUpAmount: 'powerUpKinds' };
+
+/** Whether a mode of an extension leaves a rule off its rules pages (`hideRules`). Only what the page lists: the rule keeps its value. */
+export function ruleHidden(key: keyof RoomRules, mode: AnyGameMode): boolean {
+  const hidden = hiddenRuleKeys(mode);
+  const parent = FOLLOWS[key];
+  return hidden.includes(key) || (parent !== undefined && hidden.includes(parent));
+}
+
+/**
+ * The rows that apply to a game mode — and, for the rules of a room, the ones that only an online game has. A mode of an extension has
+ * the rows of the game's mode it is built on, less those it leaves off (`hideRules`).
+ */
+export const rulesFor = (mode: AnyGameMode, online = false): RuleRow[] => {
+  const base = baseMode(mode);
+  return ruleRows().filter((row) => (!row.modes || row.modes.includes(base)) && (online || !row.onlineOnly) && !ruleHidden(row.key, mode));
+};
 
 // ————————————————————————————— Mayhem's twists —————————————————————————————
 
@@ -205,8 +220,8 @@ export function twistedRule(key: keyof RoomRules, mode: GameMode, rules: Pick<Ro
 }
 
 /** Whether any row of a mode's rules carries the sign: the cue to show what it means. */
-export const anyTwisted = (mode: GameMode, rules: Pick<RoomRules, 'mayhem'>, online = false): boolean =>
-  rulesFor(mode, online).some((row) => twistedRule(row.key, mode, rules));
+export const anyTwisted = (mode: AnyGameMode, rules: Pick<RoomRules, 'mayhem'>, online = false): boolean =>
+  rulesFor(mode, online).some((row) => twistedRule(row.key, baseMode(mode), rules));
 
 // ————————————————————————————— As controls —————————————————————————————
 
@@ -225,15 +240,16 @@ export interface RuleSource {
 type RuleItem = Extract<MenuItem, { kind: 'slider' | 'toggle' | 'segmented' | 'tiles' }>;
 
 /** The controls for the rules of a game mode, each with the block it belongs to. */
-export function ruleItems(mode: GameMode, source: RuleSource, online = false): { key: keyof RuleValues; group: RuleGroup; item: RuleItem }[] {
+export function ruleItems(mode: AnyGameMode, source: RuleSource, online = false): { key: keyof RuleValues; group: RuleGroup; item: RuleItem }[] {
   /** The cap to come back to after trying another power mode. */
   let lastCap = source.get().maxPower < AIM.MAX_POWER ? source.get().maxPower : DEFAULT_CAP;
   const commit = source.commit;
+  const base = baseMode(mode);
   const own = rulesFor(mode, online).map((row): { key: keyof RuleValues; group: RuleGroup; item: RuleItem } => {
     const hidden = row.when ? () => !row.when!(source.get()) : undefined;
     const reserve = row.reserve ? () => row.reserve!(source.get()) : undefined;
     const inactive = row.inactive ? () => row.inactive!(source.get()) : undefined;
-    const twisted = () => twistedRule(row.key, mode, source.get());
+    const twisted = () => twistedRule(row.key, base, source.get());
     if (row.control === 'toggle') {
       return {
         key: row.key,
@@ -294,7 +310,7 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
     }
     if (row.control === 'segmented') {
       // The shot power mode is three rules at once; any other bar is one rule with the options it lists.
-      const mode = row.key === 'fixedPower';
+      const power = row.key === 'fixedPower';
       return {
         key: row.key,
         group: row.group,
@@ -306,8 +322,8 @@ export function ruleItems(mode: GameMode, source: RuleSource, online = false): {
           reserve,
           twisted,
           commit,
-          get: () => (mode ? powerModeOf(source.get()) : source.get()[row.key]),
-          set: (v) => source.patch(mode ? powerModePatch(v as PowerMode, lastCap) : { [row.key]: v }),
+          get: () => (power ? powerModeOf(source.get()) : source.get()[row.key]),
+          set: (v) => source.patch(power ? powerModePatch(v as PowerMode, lastCap) : { [row.key]: v }),
         },
       };
     }
@@ -353,10 +369,10 @@ export function extraValueText(rule: ExtraRuleDefinition, value: ExtraRuleValue)
 }
 
 /** Whether a rule of an extension is listed for a game mode: online-only blocks are not offline. */
-const listed = (rule: ExtraRuleDefinition, mode: GameMode, online: boolean): boolean => (!rule.modes || rule.modes.includes(mode)) && (online || rule.group !== 'online');
+export const listed = (rule: ExtraRuleDefinition, mode: AnyGameMode, online: boolean): boolean => ruleListedIn(rule, mode) && (online || rule.group !== 'online');
 
 /** The controls for the rules extensions added: a switch is a toggle, a choice a bar (a few words) or a slider, a set tiles. They are kept in `rules.extra`. */
-function extensionRuleItems(mode: GameMode, source: RuleSource, online: boolean): { key: keyof RuleValues; group: RuleGroup; item: RuleItem }[] {
+function extensionRuleItems(mode: AnyGameMode, source: RuleSource, online: boolean): { key: keyof RuleValues; group: RuleGroup; item: RuleItem }[] {
   const commit = source.commit;
   return registeredRules().filter((rule) => listed(rule, mode, online)).map((rule): { key: keyof RuleValues; group: RuleGroup; item: RuleItem } => {
     const label = ruleText(rule.label);
