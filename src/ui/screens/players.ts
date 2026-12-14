@@ -9,7 +9,24 @@ import { teamRoster } from '../room/team-roster';
 import type { App } from './app';
 import { hintText } from '../../platform/input-device';
 
-function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>): Screen {
+/** What a caller may change about the crew page. */
+export interface PlayersOptions {
+  /**
+   * The team counts the page offers next to free for all, which is always there. Left out, an empty list, or a list
+   * with no 2 or 3 in it: both 2 and 3.
+   */
+  teams?: readonly (2 | 3)[];
+}
+
+const ALL_TEAM_COUNTS: readonly number[] = [2, 3];
+
+/** The team counts a page offers: the ones asked for that a match can play, in order, or all of them. */
+function offeredTeams(options?: PlayersOptions): number[] {
+  const asked = ALL_TEAM_COUNTS.filter((n) => options?.teams?.includes(n as 2 | 3));
+  return asked.length ? asked : [...ALL_TEAM_COUNTS];
+}
+
+function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number[]): Screen {
   const s = app.settings;
   const seats = activeSeats(s);
   // The game's levels, those of the extensions that are on, and any level a seat holds that this build lacks (a saved game's: it stays until the player picks another).
@@ -27,8 +44,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>): Screen {
     label: t('players.mode'),
     options: [
       { value: 0, label: t('players.ffa') },
-      { value: 2, label: t('players.teams', { n: 2 }) },
-      { value: 3, label: t('players.teams', { n: 3 }) },
+      ...teams.map((n) => ({ value: n, label: t('players.teams', { n }) })),
     ],
     get: () => s.teamMode,
     set: (v) => {
@@ -148,8 +164,19 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>): Screen {
   };
 }
 
-/** Keep each crew edit's remembered CPU choices across the screen's language/team rebuilds. */
-export function openPlayers(app: App): void {
+/**
+ * Opens the crew page. Its options belong to this page only; nothing is stored or sent. A game set to a team count the
+ * page does not offer is dealt to the largest count it does, so the page never shows a state it cannot produce.
+ * Keeps each crew edit's remembered CPU choices across the screen's language/team rebuilds.
+ */
+export function openPlayers(app: App, options?: PlayersOptions): void {
+  const teams = offeredTeams(options);
+  const s = app.settings;
+  if (s.teamMode && !teams.includes(s.teamMode)) {
+    s.teamMode = teams[teams.length - 1];
+    balanceTeams(s);
+    app.settingsChanged();
+  }
   const lastCpuBySeat = new Map<number, Seat>();
-  app.menu.push(() => playersScreen(app, lastCpuBySeat));
+  app.menu.push(() => playersScreen(app, lastCpuBySeat, teams));
 }
