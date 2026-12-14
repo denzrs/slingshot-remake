@@ -39,7 +39,13 @@ pub fn load_tls(cert_path: &str, key_path: &str) -> TlsAcceptor {
                 error!(%key_path, "TLS_KEY contains no private key");
                 std::process::exit(1);
             });
-    let config = ServerConfig::builder()
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|err| {
+            error!(%err, "TLS crypto provider supports no safe protocol version");
+            std::process::exit(1);
+        })
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .unwrap_or_else(|err| {
