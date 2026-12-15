@@ -17,7 +17,7 @@ impl RoomManager {
     pub(super) fn send_lobby(&mut self, conn: u64) {
         self.send_value(
             conn,
-            &json!({ "type": "lobby_update", "rooms": self.visible_rooms() }),
+            &json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit }),
         );
     }
 
@@ -53,7 +53,7 @@ impl RoomManager {
     }
 
     fn send_lobby_to_everybody(&mut self) {
-        let message = json!({ "type": "lobby_update", "rooms": self.visible_rooms() });
+        let message = json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit });
         // The same list goes to everybody, so it is encoded once and the bytes are shared.
         let Ok(bytes) = rmp_serde::to_vec_named(&message) else {
             return;
@@ -139,6 +139,16 @@ impl RoomManager {
         let Some(max_players) = self.accept(conn, max_players) else {
             return;
         };
+        if max_players > self.seat_limit as i64 {
+            self.error(
+                conn,
+                &format!(
+                    "This relay seats at most {} players in a room",
+                    self.seat_limit
+                ),
+            );
+            return;
+        }
         let Some(password_text) = self.accept(conn, password) else {
             return;
         };

@@ -14,6 +14,8 @@ The introduction also asks whether to use the online features (`src/data/online.
 
 The daily challenge's page shows a shot of the day only to a player who has posted a run, and only with a relay. In a dev build `?nointro&fakeshot` gives it a sample shot, to look at the card in a short window.
 
+In a dev build `?seats=10` raises the seat limit for a visit (a build that embeds the game does it with `setSeatLimit`): the crew page and the room form offer that many seats, and a relay started with `MAX_SEATS=10` seats them.
+
 `npm run dev:local` starts both at once: the relay with demo statistics (its own `slingshot-stats-demo.db`), then the page already pointed at it, opened at `/?nointro&debug`.
 
 `npm run dev:phone` is the same on a real phone in the same Wi-Fi: it serves the page and the relay to the local network and prints a QR code to scan. `/dev/looks.html` and the other dev pages open there too. `LAN_HOST=<address>` when it picks the wrong network.

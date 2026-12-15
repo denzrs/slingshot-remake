@@ -1,4 +1,4 @@
-import { GALLERY } from '../../sim/config';
+import { GALLERY, seatLimit } from '../../sim/config';
 import { relayText, t } from '../../platform/i18n';
 import type { Invite } from '../../net/invite';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
@@ -135,17 +135,20 @@ export function createBrowse({ app, session, prefs, invited, lock = null, withNa
   const roomRow = (room: LobbyRoom) => {
     // A room whose seats are CPUs still has room for a person: the newest CPU gives its seat up.
     const full = room.players >= room.maxPlayers && room.cpus === 0;
+    // Laid out for more ships than this build holds (`seatLimit`): it can neither be joined nor watched.
+    const tooBig = room.maxPlayers > seatLimit();
     // A game under way has no seat to take, but anybody may watch it from the stands.
     const running = room.status === 'playing';
     // A mode of an extension this build does not have: the room can neither be joined nor watched (the relay would turn the attempt away).
     const lacksMode = !isAnyGameMode(room.gameMode);
     const join = button(full ? t('multiplayer.full') : t('multiplayer.join'), true);
-    join.disabled = full || lacksMode;
+    join.disabled = full || lacksMode || tooBig;
     const watch = button(t('multiplayer.watch'), running);
     const standsFull = room.spectators >= GALLERY.MAX_SPECTATORS;
-    watch.disabled = standsFull || lacksMode;
+    watch.disabled = standsFull || lacksMode || tooBig;
     if (standsFull) watch.title = t('multiplayer.standsFull');
     if (lacksMode) join.title = watch.title = t('multiplayer.modeMissing.hint');
+    if (tooBig) join.title = watch.title = t('relay.room.tooBig');
     const pass = passwordInput(t('multiplayer.password'));
     pass.value = joinPasswords.get(room.id) ?? '';
     const passError = fieldError();

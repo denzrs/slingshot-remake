@@ -22,8 +22,8 @@ use crate::tournament::{
 };
 use crate::wire::{Avatar, CpuLevel, Emblem, GameMode, RoomColor, RoomMode, Wire};
 
-/// The most players a room takes.
-pub const MAX_ROOM_PLAYERS: i64 = 6;
+/// The most players a room can take on any relay; the operator's limit (`MAX_SEATS`) is checked when the room is made.
+pub const MAX_ROOM_PLAYERS: i64 = crate::config::SEAT_CEILING as i64;
 
 /// A field read from a message, or the reason the client hears when it is not usable.
 pub type Parsed<T> = Result<T, &'static str>;
@@ -673,7 +673,7 @@ impl CreateRoom {
                 {
                     Ok(count as i64)
                 }
-                _ => Err("maxPlayers must be an integer from 2 to 6"),
+                _ => Err("maxPlayers must be an integer from 2 to 10"),
             },
             password,
             rules: match message.get("rules") {

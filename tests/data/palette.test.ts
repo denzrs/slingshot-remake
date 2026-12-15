@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_PLAYERS } from '../../src/sim/config';
+import { DEFAULT_SEATS, SEAT_CEILING } from '../../src/sim/config';
 import { dangerColor, PALETTES, seatColor, setPalette, teamColor } from '../../src/data/palette';
 
 /** Colour-vision simulation (Machado et al. 2009, full severity) and a distance in Oklab, scaled by 100. */
@@ -38,7 +38,7 @@ describe('the colour-blind palette', () => {
   const { players, teams, danger } = PALETTES.colorblind;
 
   it('has a colour for every seat and three teams of three shades', () => {
-    expect(players).toHaveLength(MAX_PLAYERS);
+    expect(players).toHaveLength(DEFAULT_SEATS);
     expect(teams).toHaveLength(3);
     for (const family of teams) expect(family).toHaveLength(3);
   });
@@ -67,8 +67,21 @@ describe('seatColor, teamColor and dangerColor', () => {
     expect(dangerColor()).toBe(PALETTES.colorblind.danger);
   });
 
-  it('start over past the last seat or shade', () => {
-    expect(seatColor(MAX_PLAYERS)).toBe(seatColor(0));
-    expect(teamColor(0, 3)).toBe(teamColor(0, 0));
+  it('start over in other shades past the last seat or shade', () => {
+    expect(seatColor(DEFAULT_SEATS - 1)).toBe(PALETTES.standard.players[DEFAULT_SEATS - 1]);
+    expect(seatColor(DEFAULT_SEATS)).not.toBe(seatColor(0));
+    expect(teamColor(0, 3)).not.toBe(teamColor(0, 0));
+  });
+
+  it('keep ten seats, and five members of a team, apart in both palettes', () => {
+    for (const name of ['standard', 'colorblind'] as const) {
+      setPalette(name);
+      const seats = Array.from({ length: SEAT_CEILING }, (_, i) => seatColor(i));
+      expect(new Set(seats).size).toBe(SEAT_CEILING);
+      for (const team of [0, 1]) {
+        const members = Array.from({ length: SEAT_CEILING / 2 }, (_, i) => teamColor(team, i));
+        expect(new Set(members).size).toBe(SEAT_CEILING / 2);
+      }
+    }
   });
 });

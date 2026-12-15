@@ -1103,6 +1103,83 @@ fn add_cpu(level: &str) -> Value {
     json!({"type":"add_cpu","level":level})
 }
 
+/// A room on a relay that seats `limit`, asked for `wanted` seats; what the host heard, and the relay's list.
+fn ask_for_seats(limit: usize, wanted: i64) -> (Vec<Value>, Value) {
+    let mut rooms = RoomManager::new().with_seat_limit(limit);
+    let mut host_rx = connect(&mut rooms, 1);
+    drain_json(&mut host_rx);
+    rooms.handle(
+        1,
+        &json!({"type":"create_room","name":"Host","mode":"team","gameMode":"classic","maxPlayers":wanted}),
+    );
+    let heard = drain_json(&mut host_rx);
+    let mut lobby_rx = connect(&mut rooms, 2);
+    drain_json(&mut lobby_rx);
+    rooms.handle(2, &json!({"type":"lobby"}));
+    (heard, take_type(&drain_json(&mut lobby_rx), "lobby_update"))
+}
+
+#[test]
+fn a_room_seats_six_unless_the_operator_raises_it() {
+    let (heard, lobby) = ask_for_seats(6, 7);
+    assert_eq!(
+        take_type(&heard, "error")["message"],
+        "This relay seats at most 6 players in a room"
+    );
+    assert!(!heard.iter().any(|message| message["type"] == "room_update"));
+    assert_eq!(lobby["maxSeats"], 6);
+    assert_eq!(lobby["rooms"].as_array().unwrap().len(), 0);
+
+    let (heard, lobby) = ask_for_seats(6, 6);
+    assert_eq!(take_type(&heard, "room_update")["room"]["maxPlayers"], 6);
+    assert_eq!(lobby["rooms"][0]["maxPlayers"], 6);
+}
+
+#[test]
+fn a_raised_limit_seats_a_team_game_of_ten_and_no_more() {
+    let (heard, lobby) = ask_for_seats(10, 10);
+    assert_eq!(take_type(&heard, "room_update")["room"]["maxPlayers"], 10);
+    assert_eq!(lobby["maxSeats"], 10);
+
+    let (heard, _) = ask_for_seats(10, 11);
+    assert!(take_type(&heard, "error")["message"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("from 2 to {}", crate::config::SEAT_CEILING)));
+
+    // The limit never goes past what the wire's seat lists hold, nor below a duel.
+    assert_eq!(RoomManager::new().with_seat_limit(50).seat_limit(), 10);
+    assert_eq!(RoomManager::new().with_seat_limit(0).seat_limit(), 2);
+
+    let (mut rooms, mut host_rx, _room_id) = {
+        let mut rooms = RoomManager::new().with_seat_limit(10);
+        let mut host_rx = connect(&mut rooms, 1);
+        drain_json(&mut host_rx);
+        rooms.handle(
+            1,
+            &json!({"type":"create_room","name":"Host","mode":"team","gameMode":"classic","maxPlayers":10}),
+        );
+        let id = take_type(&drain_json(&mut host_rx), "room_update")["room"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (rooms, host_rx, id)
+    };
+    for _ in 0..9 {
+        rooms.handle(1, &add_cpu("easy"));
+    }
+    let update = take_type(&drain_json(&mut host_rx), "room_update");
+    let players = update["room"]["players"].as_array().unwrap();
+    assert_eq!(players.len(), 10);
+    let on_team = |team: u64| players.iter().filter(|p| p["team"] == team).count();
+    assert_eq!((on_team(0), on_team(1)), (5, 5));
+    rooms.handle(1, &add_cpu("easy"));
+    assert_eq!(
+        take_type(&drain_json(&mut host_rx), "error")["message"],
+        "Room is full"
+    );
+}
+
 #[test]
 fn cpu_seats_have_no_connection_are_always_ready_and_get_their_own_names_and_symbols() {
     let (mut rooms, mut host_rx, _room_id) = host_room("ffa", 4);

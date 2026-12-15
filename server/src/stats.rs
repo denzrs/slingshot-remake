@@ -2792,7 +2792,7 @@ mod tests {
         for (key, wrong) in [
             ("round", json!(0)),
             ("turn", json!(1001)),
-            ("player", json!(6)),
+            ("player", json!(crate::report::MAX_SEATS)),
             ("player", json!(-1)),
             ("change", json!("dozed")),
             ("when", json!("lunch")),

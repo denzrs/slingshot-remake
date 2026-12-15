@@ -269,6 +269,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     connection.slot.hidden = connected || !!room || connection.quiet;
     browse.codeView.hidden = !(browsing && view === 'code');
     browse.roomsView.hidden = !(browsing && view === 'rooms');
+    openRoom.refresh();
     openRoom.el.hidden = !(browsing && view === 'create');
     openForms.hidden = browse.codeView.hidden && openRoom.el.hidden;
     roomView.el.hidden = !room;

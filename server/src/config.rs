@@ -3,6 +3,15 @@
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 8080;
+/// How many ships a room seats unless the operator raises it (`MAX_SEATS`).
+pub const DEFAULT_SEATS: usize = 6;
+/// The most ships any room can seat, whatever the operator asks for: what the wire's seat lists are checked against.
+pub const SEAT_CEILING: usize = 10;
+
+/// The operator's limit (`MAX_SEATS`): `DEFAULT_SEATS` when unset or not a number, and never outside 2 to `SEAT_CEILING`.
+pub fn seat_limit_from_env() -> usize {
+    env_parse("MAX_SEATS", DEFAULT_SEATS).clamp(2, SEAT_CEILING)
+}
 /// The host's full state can be large once; everything after that is small patches.
 pub const MAX_PAYLOAD: usize = 1024 * 1024;
 pub const MAX_MESSAGES_PER_SECOND: u32 = 300;

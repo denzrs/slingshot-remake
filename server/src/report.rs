@@ -11,8 +11,9 @@ use crate::protocol::{
 };
 use crate::wire::{CpuLevel, GameMode, RoomMode, Wire};
 
-/// A room never seats more than this many ships.
-pub const MAX_SEATS: usize = 6;
+/// A report never lists more seats than this: the most any relay seats (`SEAT_CEILING`). The operator's own limit
+/// bounds the rooms, and a report has to match its room's seats, so it bounds the reports too.
+pub const MAX_SEATS: usize = crate::config::SEAT_CEILING;
 /// The titles a round can end under, as the client names them.
 const TITLES: [&str; 11] = [
     "hit",
@@ -714,6 +715,19 @@ mod tests {
     }
 
     #[test]
+    fn a_round_may_list_as_many_seats_as_any_relay_seats_and_no_more() {
+        let seats = |count: usize| {
+            let mut report = sample();
+            let seat = report["players"][1].clone();
+            report["players"] = json!(vec![seat; count]);
+            report
+        };
+        assert!(parse_round_report(&seats(MAX_SEATS)).is_some());
+        assert!(parse_round_report(&seats(MAX_SEATS + 1)).is_none());
+        assert_eq!(MAX_SEATS, 10);
+    }
+
+    #[test]
     fn a_local_game_has_rounds_in_order_for_every_seat_and_rules_that_will_do() {
         let rules = json!({
             "rounds":2,"maxPlanets":4,"invisiblePlanets":false,"edges":"wall",
@@ -923,7 +937,7 @@ mod tests {
         broken(&|r| r["bonuses"] = json!([{"player": 2, "kind": "bounty", "points": 100}]));
         broken(&|r| r["bonuses"] = json!([{"player": 0, "kind": "bounty", "points": -100}]));
         broken(&|r| r["players"] = json!([r["players"][0].clone()]));
-        broken(&|r| r["players"] = Value::Array(vec![r["players"][0].clone(); 7]));
+        broken(&|r| r["players"] = Value::Array(vec![r["players"][0].clone(); MAX_SEATS + 1]));
         broken(&|r| r["records"]["bestHit"]["player"] = json!(5));
         broken(&|r| r["records"]["bestHit"]["value"] = json!(-3));
         broken(&|r| r["records"] = json!(null));

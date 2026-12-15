@@ -48,7 +48,23 @@ export const ANOMALY = {
   WHITE_EXIT_MIN_SPEED: 160,
 } as const;
 
-export const MAX_PLAYERS = 6;
+/** How many ships a match and a room hold unless a build raises it (`setSeatLimit`). */
+export const DEFAULT_SEATS = 6;
+/** The most ships any build can hold: what the wire's seat lists are checked against. */
+export const SEAT_CEILING = 10;
+
+let seats = DEFAULT_SEATS;
+
+/**
+ * The most ships a match, a setup and a room hold in this build: `DEFAULT_SEATS` until a build that embeds the game raises it,
+ * never above `SEAT_CEILING`. A relay seats what its operator allows (`MAX_SEATS`); online, the smaller of the two counts.
+ */
+export const seatLimit = (): number => seats;
+
+/** Sets `seatLimit()`: once, before the game starts. A number outside 2 to `SEAT_CEILING` is brought inside, a fraction rounded down. */
+export function setSeatLimit(limit: number): void {
+  seats = Number.isFinite(limit) ? Math.min(SEAT_CEILING, Math.max(2, Math.floor(limit))) : DEFAULT_SEATS;
+}
 
 export const PHYSICS = {
   /** Gravitational constant tuned so mid-sized planets bend a 50 % shot by roughly 20–40°. */
