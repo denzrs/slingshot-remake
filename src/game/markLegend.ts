@@ -9,9 +9,9 @@ export interface VisibleMark {
 }
 
 /** Every mark, in the order the legend and the tutorial list them: what is true for everybody first, then what only you see, then your own card. */
-export const MARK_KINDS: readonly MarkKind[] = ['bounty', 'shutdown', 'comeback', 'revenge', 'domination', 'avenger', 'underdog', 'firstBlood', 'opener', 'chain'];
+export const MARK_KINDS: readonly MarkKind[] = ['shutdown', 'comeback', 'lastPlace', 'bounty', 'revenge', 'domination', 'avenger', 'underdog', 'firstBlood', 'opener', 'chain'];
 
-export const markName = (kind: MarkKind): string => (kind === 'chain' ? t('marks.chain') : t(`bonus.${kind}`));
+export const markName = (kind: MarkKind): string => (kind === 'chain' || kind === 'lastPlace' ? t(`marks.${kind}`) : t(`bonus.${kind}`));
 
 /** The marks on the cards of the person at this screen as they stand, grouped by kind, for the pause menu to explain. Empty while no marks show. */
 export function visibleMarks(match: Match): VisibleMark[] {

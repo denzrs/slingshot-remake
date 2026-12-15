@@ -15,6 +15,7 @@ export const MARK_COLORS: Record<MarkKind, string> = {
   firstBlood: '#ff4f6a',
   opener: '#dfe7f5',
   chain: '#ffd9a0',
+  lastPlace: '#9fb0c8',
 };
 
 /** Two short strokes folded back from a tip at (x, y) that points along (dx, dy). */
@@ -124,6 +125,12 @@ export function drawMarkSymbol(ctx: CanvasRenderingContext2D, kind: MarkKind, x:
     polyline(ctx, x, y, r, [-0.55, -0.45, -0.05, -0.45]);
     polyline(ctx, x, y, r, [-0.55, 0.45, -0.05, 0.45]);
     ctx.stroke();
+  } else if (kind === 'lastPlace') {
+    // A coin with a quarter cut out: a hit pays three quarters.
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, r * 0.85, 0, 1.5 * Math.PI);
+    ctx.closePath();
+    outline(ctx, true);
   } else {
     // 'chain': three links of a chain, slanting up.
     for (const [px, py] of [[-0.55, 0.45], [0, 0], [0.55, -0.45]]) {

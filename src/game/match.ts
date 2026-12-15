@@ -2059,7 +2059,9 @@ export abstract class Match {
     const self = killer === victim;
     const friendly = !self && this.players[killer].team !== null && this.players[killer].team === this.players[victim].team;
     const hit = self || friendly ? { points: -SCORING.SELF_HIT, combo: [], multiplier: 1 } : vs.stray ? { points: SCORING.COLLATERAL, combo: [], multiplier: 1 } : this.killPoints(vs);
-    const score = { ...hit, points: Math.round(hit.points * this.payFactor * share) };
+    // Taking the ship alone in last place pays less, where kills pay extras.
+    const lastPlace = !self && !friendly && this.paysKillBonuses ? this.ledger.hitFactor(victim) : 1;
+    const score = { ...hit, points: Math.round(hit.points * this.payFactor * share * lastPlace) };
     this.players[victim].alive = false;
     this.players[killer].score += score.points;
     this.shotLog.hit(vs, victim, self ? 'self' : friendly ? 'friendly' : 'enemy', score.points);

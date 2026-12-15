@@ -46,15 +46,28 @@ function shoot(m: Match, shooter: number, victim: number): void {
 }
 
 describe('marks on the cards', () => {
-  it('put the bounty on the leader and the underdog on everybody above the one in last place', () => {
+  it('put the bounty on the leader, by its lead over the viewer, and the underdog on everybody above the one in last place', () => {
     const { m } = field(4);
     m.players.forEach((p, i) => (p.score = [500, 3000, 1800, 1200][i]));
     m.viewer = 0;
     expect(m.phase).toBe('aiming');
     const marks = m.cardMarks;
-    expect(pointsOf(marks[1], 'bounty')).toBe(bountyPoints(1200));
+    expect(pointsOf(marks[1], 'bounty')).toBe(bountyPoints(2500));
     expect(kinds(marks[2])).not.toContain('bounty');
     for (const id of [1, 2, 3]) expect(pointsOf(marks[id], 'underdog')).toBe(underdogPoints(m.players[id].score - 500));
+  });
+
+  it('warn of the last-place cut on the ship alone in last place, but not on its own card', () => {
+    const { m } = field(3);
+    m.players.forEach((p, i) => (p.score = [2000, 1500, 300][i]));
+    m.viewer = 0;
+    expect(kinds(m.cardMarks[2])).toContain('lastPlace');
+    expect(kinds(m.cardMarks[1])).not.toContain('lastPlace');
+    m.viewer = 2;
+    expect(kinds(m.cardMarks[2])).not.toContain('lastPlace');
+    m.players[1].score = 300;
+    m.viewer = 0;
+    expect(m.cardMarks.flat().map((mark) => mark.kind)).not.toContain('lastPlace');
   });
 
   it('keep revenge, domination and the underdog to the person they are for, and the bounty for everybody', () => {
@@ -159,8 +172,8 @@ describe('marks on the cards', () => {
     roundBegan(m);
     m.viewer = 0;
     const legend = visibleMarks(m);
-    expect(legend.map((entry) => entry.kind)).toEqual(['bounty', 'shutdown', 'comeback', 'revenge', 'underdog', 'firstBlood', 'opener']);
-    expect(legend.find((entry) => entry.kind === 'bounty')!.on).toEqual([{ id: 1, name: m.players[1].name, points: bountyPoints(1200), own: false }]);
+    expect(legend.map((entry) => entry.kind)).toEqual(['shutdown', 'comeback', 'bounty', 'revenge', 'underdog', 'firstBlood', 'opener']);
+    expect(legend.find((entry) => entry.kind === 'bounty')!.on).toEqual([{ id: 1, name: m.players[1].name, points: bountyPoints(2500), own: false }]);
     expect(legend.find((entry) => entry.kind === 'underdog')!.on.map((card) => card.id)).toEqual([1, 2, 3]);
     expect(legend.find((entry) => entry.kind === 'opener')!.on[0]).toMatchObject({ id: 0, own: true });
     // Nothing on the cards once the shots are away.

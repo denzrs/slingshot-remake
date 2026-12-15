@@ -53,12 +53,36 @@ describe('extras', () => {
     expect(kinds(paid[1])).not.toContain('firstBlood');
   });
 
-  it('pay a bounty on the leader by their lead over the second, as it stood at launch', () => {
+  it('pay a bounty on the leader by their lead over the killer, as it stood at launch', () => {
     const { m, paid } = field(3);
+    m.players[0].score = 500;
     m.players[1].score = 2000;
     m.players[2].score = 1200;
     shoot(m, 0, 1);
+    expect(pointsOf(paid[0], 'bounty')).toBe(bountyPoints(1500));
+  });
+
+  it('pay a bounty by the lead over the second to a killer who left the game with the shot in the air', () => {
+    const { m, paid } = field(3);
+    m.players[0].score = 500;
+    m.players[1].score = 2000;
+    m.players[2].score = 1200;
+    shoot(m, 0, 1, () => Object.assign(m.players[0], { alive: false, left: true }));
     expect(pointsOf(paid[0], 'bounty')).toBe(bountyPoints(800));
+  });
+
+  it('pay three quarters of the hit on the ship alone in last place', () => {
+    const { m } = field(3);
+    m.players[0].score = 2000;
+    m.players[1].score = 1500;
+    m.players[2].score = 300;
+    shoot(m, 0, 2);
+    const full = field(3).m;
+    full.players[0].score = 2000;
+    full.players[1].score = 300;
+    full.players[2].score = 1500;
+    shoot(full, 0, 2);
+    expect(m.lastKill!.points).toBe(Math.round(full.lastKill!.points * SCORING.LAST_PLACE_HIT));
   });
 
   it('pay no bounty on a tie at the top, nor for a small lead; never cap a big one', () => {

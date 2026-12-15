@@ -30,7 +30,7 @@ function sharePoints(points: number, share: number, min: number, max = Infinity)
   return points < min ? 0 : Math.min(max, Math.round(points * share));
 }
 
-/** What shooting down the leader pays, for the `lead` (points) they had over the second. */
+/** What shooting down the leader pays, for the `lead` (points) they had over the shooter. */
 export function bountyPoints(lead: number): number {
   return sharePoints(lead, SCORING.BOUNTY_SHARE, SCORING.BOUNTY_MIN_LEAD);
 }

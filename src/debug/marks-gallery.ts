@@ -31,7 +31,7 @@ interface MarkEntry {
 
 /** What each mark pays and where it stands; the page's notes are German, as the looks gallery's are. The names are the game's. */
 const SYMBOLS: Record<MarkKind, MarkEntry> = {
-  bounty: { pays: `+25 % des Vorsprungs, ohne Obergrenze`, where: 'Krone auf dem Führenden (Vorsprung ab 100). Für alle.', alias: 'Champion' },
+  bounty: { pays: `+25 % des Vorsprungs auf den Schützen, ohne Obergrenze`, where: 'Krone auf dem Führenden (ab 100 vor dir). Für jeden mit seinem eigenen Abstand; die Zuschauer sehen den Vorsprung auf den Zweiten.', alias: 'Champion' },
   shutdown: { pays: `+${SCORING.SHUTDOWN_PER_KILL} je Gegner, den das Schiff genommen hat`, where: 'Flamme auf einem Schiff mit zwei oder mehr Abschüssen in der Runde. Für alle.' },
   comeback: { pays: `+${SCORING.COMEBACK} am Rundenende`, where: 'Auf dem einzigen Letzten bei Rundenbeginn: gewinnt er die Runde, zahlt es. Für alle.' },
   revenge: { pays: `+${SCORING.REVENGE}, doppelt nach ${SCORING.DOMINATION_ROUNDS} Runden in Folge`, where: 'Auf dem, der dich in der Runde davor abgeschossen hat. Nur für dich.' },
@@ -40,6 +40,7 @@ const SYMBOLS: Record<MarkKind, MarkEntry> = {
   underdog: { pays: `+20 % des Abstands, höchstens ${SCORING.UNDERDOG_MAX}`, where: 'Auf jedem Schiff über dir, solange du allein Letzter bist (ab drei Schiffen). Nur für dich.' },
   firstBlood: { pays: `+${SCORING.FIRST_BLOOD}`, where: 'Auf deiner eigenen Karte, bis der erste Abschuss der Runde gefallen ist.' },
   opener: { pays: `+${SCORING.OPENER}`, where: 'Auf deiner eigenen Karte, solange du in der Runde noch nicht geschossen hast.' },
+  lastPlace: { pays: `×${String(SCORING.LAST_PLACE_HIT).replace('.', ',')} auf die Trefferpunkte`, where: 'Viertelkreis-Münze auf dem einzigen Letzten. Für alle außer ihm selbst und seinem Team.' },
   chain: { pays: `+${SCORING.MULTI_KILL[2]} bis +${SCORING.MULTI_KILL[5]}`, where: 'Auf deiner eigenen Karte, ab dem zweiten Abschuss der Runde: das nächste Kettenglied.' },
 };
 
