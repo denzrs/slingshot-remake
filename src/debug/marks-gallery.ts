@@ -40,6 +40,7 @@ const SYMBOLS: Record<MarkKind, MarkEntry> = {
   underdog: { pays: `+20 % des Abstands, höchstens ${SCORING.UNDERDOG_MAX}`, where: 'Auf jedem Schiff über dir, solange du allein Letzter bist (ab drei Schiffen). Nur für dich.' },
   firstBlood: { pays: `+${SCORING.FIRST_BLOOD}`, where: 'Auf deiner eigenen Karte, bis der erste Abschuss der Runde gefallen ist.' },
   opener: { pays: `+${SCORING.OPENER}`, where: 'Auf deiner eigenen Karte, solange du in der Runde noch nicht geschossen hast.' },
+  lastPlace: { pays: `×${SCORING.LAST_PLACE_HIT} auf die Trefferpunkte`, where: 'Viertelkreis-Münze auf dem einzigen Letzten. Für alle außer ihm selbst und seinem Team.' },
   chain: { pays: `+${SCORING.MULTI_KILL[2]} bis +${SCORING.MULTI_KILL[5]}`, where: 'Auf deiner eigenen Karte, ab dem zweiten Abschuss der Runde: das nächste Kettenglied.' },
 };
 

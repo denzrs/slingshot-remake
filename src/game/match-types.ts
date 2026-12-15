@@ -263,7 +263,8 @@ export type Bonus = Omit<BonusRecord, 'player'>;
  * What a ship's card says before the shot: an extra a kill would pay, or the next step of the kill chain (which is not a logged kind).
  * A posthumous kill has no mark: the ship that would make it is gone, and its card is dimmed.
  */
-export type MarkKind = Exclude<BonusKind, 'posthumous'> | 'chain';
+/** `lastPlace` is no extra: it warns that a hit on the ship pays less (`SCORING.LAST_PLACE_HIT`), with no points of its own. */
+export type MarkKind = Exclude<BonusKind, 'posthumous'> | 'chain' | 'lastPlace';
 export interface Mark {
   kind: MarkKind;
   points: number;

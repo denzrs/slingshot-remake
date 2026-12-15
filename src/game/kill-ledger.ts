@@ -12,8 +12,14 @@ export interface LedgerDeps {
   marksOpen(): boolean;
 }
 
-type Extra = { kind: Exclude<MarkKind, 'chain'>; points: number };
+type Extra = { kind: Exclude<MarkKind, 'chain' | 'lastPlace'>; points: number };
 type Standing = { id: number; score: number };
+
+/** The ship alone in last place in `standings` (best first), if one is. */
+function aloneLast(standings: Standing[]): number | null {
+  const last = standings.at(-1);
+  return standings.length >= 2 && last && last.score < standings.at(-2)!.score ? last.id : null;
+}
 
 /**
  * Who shot whom, in this round and the ones before, and the scores the round and the volley began with: what the extras a kill
@@ -121,7 +127,12 @@ export class KillLedger {
     /** Whether `by` shot `ship` down in each of the last `rounds` rounds before this one. */
     const shotDownBy = (ship: number, by: number, rounds: number) => this.killedBefore.length >= rounds && this.killedBefore.slice(0, rounds).every((round) => round.get(ship) === by);
     // Not times the jackpot, these two: the points of the lead and the gap they are a share of were paid at the round's rate already.
-    if (standings[0]?.id === victim && standings[1]) add('bounty', bountyPoints(standings[0].score - standings[1].score));
+    // The bounty is the leader's lead over the shooter; the stands, who shoot nobody, see the lead over the second.
+    const [leader, second] = standings;
+    if (leader?.id === victim && second && leader.score > second.score) {
+      const shooter = killer === null ? second : standings.find((s) => s.id === killer);
+      if (shooter) add('bounty', bountyPoints(leader.score - shooter.score));
+    }
     const last = standings.at(-1)!;
     const victimScore = standings.find((s) => s.id === victim)?.score;
     if (killer !== null && standings.length >= 3 && last.id === killer && last.score < standings.at(-2)!.score && victimScore !== undefined) add('underdog', underdogPoints(victimScore - last.score));
@@ -133,6 +144,11 @@ export class KillLedger {
     const team = killer === null ? null : players[killer].team;
     if (killer !== null && team !== null && [...this.killedBy].some(([ship, by]) => by === victim && ship !== killer && players[ship].team === team)) add('avenger', SCORING.AVENGER * pay);
     return bonuses;
+  }
+
+  /** What share of its points a hit on `victim` pays: less on the ship alone in last place as the volley went up. */
+  hitFactor(victim: number): number {
+    return aloneLast(this.standingsAtLaunch()) === victim ? SCORING.LAST_PLACE_HIT : 1;
   }
 
   /** Everybody still in the game by their score as the volley went up, best first. Whoever left the game is not in the race. */
@@ -181,6 +197,7 @@ export class KillLedger {
     const aiming = me !== null && me.alive && !me.away && !me.left ? me : null;
     const standings = this.standings((p) => p.score);
     const comeback = this.comebackCandidate();
+    const last = aloneLast(standings);
     for (const p of players) {
       if (!p.alive || p.away || p.left) continue;
       const here = marks[p.id];
@@ -192,6 +209,7 @@ export class KillLedger {
         if (chain > 0) here.push({ kind: 'chain', points: chain });
       } else if (!aiming || !this.deps.friendsOf(aiming.id).includes(p.id)) {
         here.push(...this.targetExtras(aiming ? aiming.id : null, p.id, standings));
+        if (p.id === last) here.push({ kind: 'lastPlace', points: 0 });
       }
       if (p.id === comeback) here.push({ kind: 'comeback', points: SCORING.COMEBACK * pay });
     }

@@ -154,7 +154,7 @@ Every point a ship can earn or lose, and what it means. The numbers live in `SCO
 | Extra (German) | Points | Paid when |
 | --- | --- | --- |
 | **First blood** (*Erstes Blut*) | 100 | The first enemy ship taken in the round. |
-| **Bounty** (*Kopfgeld*) | 25% of the lead, at most 1000 | The victim was alone in front when the volley went up, with a lead of at least 100 over the second. |
+| **Bounty** (*Kopfgeld*) | 25% of the lead over the killer, no cap | The victim was alone in front when the volley went up, at least 100 ahead of the killer. |
 | **Underdog** | 20% of the gap, at most 500 | With three or more ships, the killer was alone in last place when the volley went up, and the victim stood above them (the gap is at least 100). |
 | **Revenge** (*Rache*) | 200, 400 against a ship that did it three rounds running | The victim shot the killer's ship down in the round before. |
 | **Domination** (*Dominanz*) | 300, again every round the run goes on | The killer has now shot the same victim down three rounds running, this one included. |
@@ -178,15 +178,16 @@ The **multi-kill chain** (250 / 500 / 750 / 1000 for the second to the fifth ene
 
 - **Jackpot (Mayhem):** in a jackpot round every point counts twice, the extras too. Bounty and underdog are the exceptions: they are shares of scores that were doubled already.
 - **Skipped round:** a round skipped by vote takes its extras back with its points; revenge and domination read the rounds as if it was never played.
-- **Bounty and underdog read the standings as the volley went up**, not as the shot lands, so two kills in one volley see the same scores. A player who left the game is not in the race.
+- **Last place pays less:** a hit on the ship alone in last place when the volley went up pays 75% of its points (the extras are not cut). Only where kills pay extras.
+- **Bounty, underdog and the last-place cut read the standings as the volley went up**, not as the shot lands, so two kills in one volley see the same scores. A player who left the game is not in the race.
 - **Bets:** the shot-down players' bets on the round are points of the match: won, they add to the score, lost, they leave it (see [multiplayer.md](multiplayer.md#playing-online)).
 
 **What a player can know before shooting.** Some extras belong to the target, some to the shooter, some to the round. This is what a ship's card can show:
 
 | Belongs to | Extras |
 | --- | --- |
-| The target, the same for everybody | Bounty (the leader), shutdown (a ship on a spree), comeback (the ship in last place) |
-| The target, but only for you | Revenge, domination, underdog, avenger |
+| The target, the same for everybody | Shutdown (a ship on a spree), comeback (the ship in last place) |
+| The target, but only for you | Bounty (the leader, by your gap to it), revenge, domination, underdog, avenger |
 | The shooter | Opener, posthumous, the next step of the multi-kill chain |
 | The round | First blood (until the first kill) |
 
@@ -194,9 +195,10 @@ The **multi-kill chain** (250 / 500 / 750 / 1000 for the second to the fifth ene
 
 | Symbol | Extra | On the card of |
 | --- | --- | --- |
-| Crown (gold) | Bounty | the leader, for everybody |
+| Crown (gold) | Bounty | the leader, for everybody (the points by your own gap) |
 | Flame (orange) | Shutdown | a ship on a spree, for everybody |
 | Swing arrow (blue) | Comeback | the ship alone in last place at the round's start, for everybody |
+| Coin with a quarter cut out (grey) | Last place (a hit pays 75%) | the ship alone in last place, for everybody but itself and its team |
 | Return arrow (red) | Revenge | the ship that shot you down last round, for you |
 | Claws (magenta) | Domination | a ship you have shot down the last two rounds, for you |
 | Crossed blades (cyan) | Avenger | a ship that took a teammate this round, for your team |

@@ -18,6 +18,7 @@ export function markText(kind: MarkKind): string {
     firstBlood: SCORING.FIRST_BLOOD,
     opener: SCORING.OPENER,
     chain: SCORING.MULTI_KILL[2],
+    lastPlace: SCORING.LAST_PLACE_HIT * 100,
   };
   return t(`marks.${kind}.text`, {
     points: points[kind],
@@ -39,7 +40,7 @@ export function marksLegend(match: Match): HTMLElement | null {
   return h('aside.pause-marks', { 'aria-label': t('marks.title') },
     h('p.ranking-label', null, t('marks.title')),
     h('ul.mark-legend', null, ...marks.map(({ kind, on }) => {
-      const where = on.map((card) => (card.own ? t('marks.yours') : `${card.name}${kind === 'comeback' ? '' : ` +${card.points}`}`)).join(' · ');
+      const where = on.map((card) => (card.own ? t('marks.yours') : `${card.name}${kind === 'comeback' ? '' : kind === 'lastPlace' ? ` ×${SCORING.LAST_PLACE_HIT}` : ` +${card.points}`}`)).join(' · ');
       return h('li.mark-legend__item', null,
         h('div.mark-legend__icon', null, markIcon(kind, 26)),
         h('div', null,

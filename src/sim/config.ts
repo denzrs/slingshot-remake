@@ -184,8 +184,8 @@ export const SCORING = {
   /** The first enemy ship taken in a round. */
   FIRST_BLOOD: 100,
   /**
-   * Shooting down the leader, alone in front when the volley went up, pays a share of the lead they had over the second,
-   * nothing for a lead under the least. There is no cap: the bigger the lead, the bigger the bounty.
+   * Shooting down the leader, alone in front when the volley went up, pays a share of the lead they had over the shooter,
+   * nothing for a lead under the least. There is no cap: the further behind the shooter, the bigger the bounty.
    */
   BOUNTY_SHARE: 0.25,
   BOUNTY_MIN_LEAD: 100,
@@ -206,6 +206,8 @@ export const SCORING = {
   DOMINATION_ROUNDS: 3,
   /** Opener: a kill with the shooter's first shot of the round. */
   OPENER: 100,
+  /** Taking the ship alone in last place as the volley went up pays only this share of the hit. */
+  LAST_PLACE_HIT: 0.75,
   /** At the end of a round: winning it from alone in last place at its start. */
   COMEBACK: 300,
   /** Combo multipliers can't run away completely. */
