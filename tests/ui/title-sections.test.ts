@@ -11,6 +11,11 @@ import { FakeElement, installFakeDom, removeFakeDom } from '../fake-dom';
 
 vi.mock('../../src/ui/presets/quick-game', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/presets/quick-game')>()), prepareQuickGame: () => undefined }));
 
+// The ticker in the head of the screen runs on timers and a `dataset`, which the fake document does not have, and is no part of what is tested here.
+vi.mock('../../src/ui/stats/facts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/stats/facts')>()), menuTicker: () => document.createElement('div') }));
+
+vi.mock('../../src/ui/screens/credits', () => ({ creditsBadge: () => document.createElement('div'), coffeeButton: () => document.createElement('div') }));
+
 const both = (text: string) => ({ de: text, en: text });
 const card = (label: string): MenuItem => ({ kind: 'action', label, run: () => undefined });
 const labelOf = (item: MenuItem): string => ('label' in item ? String(item.label) : '');
@@ -55,6 +60,7 @@ describe('the title screen with a section of two places', () => {
     Object.assign(FakeElement.prototype, {
       contains(this: FakeElement, node: unknown): boolean { return node === this || this.children.some((child) => typeof child !== 'string' && (child as unknown as { contains(n: unknown): boolean }).contains(node)); },
       querySelector: () => null,
+      closest: () => null,
     });
     vi.stubGlobal('Element', class {});
     vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
@@ -136,4 +142,148 @@ describe('the title screen with a section of two places', () => {
     title.screen.onEscape?.();
     expect(title.selected()).toEqual([t('launcher.local')]);
   });
+
+  describe('the head of the content area', () => {
+    const described: Extension = {
+      ...arena,
+      section: { ...arena.section!, group: { de: 'Gegeneinander', en: 'Versus' }, description: { de: 'Wer zuletzt fliegt, gewinnt.', en: 'The last ship flying wins.' } },
+    };
+    /** Every element of a tree with this class. */
+    const all = (node: FakeElement | string, className: string): FakeElement[] =>
+      typeof node === 'string' ? [] : [...(node.classList.contains(className) ? [node] : []), ...node.children.flatMap((child) => all(child, className))];
+    /** What the head shows now: the path line, the title and the description, each as text, or null while it is out of sight. */
+    const head = (root: FakeElement) => {
+      const text = (className: string): string | null => {
+        const [el] = all(root, className);
+        return el && !el.hidden ? el.children.filter((child) => typeof child === 'string').join('') : null;
+      };
+      const [title] = all(root, 'launcher__section-line').flatMap((line) => line.children.filter((child): child is FakeElement => typeof child !== 'string' && child.tagName === 'H2'));
+      return { path: text('launcher__section-path'), title: title.children.join(''), description: text('launcher__section-description') };
+    };
+    const build = (extension: Extension) => {
+      vi.stubGlobal('getComputedStyle', () => ({ height: '0' }));
+      const title = open([extension]);
+      const root = title.screen.build() as unknown as FakeElement;
+      title.screen.update?.();
+      const choose = title.screen.items.find((item) => labelOf(item) === 'Arena');
+      if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+      return { title, root, choose: () => { choose.run(); title.screen.update?.(); }, press: (key: string) => { title.press(key); title.screen.update?.(); } };
+    };
+
+    it('shows the group, then the open place, over the title, and the description under it, following the place', () => {
+      const own = build(described);
+      own.choose();
+      expect(head(own.root)).toEqual({ path: 'Versus / Local', title: 'Arena', description: 'The last ship flying wins.' });
+      own.press('e');
+      expect(head(own.root)).toEqual({ path: 'Versus / Online', title: 'Arena', description: 'The last ship flying wins.' });
+      own.press('q');
+      expect(head(own.root).path).toBe('Versus / Local');
+    });
+
+    it('shows the group alone for a section of one place, the place alone without a group, and neither for the halves', () => {
+      const single = build({ ...described, section: { ...described.section!, places: undefined, items: () => [card('a1')] } });
+      single.choose();
+      expect(head(single.root)).toEqual({ path: 'Versus', title: 'Arena', description: 'The last ship flying wins.' });
+      keys = [];
+      const noGroup = build({ ...arena, section: { ...arena.section!, description: described.section!.description } });
+      noGroup.choose();
+      expect(head(noGroup.root).path).toBe('Local');
+      expect(head(noGroup.root).description).toBe('The last ship flying wins.');
+      keys = [];
+      const bare = build(arena);
+      // The title screen remembers the section the last visit left on; Escape goes back to "Local".
+      bare.title.screen.onEscape?.();
+      bare.title.screen.update?.();
+      expect(head(bare.root)).toEqual({ path: null, title: t('launcher.choose'), description: null });
+      bare.choose();
+      expect(head(bare.root)).toEqual({ path: 'Local', title: 'Arena', description: null });
+    });
+
+    it('reads the texts in the language of the page', () => {
+      setLang('de');
+      const own = build(described);
+      own.choose();
+      expect(head(own.root)).toEqual({ path: 'Gegeneinander / Lokal', title: 'Arena', description: 'Wer zuletzt fliegt, gewinnt.' });
+    });
+  });
 });
+
+describe('the title screen of a phone when the rail has groups', () => {
+  const section = (id: string, group: string | null): Extension => ({
+    id, title: both(id), description: both('x'),
+    section: { title: both(id), ...(group ? { group: both(group) } : {}), items: () => [card(`${id}-card`)] },
+  });
+  const five = [section('a', 'Versus'), section('b', 'Versus'), section('c', 'Solo'), section('d', 'Kit'), section('e', 'Kit')];
+  const isPhone = (phone: boolean) => vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined, matchMedia: () => ({ matches: phone }) });
+  /** The entries of the rail in sight, the utilities (statistics, help, settings: always there) left out. */
+  const rail = (title: ReturnType<typeof open>, phone: boolean): string[] => {
+    isPhone(phone);
+    const utilities = [t('stats.title'), t('common.help'), t('common.settings')];
+    return title.screen.items.filter((item) => item.section === 'navigation' && !item.hidden?.()).map(labelOf).filter((label) => !utilities.includes(label));
+  };
+  const tabs = (title: ReturnType<typeof open>) => title.screen.items.filter((item) => item.section === 'tabs');
+  const press = (item: MenuItem): void => { if (item.kind !== 'action') throw new Error('an action was expected'); item.run(); };
+
+  beforeEach(() => {
+    installFakeDom();
+    setLang('en');
+    keys = [];
+    Object.assign(FakeElement.prototype, { contains: () => false, querySelector: () => null, closest: () => null });
+    vi.stubGlobal('Element', class {});
+    setEntryFilter((entry) => entry.id !== 'local' && entry.id !== 'online');
+    (document as unknown as Record<string, unknown>).addEventListener = () => undefined;
+    (document as unknown as Record<string, unknown>).removeEventListener = () => undefined;
+  });
+  afterEach(() => {
+    resetEntryFilter();
+    removeFakeDom();
+  });
+
+  it('has one tab for each group, first among the rows, and only the entries of the open group in the row at the top', () => {
+    isPhone(true);
+    const title = open(five);
+    expect(tabs(title).map(labelOf)).toEqual(['Versus', 'Solo', 'Kit']);
+    expect(title.screen.items.findIndex((item) => item.section === 'tabs')).toBe(0);
+    expect(tabs(title).every((tab) => !tab.hidden?.())).toBe(true);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+    expect(tabs(title).map((tab) => tab.kind === 'action' && tab.selected?.())).toEqual([true, false, false]);
+  });
+
+  it('shows the entries of another group when its tab is chosen, and marks the tab', () => {
+    isPhone(true);
+    const title = open(five);
+    press(tabs(title)[2]);
+    expect(rail(title, true)).toEqual(['d', 'e']);
+    expect(tabs(title).map((tab) => tab.kind === 'action' && tab.selected?.())).toEqual([false, false, true]);
+    press(tabs(title)[0]);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+  });
+
+  it('has the tab bar in the tree, and the rail as a whole on every other width', () => {
+    isPhone(false);
+    const title = open(five);
+    const root = title.screen.build() as unknown as FakeElement;
+    const classes = (node: FakeElement | string): string[] => (typeof node === 'string' ? [] : [node.className, ...node.children.flatMap(classes)]);
+    expect(classes(root).some((name) => name.includes('launcher__tabs'))).toBe(true);
+    expect(classes(root).some((name) => name.includes('launcher--grouped'))).toBe(true);
+    expect(tabs(title).every((tab) => tab.hidden?.())).toBe(true);
+    expect(rail(title, false)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('makes a tab of its own of a section without a group', () => {
+    isPhone(true);
+    const title = open([section('a', 'Versus'), section('b', null)]);
+    expect(tabs(title).map(labelOf)).toEqual(['Versus', 'b']);
+  });
+
+  it('is the grid of today, with no tab bar, when no entry has a group', () => {
+    isPhone(true);
+    const title = open([section('a', null), section('b', null)]);
+    expect(tabs(title)).toEqual([]);
+    const root = title.screen.build() as unknown as FakeElement;
+    const classes = (node: FakeElement | string): string[] => (typeof node === 'string' ? [] : [node.className, ...node.children.flatMap(classes)]);
+    expect(classes(root).some((name) => name.includes('launcher__tabs') || name.includes('launcher--grouped'))).toBe(false);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+  });
+});
+

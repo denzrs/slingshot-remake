@@ -29,11 +29,14 @@ export function quickGame(app: App): void {
  * The game's own cards of one place on the title screen, built for a section of an extension to show: the same entries the title screen
  * builds, left out where the build's entry filter (`setEntryFilter`) leaves them out, and showing as long as the section that holds them is open.
  * `'modes'` and `'daily'` are the cards of "Local" (the game's modes; the quick game and the daily challenge), `'online'` and `'tournament'` those of "Online".
+ * With `ids`, only the entries of that place whose id is listed (`'quick'`, `'daily'`, `'find'`, `'create'`, `'code'`, `'tournament'`, the mode
+ * ids), in the order the place has them, not the order of `ids`; an id the place does not have is ignored, and so is one that a build's
+ * entry filter leaves out.
  */
-export function launcherCards(app: App, slot: LauncherCardSlot): MenuItem[] {
+export function launcherCards(app: App, slot: LauncherCardSlot, ids?: readonly string[]): MenuItem[] {
   if (slot === 'daily') prepareQuickGame();
   // The cards hide themselves while their half is not the open one: this context keeps their own half open, and the section that shows them decides.
   const home = slot === 'modes' || slot === 'daily' ? 'local' : 'online';
   const context: LauncherContext = { app, section: () => home, choose: () => undefined, quickGame: () => quickGame(app), quickWaiting };
-  return launcherItems(slot, context, []);
+  return launcherItems(slot, context, [], ids);
 }

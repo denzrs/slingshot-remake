@@ -71,7 +71,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | A kind of planet or sun | `planetStyles`, `sunKinds` | [`world.ts`](examples/world.ts) | [Planet styles and sun kinds](extensions.md#planet-styles-and-sun-kinds) |
 | A personality for a CPU seat | `cpuLevels` | [`cpu-level.ts`](examples/cpu-level.ts) | [CPU levels of your own](extensions.md#cpu-levels-of-your-own) |
 | A setting on the settings page | `settingsRows` | [`settings-row.ts`](examples/settings-row.ts) | [A setting of your own](extensions.md#a-setting-of-your-own) |
-| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen) |
+| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them, and optionally a group heading, a badge, a description and a phone's tab bar | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen) |
 | A language | `languages` | [`language.ts`](examples/language.ts) | [Languages of your own](extensions.md#languages-of-your-own) |
 | A chapter of the help | `helpPages` | [`help.ts`](examples/help.ts) | [Help and tutorial pages](extensions.md#help-and-tutorial-pages) |
 | Things in the world (a mirror, a wall, a portal) | `worldObjects` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Things in the world](extensions.md#things-in-the-world) |

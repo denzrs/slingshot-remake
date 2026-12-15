@@ -9,9 +9,14 @@ import { prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
 import { cap, hintText } from '../../platform/input-device';
 import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
-import { entriesOf, launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { entriesOf, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { entryShown, railTabs, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
-import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionToOpen } from './launcher-sections';
+import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionPath, sectionToOpen } from './launcher-sections';
+
+/** The width up to which the title screen is a phone's: what `launcher.css` calls its phone layout. */
+const PHONE_WIDTH = '(max-width: 760px)';
+const onPhone = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(PHONE_WIDTH).matches;
 
 let launcherSection: LauncherSection = 'local';
 /** The place of each section of an extension that has places, as the player left it: remembered like the section itself. */
@@ -41,6 +46,9 @@ export function titleScreen(app: App): Screen {
 /** The modes live on the title screen: choose here, prepare the match next. */
 export function gameTitleScreen(app: App): Screen {
   const sectionTitle = h('h2', null);
+  /** The line over the title of a section of an extension (its group, then the open place) and the sentence under it. */
+  const sectionPathLine = h('p.launcher__section-path', null);
+  const sectionDescription = h('p.launcher__section-description', null);
   const modesWrap = h('div.items.items--row.launcher__modes', { 'data-section': 'modes', role: 'group', 'aria-label': t('launcher.choose') });
   const dailyWrap = h('div.items.launcher__daily', { 'data-section': 'daily' });
   const onlineWrap = h('div.items.items--row.launcher__online', { 'data-section': 'online', role: 'group', 'aria-label': t('launcher.online') });
@@ -66,7 +74,11 @@ export function gameTitleScreen(app: App): Screen {
   );
   placesBar.hidden = true;
   const content = h('div.launcher__content', null,
-    h('div.launcher__section-head', null, sectionTitle, placesBar),
+    h('div.launcher__section-head', null,
+      sectionPathLine,
+      h('div.launcher__section-line', null, sectionTitle, placesBar),
+      sectionDescription,
+    ),
     modesWrap,
     dailyWrap,
     onlineWrap,
@@ -80,6 +92,10 @@ export function gameTitleScreen(app: App): Screen {
     const own = panels.find((p) => p.id === section);
     sectionTitle.textContent = section === 'local' ? t('launcher.choose') : section === 'online' ? t('launcher.online') : own?.panel.title ?? '';
     placesBar.hidden = !own || own.panel.places.length < 2;
+    sectionPathLine.textContent = own ? sectionPath(own.panel, place) : '';
+    sectionPathLine.hidden = !sectionPathLine.textContent;
+    sectionDescription.textContent = own?.panel.description ?? '';
+    sectionDescription.hidden = !sectionDescription.textContent;
     const areas: (readonly [HTMLElement, boolean])[] = [
       [modesWrap, section === 'local'],
       [dailyWrap, section === 'local'],
@@ -128,11 +144,11 @@ export function gameTitleScreen(app: App): Screen {
     void content.offsetWidth;
     content.classList.add(`launcher__content--enter-${direction}`);
   };
-  const chooseSection = (section: LauncherSection): void => {
+  const chooseSection = (section: LauncherSection, focusCards = true): void => {
     if (section !== launcherSection) enter(railPlace(rail, section) > railPlace(rail, launcherSection) ? 'next' : 'previous');
     launcherSection = section;
     app.menu.refresh();
-    app.menu.focusSection(firstCards(section, placeOf(section)));
+    if (focusCards) app.menu.focusSection(firstCards(section, placeOf(section)));
   };
   /** Moves a section to one of its places; the focus goes to that place's button in the switch, so the keys go on working from there. */
   const choosePlace = (section: LauncherSection, place: string, direction?: 'next' | 'previous'): void => {
@@ -158,19 +174,45 @@ export function gameTitleScreen(app: App): Screen {
   document.addEventListener('keydown', onPlaceKey, true);
   // A resize fires many times per frame while a window is dragged; measuring both sections once per frame is enough.
   let resizeFrame = 0;
+  let phone = onPhone();
   const onResize = (): void => {
     if (resizeFrame) return;
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
-      update();
+      // Crossing into or out of the phone layout changes which entries of the rail stand in sight, which the rows decide.
+      if (phone !== onPhone()) {
+        phone = onPhone();
+        app.menu.refresh();
+      } else update();
     });
   };
   window.addEventListener('resize', onResize);
   prepareQuickGame();
   const context: LauncherContext = { app, section: () => launcherSection, choose: chooseSection, quickGame: () => quickGame(app), quickWaiting };
   const entries = (slot: LauncherSlot): MenuItem[] => launcherItems(slot, context, app.extraEntries);
+  const railRows = entries('navigation');
+  // On a phone a rail with groups is a bar of tabs, one for each group, and the row of entries of the open group (see `launcher-tabs.ts`).
+  const tabEntries: TabEntry[] = rail.map((entry, index) => {
+    const row = railRows[index];
+    return { id: entry.id, kind: railKind(entry), ...(entry.group ? { group: entry.group } : {}), label: row.kind === 'action' ? row.label : '', hidden: !!row.hidden?.(), ...(entry.icon ? { icon: entry.icon } : {}) };
+  });
+  const tabs = railTabs(tabEntries);
+  const grouped = (): boolean => tabs.length > 0 && onPhone();
+  const railItems = railRows.map((row, index): MenuItem =>
+    row.kind !== 'action' || !tabs.length ? row : { ...row, hidden: () => (row.hidden?.() ?? false) || (grouped() && !entryShown(tabs, tabEntries[index], launcherSection)) });
+  const tabItems = tabs.map((tab): MenuItem => {
+    const picture = tab.icon?.() ?? null;
+    return {
+      kind: 'action', section: 'tabs', className: 'launcher__tab', label: tab.title,
+      ...(picture ? { icon: () => picture } : {}),
+      selected: () => tab.entries.includes(launcherSection),
+      hidden: () => !grouped(),
+      run: () => { if (!tab.entries.includes(launcherSection)) chooseSection(tab.target as LauncherSection, false); },
+    };
+  });
   const items: MenuItem[] = [
-    ...entries('navigation'),
+    ...tabItems,
+    ...railItems,
     // The phone's icons, in the order they stand beside the wordmark.
     statsItem(app, 'stats-mobile', 'launcher__stats-button'),
     { kind: 'action', section: 'tutorial-mobile', className: 'launcher__tutorial-button', label: t('common.help'), run: () => app.menu.push(tutorialScreen(app)) },
@@ -187,7 +229,9 @@ export function gameTitleScreen(app: App): Screen {
   ];
   return {
     build: () => h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
-      h('div.launcher', null,
+      // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
+      ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
+      h(tabs.length ? 'div.launcher.launcher--grouped' : 'div.launcher', null,
         h('header.launcher__head', null,
           h('div.launcher__brand', null,
             h('h1.wordmark', { id: 'wordmark' }, 'Slingshot'),

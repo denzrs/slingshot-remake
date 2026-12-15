@@ -87,3 +87,10 @@ export const placeSwitch = (panels: readonly SectionPanel[], open: () => Launche
       hidden: () => open() !== id,
       run: () => choose(id, place.id),
     })));
+
+/**
+ * The line over the heading of a section: its group, then the title of the open place (a section of one place has none), joined with
+ * " / " as the setup pages' "Local / Solo" is. Empty when the section has neither.
+ */
+export const sectionPath = (panel: LauncherPanel, place: string): string =>
+  [panel.group, panel.places.length > 1 ? panel.places.find((p) => p.id === place)?.title : undefined].filter(Boolean).join(' / ');

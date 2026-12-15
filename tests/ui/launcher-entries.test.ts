@@ -21,9 +21,9 @@ describe('the title screen entries', () => {
     }
   });
 
-  it('put a page of an extension in the rail between statistics and help, and a mode after the game\'s own', () => {
+  it('put a page of an extension in the rail before statistics, help and settings, which stand last, and a mode after the game\'s own', () => {
     const extra = [stub('lexicon', 'navigation', EXTENSION_ORDER.navigation), stub('heavy', 'modes', EXTENSION_ORDER.modes)];
-    expect(ids('navigation', extra)).toEqual(['local', 'online', 'stats', 'lexicon', 'help', 'settings']);
+    expect(ids('navigation', extra)).toEqual(['local', 'online', 'lexicon', 'stats', 'help', 'settings']);
     expect(ids('modes', extra)).toEqual(['classic', 'horizon', 'solar', 'heavy']);
   });
 

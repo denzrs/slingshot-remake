@@ -32,7 +32,7 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
-import { sectionProblems } from './sections';
+import { badgeText, elementOf, railTexts, sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
@@ -264,10 +264,13 @@ export class ExtensionHost {
       const { page, mode } = extension;
       const label = localized(extension.title, lang);
       if (page) {
+        const { group } = this.railTextsOf(extension, 'page', page);
         entries.push({
           id: extension.id,
           slot: 'navigation',
           order: page.order ?? EXTENSION_ORDER.navigation,
+          rail: 'page',
+          ...(group ? { group: localized(group, lang) } : {}),
           item: () => ({
             kind: 'action', section: 'navigation', className: 'launcher__extension-nav', label,
             ...(page.hidden ? { hidden: () => this.pageHidden(extension, page.hidden!) } : {}),
@@ -280,17 +283,31 @@ export class ExtensionHost {
         const id = `ext:${extension.id}` as const;
         const title = localized(section.title, lang);
         const hidden = section.hidden ? () => this.guardedHidden(extension, `${extension.id}:section`, section.hidden!) : undefined;
+        const { group, description, badge, icon } = this.railTextsOf(extension, 'section', section);
+        const groupText = group ? localized(group, lang) : undefined;
         entries.push({
           id,
           slot: 'navigation',
           order: section.order ?? EXTENSION_ORDER.section,
-          item: (context) => ({
-            kind: 'action', section: 'navigation', label: title,
-            ...(hidden ? { hidden } : {}),
-            selected: () => context.section() === id,
-            run: () => context.choose(id),
-          }),
-          panel: { title, places: this.sectionPlaces(extension, section, lang), ...(hidden ? { hidden } : {}) },
+          rail: 'section',
+          ...(groupText ? { group: groupText } : {}),
+          ...(icon ? { icon: () => this.iconOf(extension, icon) } : {}),
+          item: (context) => {
+            // Read each time the rail is built, so it may follow state.
+            const word = badge ? this.badgeOf(extension, badge, lang) : null;
+            return {
+              kind: 'action', section: 'navigation', label: title,
+              ...(word ? { badge: word } : {}),
+              ...(hidden ? { hidden } : {}),
+              selected: () => context.section() === id,
+              run: () => context.choose(id),
+            };
+          },
+          panel: {
+            title, places: this.sectionPlaces(extension, section, lang), ...(hidden ? { hidden } : {}),
+            ...(groupText ? { group: groupText } : {}),
+            ...(description ? { description: localized(description, lang) } : {}),
+          },
         });
       }
       for (const own of extension.gameModes ?? []) {
@@ -325,6 +342,46 @@ export class ExtensionHost {
       }
     }
     return entries;
+  }
+
+  /** The `group`, `description` and `badge` of a section or page as far as they are well formed; what is not is left out and named once on the console. */
+  private railTextsOf(extension: Extension, owner: 'section' | 'page', value: object): ReturnType<typeof railTexts> {
+    const texts = railTexts(owner, value);
+    const key = `${extension.id}:${owner}-texts`;
+    if (texts.problems.length && !this.failedSections.has(key)) {
+      this.failedSections.add(key);
+      console.error(`Extension ${extension.id}: ${texts.problems.join('; ')}.`);
+    }
+    return texts;
+  }
+
+  /** The word of a section's badge now; a `badge` that throws or returns anything but a text in both languages shows none (a throw is named once). */
+  private badgeOf(extension: Extension, badge: () => unknown, lang: string): string | null {
+    try {
+      const text = badgeText(badge());
+      return text ? localized(text, lang) : null;
+    } catch (error) {
+      const key = `${extension.id}:section-badge`;
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        report(extension, error);
+      }
+      return null;
+    }
+  }
+
+  /** The picture of a section's group now; an `icon` that throws or returns anything but an element shows none (a throw is named once). */
+  private iconOf(extension: Extension, icon: () => unknown): Node | null {
+    try {
+      return elementOf(icon());
+    } catch (error) {
+      const key = `${extension.id}:section-icon`;
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        report(extension, error);
+      }
+      return null;
+    }
   }
 
   /** Asks an extension's page whether its entry is out of the rail now; a hook that throws is named once and the entry stays. */
