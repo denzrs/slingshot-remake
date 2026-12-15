@@ -1,4 +1,4 @@
-import { MAX_PLAYERS } from '../sim/config';
+import { seatLimit } from '../sim/config';
 import { createMatch, type ClassicMatch, type HorizonMatch, type MatchOptions } from '../game';
 import type { ReplayScript } from '../game/replay';
 import { roomRulesFrom } from '../data/roomRules';
@@ -64,7 +64,7 @@ export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions
   // A live game is not refused: the relay names only what every client at the table has.
   if (extra.script && replayNeeds(game).length) return null;
   // A CPU seat plays the level the host gave it; the host's simulation runs it for everybody.
-  const seats: Seat[] = Array.from({ length: MAX_PLAYERS }, (_, i) => (i < game.players.length ? (game.players[i].cpu ?? 'human') : 'off'));
+  const seats: Seat[] = Array.from({ length: Math.max(seatLimit(), game.players.length) }, (_, i) => (i < game.players.length ? (game.players[i].cpu ?? 'human') : 'off'));
   const settings: Settings = {
     ...base,
     // Through `roomRulesFrom`, so a stored game from before the loop (a yes/no `bounce`) still plays by its walls.

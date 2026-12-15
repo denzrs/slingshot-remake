@@ -390,7 +390,8 @@ export interface RoomInfo extends RoomLook {
 }
 
 export type ServerMessage =
-  | { type: 'lobby_update'; rooms: LobbyRoom[] }
+  /** `maxSeats`: the most seats a room may have on this relay (its operator's `MAX_SEATS`); a relay that does not say seats six. */
+  | { type: 'lobby_update'; rooms: LobbyRoom[]; maxSeats?: number }
   | {
       type: 'room_update';
       room: RoomInfo;

@@ -4,7 +4,7 @@ import type { StatsFavorite } from '../../net/net';
 import { StatsBoard } from '../../net/statsBoard';
 import { baseMode, CLASSIC_FAMILY, GAME_MODES, isGameMode, type GameMode } from '../../sim/modes';
 import type { CpuLevel } from '../../sim/ai';
-import { MAX_PLAYERS } from '../../sim/config';
+import { seatLimit } from '../../sim/config';
 import { t } from '../../platform/i18n';
 import { loadMenuStats } from '../stats/facts';
 import { statsAvailable } from '../stats/stats';
@@ -64,7 +64,7 @@ export const quickWeight = (favorite: StatsFavorite): number => 2 ** -changesOf(
  */
 export function quickGame(base: Settings, favorite: StatsFavorite): QuickGame {
   const level = (base.seats.find((seat) => seat !== 'human' && seat !== 'off') ?? 'medium') as CpuLevel;
-  const seats: Seat[] = Array.from({ length: MAX_PLAYERS }, (_, i) => (i === 0 ? 'human' : i <= QUICK_CPUS ? level : 'off'));
+  const seats: Seat[] = Array.from({ length: seatLimit() }, (_, i) => (i === 0 ? 'human' : i <= QUICK_CPUS ? level : 'off'));
   return {
     mode: baseMode(favorite.gameMode),
     settings: { ...cloneSettings(base), ...roomRulesFrom(favorite.rules), rounds: QUICK_ROUNDS, seats, teamMode: 0 },

@@ -1,5 +1,5 @@
 import type { CpuLevel } from '../sim/cpu-levels';
-import { AIM, MAX_PLAYERS, type Debris } from '../sim/config';
+import { AIM, seatLimit, type Debris } from '../sim/config';
 import type { Look } from './look';
 import { copyExtra } from './extraRules';
 import { DEFAULT_ROOM_RULES, rulesOf, type RoomRules } from './roomRules';
@@ -13,7 +13,7 @@ export type Seat = 'human' | CpuLevel | 'off';
  * what concerns this device (look, sound, language, and menu display).
  */
 export interface Settings extends RoomRules {
-  /** Always MAX_PLAYERS long; seats that aren't 'off' take part, keeping their number and colour. */
+  /** `seatLimit()` long once fitted (`fitSeats`); seats that aren't 'off' take part, keeping their number and colour. A shorter list reads as 'off' past its end. */
   seats: Seat[];
   /** The field's graphics: the original classic plate, or forged (glowing, rendered ships and planets) or holo (a projection in lines). */
   look: Look;
@@ -45,7 +45,7 @@ export interface Settings extends RoomRules {
   language: string;
   /** 0 = free for all, otherwise the number of teams (2 or 3). */
   teamMode: number;
-  /** Team per seat (0-based), MAX_PLAYERS long; only read in team mode. */
+  /** Team per seat (0-based), as long as `seats`; only read in team mode. */
   seatTeams: number[];
   /** Which default line-up this copy was saved under, so a saved copy of an older default can follow the new one once. */
   crewDefault: number;
@@ -101,10 +101,24 @@ export function activeSeats(s: Settings): number[] {
 /** A match needs at least this many ships. */
 export const MIN_SEATS = 2;
 
-/** The seat a new ship would take: the first free one, or null when all six are taken. */
+/**
+ * Makes the seat lists as long as `seatLimit()`: a list saved with six seats gets 'off' seats and alternating teams after them
+ * (so a copy from before a build raised the limit reads as it did), a longer one is cut. Changes `s` and returns it.
+ */
+export function fitSeats(s: Settings): Settings {
+  const limit = seatLimit();
+  s.seats.length = Math.min(s.seats.length, limit);
+  s.seatTeams.length = Math.min(s.seatTeams.length, limit);
+  while (s.seats.length < limit) s.seats.push('off');
+  while (s.seatTeams.length < limit) s.seatTeams.push(s.seatTeams.length % 2);
+  return s;
+}
+
+/** The seat a new ship would take: the first free one, or null when all of `seatLimit()` are taken. */
 export function freeSeat(s: Settings): number | null {
   const i = s.seats.indexOf('off');
-  return i < 0 ? null : i;
+  if (i >= 0) return i;
+  return s.seats.length < seatLimit() ? s.seats.length : null;
 }
 
 /** How many ships each team has among the seats that take part; empty in free for all. */
@@ -117,8 +131,9 @@ export function teamCounts(s: Settings): number[] {
 
 /** Seats a human or CPU in the requested slot (or the first free one), on the smallest team. */
 export function addSeat(s: Settings, flier: Exclude<Seat, 'off'>, slot?: number): number | null {
+  fitSeats(s);
   const i = slot ?? freeSeat(s);
-  if (i === null || !Number.isInteger(i) || i < 0 || i >= MAX_PLAYERS || s.seats[i] !== 'off') return null;
+  if (i === null || !Number.isInteger(i) || i < 0 || i >= seatLimit() || s.seats[i] !== 'off') return null;
   if (s.teamMode) {
     const counts = teamCounts(s);
     s.seatTeams[i] = counts.indexOf(Math.min(...counts));

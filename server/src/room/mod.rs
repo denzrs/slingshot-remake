@@ -67,6 +67,8 @@ pub struct RoomManager {
     bots_allowed: bool,
     /// The pretend players connected now, with the level their seat is played at.
     bots: HashMap<u64, crate::wire::CpuLevel>,
+    /// The most seats a room may have here (the operator's `MAX_SEATS`); sent with the room list.
+    seat_limit: usize,
 }
 
 /// The shortest time between two room-list broadcasts on the relay (`LOBBY_INTERVAL` in the tests'
@@ -102,7 +104,19 @@ impl RoomManager {
             tournaments: tournament::Tournaments::default(),
             bots_allowed: false,
             bots: HashMap::new(),
+            seat_limit: crate::config::DEFAULT_SEATS,
         }
+    }
+
+    /// The most seats a room may have here.
+    pub fn seat_limit(&self) -> usize {
+        self.seat_limit
+    }
+
+    /// Sets the most seats a room may have, from 2 to `SEAT_CEILING`.
+    pub fn with_seat_limit(mut self, limit: usize) -> Self {
+        self.seat_limit = limit.clamp(2, crate::config::SEAT_CEILING);
+        self
     }
 
     /// Send the room list at most once per `interval`, the last change always included.

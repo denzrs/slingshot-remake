@@ -14,7 +14,7 @@ import { dailyChallenge, dateKey, isDateKey } from './sim/challenge';
 import { canShareClip, type Clip, ClipRecorder, downloadClip, shareClip } from './platform/clip';
 import { ScreenWake } from './platform/wakelock';
 import { cap, hintText, lastInput, noteInput, padMode } from './platform/input-device';
-import { AIM, ANOMALY, COLORS, MAYHEM, FIELD, FONTS, PHYSICS, SUDDEN_DEATH } from './sim/config';
+import { AIM, ANOMALY, COLORS, MAYHEM, FIELD, FONTS, PHYSICS, SUDDEN_DEATH, setSeatLimit } from './sim/config';
 import { createUiPreview, UI_PREVIEWS, type UiPreview } from './debug/devPreview';
 import { InfallDemo } from './debug/infallDemo';
 import { mountViewSwitch } from './debug/preview-views';
@@ -93,6 +93,11 @@ const pwaBanner = document.querySelector<HTMLElement>('#pwa-banner')!;
 
 /** Read before anything is saved this session: a device that kept settings belongs to a returning player. */
 const returningPlayer = hasSavedSettings();
+// Dev builds only: `?seats=10` raises the seat limit for a visit, as a build that embeds the game does with `setSeatLimit`.
+if (import.meta.env.DEV) {
+  const seats = Number(new URLSearchParams(location.search).get('seats'));
+  if (seats) setSeatLimit(seats);
+}
 const settings = loadSettings();
 // Who finished the introduction before it asked about online played with the relay all along: they keep it. A visit that
 // leaves the introduction out by its address (automated runs, agents) is online too, unless offline was chosen; it saves nothing.

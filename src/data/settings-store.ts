@@ -4,13 +4,13 @@
  * storage port, so `sim/` and `game/` never import it: a match takes the `Settings` it is given (`settings.ts`).
  */
 import { isCpuLevel } from '../sim/cpu-levels';
-import { DEBRIS, MAX_PLAYERS } from '../sim/config';
+import { DEBRIS, seatLimit } from '../sim/config';
 import { detectLang, isLangCode } from '../platform/i18n';
 import { platform } from '../platform/ports';
 import { lookFrom } from './look';
 import { extraFrom } from './extraRules';
 import { roomRulesFrom } from './roomRules';
-import { activeSeats, CREW_DEFAULT, CREW_DEFAULT_1, DEFAULT_SETTINGS, type Settings } from './settings';
+import { activeSeats, CREW_DEFAULT, CREW_DEFAULT_1, DEFAULT_SETTINGS, fitSeats, type Settings } from './settings';
 
 export const SETTINGS_KEY = 'slingshot.settings.v1';
 
@@ -33,8 +33,8 @@ export function loadSettings(): Settings {
       s.menuSounds = typeof parsed.menuSounds === 'boolean' ? parsed.menuSounds : legacySound ?? DEFAULT_SETTINGS.menuSounds;
       s.gameSounds = typeof parsed.gameSounds === 'boolean' ? parsed.gameSounds : legacySound ?? DEFAULT_SETTINGS.gameSounds;
       // A seat is a person, nobody, or a CPU level: one of the game's, or spelled like an extension's (which stays saved while that extension is off: it plays as Newton until it is back). Anything else is the default seat.
-      if (Array.isArray(parsed.seats)) parsed.seats.slice(0, MAX_PLAYERS).forEach((seat, i) => (s.seats[i] = seat === 'human' || seat === 'off' || isCpuLevel(seat) ? seat : DEFAULT_SETTINGS.seats[i]));
-      if (Array.isArray(parsed.seatTeams)) parsed.seatTeams.slice(0, MAX_PLAYERS).forEach((team, i) => (s.seatTeams[i] = team));
+      if (Array.isArray(parsed.seats)) parsed.seats.slice(0, seatLimit()).forEach((seat, i) => (s.seats[i] = seat === 'human' || seat === 'off' || isCpuLevel(seat) ? seat : DEFAULT_SETTINGS.seats[i] ?? 'off'));
+      if (Array.isArray(parsed.seatTeams)) parsed.seatTeams.slice(0, seatLimit()).forEach((team, i) => (s.seatTeams[i] = team));
       if (![0, 2, 3].includes(s.teamMode)) s.teamMode = 0;
       for (const key of ['contours', 'particles', 'stepDownDetail', 'aimCardDodge', 'menuBackground', 'statsTicker', 'lessMenuMotion', 'colorblind', 'gamepad', 'menuSounds', 'gameSounds'] as const) {
         if (typeof s[key] !== 'boolean') s[key] = DEFAULT_SETTINGS[key];
@@ -53,12 +53,12 @@ export function loadSettings(): Settings {
       // A copy still holding the old default line-up was never changed by the player: it moves to the new one, once.
       if (parsed.crewDefault !== CREW_DEFAULT && s.teamMode === 0 && s.seats.every((seat, i) => seat === CREW_DEFAULT_1[i])) s.seats = [...DEFAULT_SETTINGS.seats];
       s.crewDefault = CREW_DEFAULT;
-      return s;
+      return fitSeats(s);
     }
   } catch {
     // Storage blocked or corrupt — fall back to defaults.
   }
-  return { ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() };
+  return fitSeats({ ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() });
 }
 
 /** What was saved for the rules of extensions, kept until they are registered (the settings are loaded before the extensions start). */

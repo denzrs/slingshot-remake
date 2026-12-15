@@ -1,4 +1,4 @@
-import { MAX_PLAYERS } from '../../sim/config';
+import { DEFAULT_SEATS } from '../../sim/config';
 import { t } from '../../platform/i18n';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
@@ -31,11 +31,13 @@ export interface OpenRoom {
   createButton: HTMLButtonElement;
   /** The dialog for the room's symbol and colour. */
   dialog: LookDialog;
+  /** The relay's room list may have changed how many seats it allows: draws the slider again if so. */
+  refresh(): void;
 }
 
 /** What opening a room asks of the relay: the game and rules of the lobby's preferences (a locked lobby's mode, not the player's own pick). */
-export function createRoomOptions(prefs: LobbyPrefs, name: string, roomName: string, password: string): Parameters<MultiplayerSession['createRoom']>[0] {
-  return { name, roomName, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: prefs.capacity, password, look: prefs.look, avatar: prefs.avatar };
+export function createRoomOptions(prefs: LobbyPrefs, name: string, roomName: string, password: string, limit = DEFAULT_SEATS): Parameters<MultiplayerSession['createRoom']>[0] {
+  return { name, roomName, mode: 'ffa', gameMode: prefs.gameMode, rules: prefs.rules, maxPlayers: Math.min(prefs.capacity, limit), password, look: prefs.look, avatar: prefs.avatar };
 }
 
 /** The form to open a room with: a name and a symbol, who may come in, and how many. The game is the host's to pick once the room stands. */
@@ -45,17 +47,27 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
   const roomName = textInput('', { maxLength: 40, autocomplete: 'off', placeholder: t('multiplayer.roomNamePlaceholder', { name: playerName.value.trim() || t('multiplayer.host') }) });
   playerName.addEventListener('input', () => (roomName.placeholder = t('multiplayer.roomNamePlaceholder', { name: playerName.value.trim() || t('multiplayer.host') })));
   const env: Env = { sound, changed: () => {} };
-  const capacity = sliderControl(
-    {
-      kind: 'slider',
-      label: t('multiplayer.capacity'),
-      steps: Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => ({ value: i + 2, label: String(i + 2) })),
-      get: () => prefs.capacity,
-      set: (v) => (prefs.capacity = v as number),
-      commit: save,
-    },
-    env,
-  );
+  /** The slider for how many seats, as long as this build and the relay allow; the relay says so with its room list, so it is drawn again when that changes. */
+  const capacity = h('div.online-create__capacity', null);
+  let offered = 0;
+  const drawCapacity = (): void => {
+    const limit = session.seatLimit;
+    if (limit === offered) return;
+    offered = limit;
+    capacity.replaceChildren(sliderControl(
+      {
+        kind: 'slider',
+        label: t('multiplayer.capacity'),
+        steps: Array.from({ length: limit - 1 }, (_, i) => ({ value: i + 2, label: String(i + 2) })),
+        // A remembered number the relay does not seat shows as the most it does.
+        get: () => Math.min(prefs.capacity, limit),
+        set: (v) => (prefs.capacity = v as number),
+        commit: save,
+      },
+      env,
+    ).el);
+  };
+  drawCapacity();
 
   /** The listing, symbol and colour of the room to come; remembered, and sent when the room is made. */
   const lookSave = (patch: Partial<RoomLook>) => {
@@ -78,17 +90,17 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
     h('div.lobby__field', null, h('span', null, t('multiplayer.roomSymbolName')), h('div.online-create__name', null, lookButton, roomName)),
     visibility.el,
     field(t('multiplayer.passwordOptional'), secretField(password, (copy) => void copyText(password.value, t('multiplayer.passwordCopied'), copy))),
-    capacity.el,
+    capacity,
   );
 
   createButton.addEventListener('click', () => {
     withName((name) => {
       // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
-      session.createRoom(createRoomOptions(prefs, name, roomName.value.trim() || roomName.placeholder, password.value));
+      session.createRoom(createRoomOptions(prefs, name, roomName.value.trim() || roomName.placeholder, password.value, session.seatLimit));
       onCreated(password.value);
       password.value = '';
     });
   });
 
-  return { el, createButton, dialog };
+  return { el, createButton, dialog, refresh: drawCapacity };
 }

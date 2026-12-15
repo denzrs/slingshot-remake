@@ -258,10 +258,14 @@ fn local_game(manager: &Mutex<RoomManager>, conn_id: u64, game: Parsed<crate::re
             return;
         }
     };
-    let (who, stats) = {
+    let (who, stats, seat_limit) = {
         let manager = manager.lock();
-        (manager.who(conn_id), manager.stats())
+        (manager.who(conn_id), manager.stats(), manager.seat_limit())
     };
+    // A game with more ships than this relay seats is not kept: it was made for a bigger one.
+    if game.seats.len() > seat_limit {
+        return;
+    }
     if let (Some(who), Some(stats)) = (who, stats) {
         stats.submit_local(who, game);
     }

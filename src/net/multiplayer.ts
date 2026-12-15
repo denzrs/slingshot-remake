@@ -5,6 +5,8 @@ import { NetworkClient, type ClientInput, type LobbyRoom, type NetworkCpuLevel, 
 import { applyTournamentPatch } from './tournament-patch';
 import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '../data/tournamentToken';
 import { keepsSecrets, type AnyGameMode } from '../sim/modes';
+import { DEFAULT_SEATS, SEAT_CEILING, seatLimit } from '../sim/config';
+import { ROOM_TOO_BIG } from '../platform/i18n';
 import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
 import { withOwnCosmetics } from './cosmetics';
 import type { Avatar } from '../data/avatars';
@@ -103,6 +105,10 @@ export class MultiplayerSession {
   rooms: LobbyRoom[] = [];
   /** The first lobby update after connecting has arrived. An empty list before this is still loading. */
   roomListLoaded = false;
+  /** The most seats the relay lets a room have: what its list said, or `DEFAULT_SEATS` from a relay that says nothing. */
+  private relaySeats = DEFAULT_SEATS;
+  /** How many seats a room made here may have: the smaller of this build's limit and the relay's. */
+  get seatLimit(): number { return Math.min(seatLimit(), this.relaySeats); }
   private current: RoomInfo | null = null;
   /** The room you are in. A tournament match's room names its teams, and the game takes those names while you are in it. */
   get room(): RoomInfo | null { return this.current; }
@@ -211,6 +217,7 @@ export class MultiplayerSession {
     this.connecting = true;
     this.keptTournamentToken = null;
     this.roomListLoaded = false;
+    this.relaySeats = DEFAULT_SEATS;
     this.rooms = [];
     this.emit();
     try {
@@ -583,9 +590,17 @@ export class MultiplayerSession {
     switch (message.type) {
       case 'lobby_update':
         this.rooms = message.rooms;
+        this.relaySeats = Number.isInteger(message.maxSeats) ? Math.min(SEAT_CEILING, Math.max(2, message.maxSeats!)) : DEFAULT_SEATS;
         this.roomListLoaded = true;
         break;
       case 'room_update':
+        // A room laid out for more ships than this build holds cannot be shown or played here (the lobby does not offer it; a code or an invite can still lead to it).
+        if (message.room.maxPlayers > seatLimit()) {
+          this.leaveRoom();
+          this.notice = ROOM_TOO_BIG;
+          this.emit();
+          break;
+        }
         if (message.room.id !== this.chatRoom) {
           // A different room: its talk starts from nothing.
           this.chat = [];

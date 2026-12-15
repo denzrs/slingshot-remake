@@ -1,8 +1,8 @@
-import { MAX_PLAYERS } from '../../sim/config';
+import { seatLimit } from '../../sim/config';
 import { cpuLevelChoices, cpuLevelHint, cpuLevelKnown, cpuLevelName, type CpuLevel } from '../../sim/cpu-levels';
 import { seatColor } from '../../data/palette';
 import { t, tn } from '../../platform/i18n';
-import { activeSeats, addSeat, balanceTeams, MIN_SEATS, removeSeat, type Seat } from '../../data/settings';
+import { activeSeats, addSeat, balanceTeams, fitSeats, MIN_SEATS, removeSeat, type Seat } from '../../data/settings';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuGroup, menuPage } from '../menu/menu-page';
 import { teamRoster } from '../room/team-roster';
@@ -27,7 +27,7 @@ function offeredTeams(options?: PlayersOptions): number[] {
 }
 
 function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number[]): Screen {
-  const s = app.settings;
+  const s = fitSeats(app.settings);
   const seats = activeSeats(s);
   // The game's levels, those of the extensions that are on, and any level a seat holds that this build lacks (a saved game's: it stays until the player picks another).
   const held = s.seats.filter((seat): seat is CpuLevel => seat !== 'human' && seat !== 'off' && !cpuLevelKnown(seat));
@@ -36,7 +36,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     ...[...cpuLevelChoices(), ...new Set(held)].map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })),
   ];
   const board = teamRoster(t('briefing.crew'));
-  const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => h('div.crew-slot', { 'data-section': `seat-${i}` }));
+  const slots = Array.from({ length: seatLimit() }, (_, i) => h('div.crew-slot', { 'data-section': `seat-${i}` }));
 
   const mode: MenuItem = {
     kind: 'segmented',
@@ -106,7 +106,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
   };
 
   const crewActions = h('div.items.items--row.crew-actions', { 'data-section': 'crew-actions' });
-  const count = h('h3.setup__title', null, t('players.group.crew', { n: seats.length, max: MAX_PLAYERS }));
+  const count = h('h3.setup__title', null, t('players.group.crew', { n: seats.length, max: seatLimit() }));
   const crewStatus = h('p.crew-roster__status', { 'aria-live': 'polite' });
   const roster = h('section.crew-roster', null,
     h('div.crew-roster__heading', null, count, h('div.crew-roster__aside', null, crewStatus, crewActions)),
@@ -143,7 +143,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     },
     items: [
       mode,
-      ...Array.from({ length: MAX_PLAYERS }, (_, i) => s.seats[i] === 'off' ? add(i) : seat(i)),
+      ...Array.from({ length: seatLimit() }, (_, i) => s.seats[i] === 'off' ? add(i) : seat(i)),
       ...(s.teamMode
         ? [
             {

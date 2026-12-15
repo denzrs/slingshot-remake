@@ -108,17 +108,29 @@ export function setTeamColors(colors: readonly string[] | null): void {
   ownTeams = colors && new Set(colors).size === colors.length ? colors.map((c) => [c, shadeOf(c, 0.3), shadeOf(c, -0.25)]) : null;
 }
 
-/** The colour of a seat (0-based); a seat past the last starts over. */
-export function seatColor(seat: number): string {
-  return current.players[seat % current.players.length];
+/**
+ * Shade `k` of `colour` for a colour that came round again: the first time round a lighter one, then a darker one, then lighter still.
+ * They stay the colour's own hue, so a ship reads as that seat's ship, and apart from the one before.
+ */
+function round(colour: string, k: number): string {
+  const step = Math.ceil(k / 2) * 0.22;
+  return shadeOf(colour, k % 2 === 1 ? Math.min(step, 0.7) : -Math.min(step, 0.7));
 }
 
-/** The colour of a team (0-based), or one of its other shades: each member of a team has a shade of its own. */
+/** The colour of a seat (0-based); past the palette's last seat it starts over in lighter and darker shades of the same colours, so ten ships stay apart. */
+export function seatColor(seat: number): string {
+  const { players } = current;
+  const base = players[seat % players.length];
+  return seat < players.length ? base : round(base, Math.floor(seat / players.length));
+}
+
+/** The colour of a team (0-based), or one of its other shades: each member of a team has a shade of its own, and a family's three start over lighter or darker. */
 export function teamColor(team: number, shade = 0): string {
   // The colour-blind palette is chosen to keep teams apart; a tournament's own colours do not replace it.
   const own = current === STANDARD ? ownTeams?.[team] : undefined;
   const family = own ?? current.teams[team];
-  return family[shade % family.length];
+  const base = family[shade % family.length];
+  return shade < family.length ? base : round(base, Math.floor(shade / family.length));
 }
 
 /** The colour of a target drone: no player has it. */

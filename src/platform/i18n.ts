@@ -515,6 +515,7 @@ const en = {
   'relay.room.gone': 'Room not found or closed.',
   'relay.room.notFound': 'Room not found.',
   'relay.room.full': 'The room is full.',
+  'relay.room.tooBig': 'This room has more seats than your version offers.',
   'relay.stands.full': 'The stands are full.',
   'relay.stands.fromStart': 'This game can only be watched from the start.',
   'relay.room.leaveFirst.join': 'Leave your current room before joining another.',
@@ -2321,6 +2322,7 @@ const de: Dict = {
   'relay.room.gone': 'Raum nicht gefunden oder geschlossen.',
   'relay.room.notFound': 'Raum nicht gefunden.',
   'relay.room.full': 'Der Raum ist voll.',
+  'relay.room.tooBig': 'Dieser Raum hat mehr Plätze, als deine Version anbietet.',
   'relay.stands.full': 'Die Tribüne ist voll.',
   'relay.stands.fromStart': 'Dieses Spiel lässt sich nur von Anfang an verfolgen.',
   'relay.room.leaveFirst.join': 'Verlasse zuerst deinen Raum, bevor du einem anderen beitrittst.',
@@ -3796,11 +3798,15 @@ export function untranslatedKeys(id: string): Key[] | null {
   return entry ? (missingKeys(entry.checked, en) as Key[]) : null;
 }
 
+/** The notice for a room with more seats than this build holds (`seatLimit`): said by the client, which leaves the room, not by the relay. */
+export const ROOM_TOO_BIG = 'This room has more seats than your version offers';
+
 /** What the relay says is English text; the ones a player can run into are said in the player's language. */
 const RELAY_MESSAGES: Record<string, Key> = {
   'Room not found or no longer accepting players': 'relay.room.gone',
   'Room not found': 'relay.room.notFound',
   'Room is full': 'relay.room.full',
+  [ROOM_TOO_BIG]: 'relay.room.tooBig',
   'The stands are full': 'relay.stands.full',
   'This game can only be watched from the start': 'relay.stands.fromStart',
   'Leave your current room before joining another': 'relay.room.leaveFirst.join',
