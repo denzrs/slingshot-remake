@@ -333,7 +333,8 @@ export interface ExtensionSection {
   /**
    * A small heading over the run of entries of the rail that have this same text and stand next to each other (the game's own entries
    * have none; a `page` may give one too). Without both languages only the heading is left out, with a message on the console. Not shown
-   * on a phone, where the entries stand in a grid.
+   * on a phone, where the entries stand in a grid. On a phone with groups in the rail the groups are a bar of tabs at the foot of the screen
+   * and the entries of the open group a row at the top of the content; an entry without a group is a tab of its own.
    */
   group?: LocalText;
   /**
@@ -342,6 +343,12 @@ export interface ExtensionSection {
    * but a text in both languages or `null`, shows none (named once on the console).
    */
   badge?(): LocalText | null;
+  /**
+   * The picture of the section's group on the tab bar of a phone (see `group`): an SVG element, built each time the title screen is built. The
+   * first entry of a group that gives one names it. Not a function leaves only the icon out, with a message; one that throws or returns
+   * anything but an element shows the tab without a picture (a throw is named once).
+   */
+  icon?(): SVGElement;
   /** One sentence under the heading over the cards, for what the activity is. Without both languages it is left out, with a message. */
   description?: LocalText;
   /**

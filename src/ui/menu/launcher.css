@@ -106,6 +106,9 @@
 
 .launcher__nav .item:has(.item__badge) { justify-content: flex-start; gap: 10px; }
 
+/* The tab bar of a phone's title screen when the rail has groups: out of sight on every other width (see the phone layout). */
+.launcher__tabs.items { display: none; }
+
 /* A small heading over a run of entries of one group. */
 .launcher__nav .item-group {
   margin: 8px 0 -6px 20px;
@@ -149,9 +152,9 @@
 
 .launcher__section-line {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 6px 28px;
 }
 
 /* The line over the title of a section of an extension (its group and the open place) and the sentence under it. */
@@ -206,11 +209,12 @@
 
 .launcher__places-tabs .item {
   min-height: 0;
-  padding: 6px 12px;
+  padding: 4px 12px;
   border-bottom: 2px solid transparent;
   color: var(--bone-dim);
-  font: 700 12px/1.4 var(--font-body);
-  text-transform: none;
+  font: 800 17px/1.3 var(--font-display);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
 }
 
 .launcher__places-tabs .item.is-selected {
@@ -1043,6 +1047,49 @@
   .launcher__nav .item__hint { display: none; }
   /* The entries stand in a grid here: no headings over them, and a badge sits closer to its label. */
   .launcher__nav .item-group { display: none; }
+  /*
+   * A rail with groups: the groups are a bar of tabs at the foot of the screen, and the entries of the open group a row at the top of the
+   * content, three to the width, the rest scrolling sideways. The rows of the other groups are out of sight (the title screen sets `hidden`).
+   */
+  .screen--title:has(.launcher--grouped) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .screen--title:has(.launcher--grouped) .launcher__tabs.items {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: row;
+    gap: 4px;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid rgb(91 125 179 / 0.32);
+    background: rgb(7 17 34 / 0.97);
+  }
+  .launcher__tabs .item {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 52px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--bone-dim);
+    font: 700 11px/1.2 var(--font-body);
+    letter-spacing: 0.02em;
+    text-align: center;
+    text-transform: none;
+  }
+  .launcher__tabs .item__title { max-width: 100%; overflow: hidden; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
+  .launcher__tabs .item__icon { display: grid; width: 22px; height: 22px; padding: 0; place-items: center; }
+  .launcher__tabs .item__icon svg { width: 22px; height: 22px; }
+  .launcher__tabs .item__selection { display: none; }
+  .launcher__tabs .item.is-selected { color: var(--launch-accent); background: rgb(255 173 101 / 0.1); }
+  .launcher--grouped .launcher__nav { display: flex; flex-direction: row; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; }
+  .launcher--grouped .launcher__nav .item { flex: 0 0 calc((100% - 16px) / 3); scroll-snap-align: start; }
   .launcher__nav .item:has(.item__badge) { gap: 6px; }
   .launcher__modes { gap: 10px; }
   .launcher__online { gap: 10px; }

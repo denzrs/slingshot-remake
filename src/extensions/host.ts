@@ -32,7 +32,7 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
-import { badgeText, railTexts, sectionProblems } from './sections';
+import { badgeText, elementOf, railTexts, sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
@@ -283,7 +283,7 @@ export class ExtensionHost {
         const id = `ext:${extension.id}` as const;
         const title = localized(section.title, lang);
         const hidden = section.hidden ? () => this.guardedHidden(extension, `${extension.id}:section`, section.hidden!) : undefined;
-        const { group, description, badge } = this.railTextsOf(extension, 'section', section);
+        const { group, description, badge, icon } = this.railTextsOf(extension, 'section', section);
         const groupText = group ? localized(group, lang) : undefined;
         entries.push({
           id,
@@ -291,6 +291,7 @@ export class ExtensionHost {
           order: section.order ?? EXTENSION_ORDER.section,
           rail: 'section',
           ...(groupText ? { group: groupText } : {}),
+          ...(icon ? { icon: () => this.iconOf(extension, icon) } : {}),
           item: (context) => {
             // Read each time the rail is built, so it may follow state.
             const word = badge ? this.badgeOf(extension, badge, lang) : null;
@@ -361,6 +362,20 @@ export class ExtensionHost {
       return text ? localized(text, lang) : null;
     } catch (error) {
       const key = `${extension.id}:section-badge`;
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        report(extension, error);
+      }
+      return null;
+    }
+  }
+
+  /** The picture of a section's group now; an `icon` that throws or returns anything but an element shows none (a throw is named once). */
+  private iconOf(extension: Extension, icon: () => unknown): Node | null {
+    try {
+      return elementOf(icon());
+    } catch (error) {
+      const key = `${extension.id}:section-icon`;
       if (!this.failedSections.has(key)) {
         this.failedSections.add(key);
         report(extension, error);

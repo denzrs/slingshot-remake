@@ -577,3 +577,71 @@ describe('the rail of the title screen with groups, badges and kinds', () => {
     for (const kind of ['utility', 'page']) expect(css).toContain(`.launcher__entry--${kind}`);
   });
 });
+
+describe('the cards of a place picked by id', () => {
+  const ids = (slot: Parameters<typeof launcherCards>[1], pick?: readonly string[]) => launcherCards(app, slot, pick).map(labelOf);
+
+  it('are the entries of the place whose id is listed, in the order of the place', () => {
+    expect(ids('daily', ['daily'])).toEqual([t('mode.daily')]);
+    expect(ids('daily', ['quick'])).toEqual([t('mode.quick')]);
+    expect(ids('daily', ['daily', 'quick'])).toEqual([t('mode.quick'), t('mode.daily')]);
+    expect(ids('online', ['code', 'find'])).toEqual([t('flow.find'), t('flow.code')]);
+    expect(ids('modes', ['solar', 'classic'])).toEqual([t('mode.classic'), t('mode.solar')]);
+    expect(ids('tournament', ['tournament'])).toHaveLength(1);
+  });
+
+  it('are all of the place without ids, and none for an empty list', () => {
+    expect(ids('daily')).toEqual(ids('daily', ['quick', 'daily']));
+    expect(ids('daily', [])).toEqual([]);
+  });
+
+  it('ignore an id that the place does not have (one of another place included)', () => {
+    expect(ids('daily', ['daily', 'nope', 'classic'])).toEqual([t('mode.daily')]);
+    expect(ids('daily', ['nope'])).toEqual([]);
+  });
+
+  it('leave out what the build\'s entry filter leaves out', () => {
+    setEntryFilter((entry) => entry.id !== 'daily');
+    expect(ids('daily', ['daily', 'quick'])).toEqual([t('mode.quick')]);
+  });
+
+  it('show only while their section is open, like the cards of a whole place', () => {
+    const host = new ExtensionHost({ app, extensions: [withSection('a', { items: (a) => launcherCards(a, 'daily', ['daily']) })] });
+    const title = titleState(host);
+    expect(title.shown(title.cards())).toEqual([]);
+    title.choose('a');
+    expect(title.shown(title.cards())).toEqual([t('mode.daily')]);
+  });
+});
+
+describe('the icon of a group on the tab bar', () => {
+  const svg = { nodeType: 1 } as unknown as SVGElement;
+  const iconOf = (icon: unknown): Node | null | undefined => {
+    const host = new ExtensionHost({ app, extensions: [withSection('a', { group: both('Versus'), icon: icon as never })] });
+    return host.entries().find((entry) => entry.id === 'ext:a')?.icon?.();
+  };
+
+  it('is the element the section gives, asked each time', () => {
+    expect(iconOf(() => svg)).toBe(svg);
+    expect(iconOf(undefined)).toBeUndefined();
+  });
+
+  it('shows none when it throws or returns anything but an element, and names a throw once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const bad of [() => { throw new Error('boom-icon'); }, () => 'svg', () => null, () => ({}), () => 7]) expect(iconOf(bad)).toBeNull();
+    expect(error.mock.calls.filter((call) => call.some((arg) => String(arg).includes('boom-icon')))).toHaveLength(1);
+    error.mockRestore();
+  });
+
+  it('leaves out only the icon when it is not a function, and names it once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = new ExtensionHost({ app, extensions: [withSection('a', { icon: 'svg' as never })] });
+    const entry = host.entries().find((e) => e.id === 'ext:a');
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty('icon');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain('section.icon');
+    error.mockRestore();
+  });
+});
+

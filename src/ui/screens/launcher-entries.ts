@@ -81,6 +81,8 @@ export interface LauncherEntry {
   panel?: LauncherPanel;
   /** For an entry of the rail: its kind (a `panel` makes it a section, else a page when left out). */
   rail?: RailKind;
+  /** For an entry of the rail: the picture of its group on the tab bar of a phone (null for none); read each time the title screen is built. */
+  icon?: () => Node | null;
   /** For an entry of the rail: the small heading over the run of entries with the same text that stand next to each other. */
   group?: string;
 }
@@ -181,5 +183,6 @@ function rowOf(entry: LauncherEntry, context: LauncherContext): MenuItem {
   return { ...item, className, ...(entry.group ? { group: entry.group } : {}) };
 }
 
-export const launcherItems = (slot: LauncherSlot, context: LauncherContext, extra: readonly LauncherEntry[]): MenuItem[] =>
-  entriesOf(slot, extra).map((entry) => rowOf(entry, context));
+/** The rows of one place; with `ids`, only the entries of that place whose `id` is listed, in the order the place has them (an id the place does not have is ignored). */
+export const launcherItems = (slot: LauncherSlot, context: LauncherContext, extra: readonly LauncherEntry[], ids?: readonly string[]): MenuItem[] =>
+  entriesOf(slot, extra).filter((entry) => !ids || ids.includes(entry.id)).map((entry) => rowOf(entry, context));

@@ -208,3 +208,82 @@ describe('the title screen with a section of two places', () => {
   });
 });
 
+describe('the title screen of a phone when the rail has groups', () => {
+  const section = (id: string, group: string | null): Extension => ({
+    id, title: both(id), description: both('x'),
+    section: { title: both(id), ...(group ? { group: both(group) } : {}), items: () => [card(`${id}-card`)] },
+  });
+  const five = [section('a', 'Versus'), section('b', 'Versus'), section('c', 'Solo'), section('d', 'Kit'), section('e', 'Kit')];
+  const isPhone = (phone: boolean) => vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined, matchMedia: () => ({ matches: phone }) });
+  /** The entries of the rail in sight, the utilities (statistics, help, settings: always there) left out. */
+  const rail = (title: ReturnType<typeof open>, phone: boolean): string[] => {
+    isPhone(phone);
+    const utilities = [t('stats.title'), t('common.help'), t('common.settings')];
+    return title.screen.items.filter((item) => item.section === 'navigation' && !item.hidden?.()).map(labelOf).filter((label) => !utilities.includes(label));
+  };
+  const tabs = (title: ReturnType<typeof open>) => title.screen.items.filter((item) => item.section === 'tabs');
+  const press = (item: MenuItem): void => { if (item.kind !== 'action') throw new Error('an action was expected'); item.run(); };
+
+  beforeEach(() => {
+    installFakeDom();
+    setLang('en');
+    keys = [];
+    Object.assign(FakeElement.prototype, { contains: () => false, querySelector: () => null, closest: () => null });
+    vi.stubGlobal('Element', class {});
+    setEntryFilter((entry) => entry.id !== 'local' && entry.id !== 'online');
+    (document as unknown as Record<string, unknown>).addEventListener = () => undefined;
+    (document as unknown as Record<string, unknown>).removeEventListener = () => undefined;
+  });
+  afterEach(() => {
+    resetEntryFilter();
+    removeFakeDom();
+  });
+
+  it('has one tab for each group, first among the rows, and only the entries of the open group in the row at the top', () => {
+    isPhone(true);
+    const title = open(five);
+    expect(tabs(title).map(labelOf)).toEqual(['Versus', 'Solo', 'Kit']);
+    expect(title.screen.items.findIndex((item) => item.section === 'tabs')).toBe(0);
+    expect(tabs(title).every((tab) => !tab.hidden?.())).toBe(true);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+    expect(tabs(title).map((tab) => tab.kind === 'action' && tab.selected?.())).toEqual([true, false, false]);
+  });
+
+  it('shows the entries of another group when its tab is chosen, and marks the tab', () => {
+    isPhone(true);
+    const title = open(five);
+    press(tabs(title)[2]);
+    expect(rail(title, true)).toEqual(['d', 'e']);
+    expect(tabs(title).map((tab) => tab.kind === 'action' && tab.selected?.())).toEqual([false, false, true]);
+    press(tabs(title)[0]);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+  });
+
+  it('has the tab bar in the tree, and the rail as a whole on every other width', () => {
+    isPhone(false);
+    const title = open(five);
+    const root = title.screen.build() as unknown as FakeElement;
+    const classes = (node: FakeElement | string): string[] => (typeof node === 'string' ? [] : [node.className, ...node.children.flatMap(classes)]);
+    expect(classes(root).some((name) => name.includes('launcher__tabs'))).toBe(true);
+    expect(classes(root).some((name) => name.includes('launcher--grouped'))).toBe(true);
+    expect(tabs(title).every((tab) => tab.hidden?.())).toBe(true);
+    expect(rail(title, false)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('makes a tab of its own of a section without a group', () => {
+    isPhone(true);
+    const title = open([section('a', 'Versus'), section('b', null)]);
+    expect(tabs(title).map(labelOf)).toEqual(['Versus', 'b']);
+  });
+
+  it('is the grid of today, with no tab bar, when no entry has a group', () => {
+    isPhone(true);
+    const title = open([section('a', null), section('b', null)]);
+    expect(tabs(title)).toEqual([]);
+    const root = title.screen.build() as unknown as FakeElement;
+    const classes = (node: FakeElement | string): string[] => (typeof node === 'string' ? [] : [node.className, ...node.children.flatMap(classes)]);
+    expect(classes(root).some((name) => name.includes('launcher__tabs') || name.includes('launcher--grouped'))).toBe(false);
+    expect(rail(title, true)).toEqual(['a', 'b']);
+  });
+});
+

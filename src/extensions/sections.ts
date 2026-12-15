@@ -27,10 +27,10 @@ function placeProblems(places: unknown): string[] {
  * The optional texts of a section or a page, as far as they are well formed: a `group` or `description` without both languages is left
  * out, a `badge` that is not a function is left out, each with a sentence in `problems`. The rest of the section stays.
  */
-export function railTexts(owner: 'section' | 'page', value: unknown): { group?: LocalText; description?: LocalText; badge?: () => unknown; problems: string[] } {
-  const { group, description, badge } = (typeof value === 'object' && value !== null ? value : {}) as { group?: unknown; description?: unknown; badge?: unknown };
+export function railTexts(owner: 'section' | 'page', value: unknown): { group?: LocalText; description?: LocalText; badge?: () => unknown; icon?: () => unknown; problems: string[] } {
+  const { group, description, badge, icon } = (typeof value === 'object' && value !== null ? value : {}) as { group?: unknown; description?: unknown; badge?: unknown; icon?: unknown };
   const problems: string[] = [];
-  const out: { group?: LocalText; description?: LocalText; badge?: () => unknown } = {};
+  const out: { group?: LocalText; description?: LocalText; badge?: () => unknown; icon?: () => unknown } = {};
   if (group !== undefined) {
     if (bothLanguages(group)) out.group = group as LocalText;
     else problems.push(`${owner}.group needs both languages and was left out`);
@@ -43,8 +43,15 @@ export function railTexts(owner: 'section' | 'page', value: unknown): { group?: 
     if (typeof badge === 'function') out.badge = badge as () => unknown;
     else problems.push('section.badge must be a function and was left out');
   }
+  if (owner === 'section' && icon !== undefined) {
+    if (typeof icon === 'function') out.icon = icon as () => unknown;
+    else problems.push('section.icon must be a function and was left out');
+  }
   return { ...out, problems };
 }
+
+/** An element that can go into the page (an SVG for an icon), else null. */
+export const elementOf = (value: unknown): Node | null => (typeof value === 'object' && value !== null && (value as { nodeType?: unknown }).nodeType === 1 ? (value as Node) : null);
 
 /** The text of a badge when it is one (both languages, something to show), else null. */
 export const badgeText = (value: unknown): LocalText | null => (bothLanguages(value) ? (value as LocalText) : null);
