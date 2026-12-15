@@ -25,6 +25,9 @@ export type LauncherSection = 'local' | 'online' | `ext:${string}`;
  */
 export type LauncherSlot = 'navigation' | 'modes' | 'daily' | 'online' | 'tournament';
 
+/** The slots that hold cards rather than the rail: what `launcherCards` can return. */
+export type LauncherCardSlot = Exclude<LauncherSlot, 'navigation'>;
+
 /** What an entry may ask of the title screen it stands on. */
 export interface LauncherContext {
   app: App;
@@ -36,12 +39,20 @@ export interface LauncherContext {
   quickWaiting(): boolean;
 }
 
+/** One place of a section: its title in the switch, and its cards. A section without places has one, with the id `''` and no title. */
+export interface PanelPlace {
+  id: string;
+  title: string;
+  /** The cards, built once for each build of the title screen; the title screen sets their `section`. */
+  items(): MenuItem[];
+}
+
 /** What an entry of the rail shows in the content area while it is chosen, when it is a section of its own rather than a page. */
 export interface LauncherPanel {
   /** The heading over the cards. */
   title: string;
-  /** The cards, built once for each build of the title screen; the title screen sets their `section`. */
-  items(): MenuItem[];
+  /** Where the cards stand: one place, or several with a switch in the head of the content area (a place the player leaves is remembered). */
+  places: PanelPlace[];
   /** Whether the entry is out of the rail now, as its item says. */
   hidden?(): boolean;
 }

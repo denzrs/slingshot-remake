@@ -5,16 +5,17 @@ import type { App } from './app';
 import { coffeeButton, creditsBadge } from './credits';
 import { coffeeShown } from './footer-branding';
 import { languageItem, openSettings } from './settings';
-import { pickQuickGame, prepareQuickGame } from '../presets/quick-game';
+import { prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
-import { hintText } from '../../platform/input-device';
+import { cap, hintText } from '../../platform/input-device';
 import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
 import { entriesOf, launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
-import { firstCards, railPlace, sectionCards, sectionPanels, sectionToOpen } from './launcher-sections';
+import { quickGame, quickWaiting } from './launcher-cards';
+import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionToOpen } from './launcher-sections';
 
 let launcherSection: LauncherSection = 'local';
-/** While a quick game waits for the favourites: across a rebuild of the page, so that a second press is not a second game. */
-let quickWaiting = false;
+/** The place of each section of an extension that has places, as the player left it: remembered like the section itself. */
+const launcherPlaces = new Map<LauncherSection, string>();
 
 export type TitleScreenFactory = (app: App) => Screen;
 
@@ -47,26 +48,46 @@ export function gameTitleScreen(app: App): Screen {
   // The sections of the extensions that stand in the rail: their cards are laid out like the mode cards.
   const rail = entriesOf('navigation', app.extraEntries);
   const sections = sectionPanels(rail);
-  const panels = sections.map((own) => ({ ...own, wrap: h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': own.id, role: 'group', 'aria-label': own.panel.title }) }));
-  // A section that is gone (an extension off, its entry out of the rail or hidden) is not shown on the next visit.
-  launcherSection = sectionToOpen(launcherSection, sections);
+  // Each place of a section has an area of its own, so that the cards of a place fill their rows by themselves.
+  const panels = sections.map((own) => ({
+    ...own,
+    wraps: own.panel.places.map((place) => ({ place, wrap: h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': placeArea(own.id, place.id), role: 'group', 'aria-label': own.panel.title }) })),
+  }));
+  // A section that is gone (an extension off, its entry out of the rail or hidden) is not shown on the next visit; the title screen opens on the
+  // first half or section of the rail then ("Local" while it stands there).
+  launcherSection = sectionToOpen(launcherSection, rail);
+  const home = homeSection(rail);
+  /** The switch between the places of a section: shown in the head of the content area while the open section has more than one. */
+  const placesWrap = h('div.items.items--row.launcher__places-tabs', { 'data-section': 'places', role: 'group', 'aria-label': t('launcher.places') });
+  const placesBar = h('div.launcher__places', null,
+    h('span.launcher__places-key', { 'aria-hidden': 'true' }, `‹ (${cap('Q')})`),
+    placesWrap,
+    h('span.launcher__places-key', { 'aria-hidden': 'true' }, `(${cap('E')}) ›`),
+  );
+  placesBar.hidden = true;
   const content = h('div.launcher__content', null,
-    h('div.launcher__section-head', null, sectionTitle),
+    h('div.launcher__section-head', null, sectionTitle, placesBar),
     modesWrap,
     dailyWrap,
     onlineWrap,
     tournamentWrap,
-    ...panels.map((p) => p.wrap),
+    ...panels.flatMap((p) => p.wraps.map((w) => w.wrap)),
   );
-  const showSection = (section: LauncherSection): void => {
-    sectionTitle.textContent = section === 'local' ? t('launcher.choose') : section === 'online' ? t('launcher.online') : panels.find((p) => p.id === section)?.panel.title ?? '';
-    for (const [wrap, visible] of [
+  /** The place of a section that is open (or would be): the one the player left it on, else its first. */
+  const placeOf = (section: LauncherSection): string => placeToOpen(launcherPlaces.get(section), panels.find((p) => p.id === section)?.panel.places ?? []);
+  /** Shows a section, and in it the place `place` (the open one by default). */
+  const showSection = (section: LauncherSection, place = placeOf(section)): void => {
+    const own = panels.find((p) => p.id === section);
+    sectionTitle.textContent = section === 'local' ? t('launcher.choose') : section === 'online' ? t('launcher.online') : own?.panel.title ?? '';
+    placesBar.hidden = !own || own.panel.places.length < 2;
+    const areas: (readonly [HTMLElement, boolean])[] = [
       [modesWrap, section === 'local'],
       [dailyWrap, section === 'local'],
       [onlineWrap, section === 'online'],
       [tournamentWrap, section === 'online'],
-      ...panels.map((p) => [p.wrap, section === p.id] as const),
-    ] as const) {
+      ...panels.flatMap((p) => p.wraps.map((w) => [w.wrap, section === p.id && w.place.id === place] as const)),
+    ];
+    for (const [wrap, visible] of areas) {
       wrap.hidden = !visible;
       for (const item of wrap.children) (item as HTMLElement).hidden = !visible;
     }
@@ -85,30 +106,56 @@ export function gameTitleScreen(app: App): Screen {
     return dense;
   };
   const update = (): void => {
-    const dense = [modesWrap, ...panels.map((p) => p.wrap)].map(layoutCards).some(Boolean);
+    const dense = [modesWrap, ...panels.flatMap((p) => p.wraps.map((w) => w.wrap))].map(layoutCards).some(Boolean);
     modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
     // Measure every section at the current width and reserve the tallest. This keeps the
     // footer anchored even on short viewports where the content itself cannot fill the shell.
     // Retain fractional pixels so repeated measurements cannot grow the shell.
     content.style.minHeight = '';
-    const heights = (['local', 'online', ...panels.map((p) => p.id)] as LauncherSection[]).map((section) => {
-      showSection(section);
+    const heights = [
+      ...(['local', 'online'] as LauncherSection[]).map((section) => [section, ''] as const),
+      ...panels.flatMap((p) => p.panel.places.map((place) => [p.id, place.id] as const)),
+    ].map(([section, place]) => {
+      showSection(section, place);
       return parseFloat(getComputedStyle(content).height);
     });
     showSection(launcherSection);
     content.style.minHeight = `${Math.max(...heights)}px`;
   };
+  /** The content comes in from the side the new section or place stands on. */
+  const enter = (direction: 'next' | 'previous'): void => {
+    content.classList.remove('launcher__content--enter-next', 'launcher__content--enter-previous');
+    void content.offsetWidth;
+    content.classList.add(`launcher__content--enter-${direction}`);
+  };
   const chooseSection = (section: LauncherSection): void => {
-    if (section !== launcherSection) {
-      const direction = railPlace(rail, section) > railPlace(rail, launcherSection) ? 'next' : 'previous';
-      content.classList.remove('launcher__content--enter-next', 'launcher__content--enter-previous');
-      void content.offsetWidth;
-      content.classList.add(`launcher__content--enter-${direction}`);
-    }
+    if (section !== launcherSection) enter(railPlace(rail, section) > railPlace(rail, launcherSection) ? 'next' : 'previous');
     launcherSection = section;
     app.menu.refresh();
-    app.menu.focusSection(firstCards(section));
+    app.menu.focusSection(firstCards(section, placeOf(section)));
   };
+  /** Moves a section to one of its places; the focus goes to that place's button in the switch, so the keys go on working from there. */
+  const choosePlace = (section: LauncherSection, place: string, direction?: 'next' | 'previous'): void => {
+    const own = panels.find((p) => p.id === section);
+    if (!own || section !== launcherSection || place === placeOf(section)) return;
+    const ids = own.panel.places.map((p) => p.id);
+    enter(direction ?? (ids.indexOf(place) > ids.indexOf(placeOf(section)) ? 'next' : 'previous'));
+    launcherPlaces.set(section, place);
+    app.menu.refresh();
+    placesWrap.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  };
+  // Q and E step along the places of the open section from anywhere on the title screen, the arrows while the focus is on the switch.
+  const onPlaceKey = (event: KeyboardEvent): void => {
+    const own = panels.find((p) => p.id === launcherSection);
+    const target = event.target;
+    if (!own || own.panel.places.length < 2 || !content.isConnected || !(target instanceof Element)) return;
+    const direction = placeStep(event, { inField: !!target.closest('input, select, textarea, [contenteditable="true"]'), onSwitch: placesWrap.contains(target) });
+    if (!direction) return;
+    event.preventDefault();
+    event.stopPropagation();
+    choosePlace(own.id, placeAfter(own.panel.places, placeOf(own.id), direction), direction);
+  };
+  document.addEventListener('keydown', onPlaceKey, true);
   // A resize fires many times per frame while a window is dragged; measuring both sections once per frame is enough.
   let resizeFrame = 0;
   const onResize = (): void => {
@@ -120,22 +167,7 @@ export function gameTitleScreen(app: App): Screen {
   };
   window.addEventListener('resize', onResize);
   prepareQuickGame();
-  const quickGame = (): void => {
-    if (quickWaiting) return;
-    quickWaiting = true;
-    app.menu.refresh();
-    const page = app.menu.page;
-    void pickQuickGame(app.settings)
-      .then(({ mode, settings }) => {
-        // Not when the player has gone on to another page meanwhile; this one built anew (a language switch) is still this one.
-        if (app.menu.page === page) app.start(mode, settings);
-      })
-      .finally(() => {
-        quickWaiting = false;
-        app.menu.refresh();
-      });
-  };
-  const context: LauncherContext = { app, section: () => launcherSection, choose: chooseSection, quickGame, quickWaiting: () => quickWaiting };
+  const context: LauncherContext = { app, section: () => launcherSection, choose: chooseSection, quickGame: () => quickGame(app), quickWaiting };
   const entries = (slot: LauncherSlot): MenuItem[] => launcherItems(slot, context, app.extraEntries);
   const items: MenuItem[] = [
     ...entries('navigation'),
@@ -148,7 +180,9 @@ export function gameTitleScreen(app: App): Screen {
     ...entries('online'),
     ...entries('tournament'),
     // The cards of each section of an extension; each is shown only while its section is open, and an extension's own `hidden` still applies.
-    ...sectionCards(sections, () => launcherSection),
+    ...sectionCards(sections, () => launcherSection, (section) => launcherPlaces.get(section)),
+    // The switch between the places of a section, in the head of the content area.
+    ...placeSwitch(sections, () => launcherSection, (section) => launcherPlaces.get(section), (section, place) => choosePlace(section, place)),
     { ...languageItem(app), section: 'language' },
   ];
   return {
@@ -185,14 +219,15 @@ export function gameTitleScreen(app: App): Screen {
     ),
     items,
     // The first card of the open section.
-    focusItem: items.findIndex((item) => item.section === firstCards(launcherSection)),
+    focusItem: items.findIndex((item) => item.section === firstCards(launcherSection, placeOf(launcherSection))),
     update,
     dispose: () => {
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('keydown', onPlaceKey, true);
       cancelAnimationFrame(resizeFrame);
     },
     onEscape: () => {
-      if (launcherSection !== 'local') chooseSection('local');
+      if (launcherSection !== home) chooseSection(home);
     },
   };
 }

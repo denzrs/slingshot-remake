@@ -81,3 +81,6 @@ export { setLegalPages, type LegalPage, type LegalPages, type LegalText } from '
 // mode cards (`icon: () => modeArt('classic')`), and the setup page of a game mode (`run: () => app.menu.push(prepareModeScreen(app, 'classic'))`).
 export { modeArt, type ModeArt } from '../ui/menu/mode-icons';
 export { prepareModeScreen } from '../ui/screens/setup';
+// The game's own cards of the title screen, for a section to show beside its own (`launcherCards(app, 'modes')`; see "A section of the title screen" in docs/extensions.md).
+export { launcherCards } from '../ui/screens/launcher-cards';
+export type { LauncherCardSlot } from '../ui/screens/launcher-entries';

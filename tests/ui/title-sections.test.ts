@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../src/data/settings';
+import { ExtensionHost } from '../../src/extensions/host';
+import type { Extension } from '../../src/extensions/types';
+import { setLang, t } from '../../src/platform/i18n';
+import type { MenuItem, Screen } from '../../src/ui/menu/menu';
+import type { App } from '../../src/ui/screens';
+import { resetEntryFilter, setEntryFilter } from '../../src/ui/screens/launcher-entries';
+import { gameTitleScreen } from '../../src/ui/screens/title';
+import { FakeElement, installFakeDom, removeFakeDom } from '../fake-dom';
+
+vi.mock('../../src/ui/presets/quick-game', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/presets/quick-game')>()), prepareQuickGame: () => undefined }));
+
+const both = (text: string) => ({ de: text, en: text });
+const card = (label: string): MenuItem => ({ kind: 'action', label, run: () => undefined });
+const labelOf = (item: MenuItem): string => ('label' in item ? String(item.label) : '');
+
+const arena: Extension = {
+  id: 'my-ext', title: both('my-ext'), description: both('x'),
+  section: {
+    title: both('Arena'),
+    places: [
+      { id: 'local', title: { de: 'Lokal', en: 'Local' }, items: () => [card('a1'), card('a2')] },
+      { id: 'online', title: { de: 'Online', en: 'Online' }, items: () => [card('b1')] },
+    ],
+  },
+};
+
+type Listener = (event: unknown) => void;
+let keys: Listener[] = [];
+
+/** The real title screen on a fake document: the screen the menu is given, and what a key pressed on it does. */
+function open(extensions: Extension[]): { screen: Screen; press: (key: string) => void; shown: () => string[]; selected: () => string[] } {
+  const app = {
+    settings: { ...DEFAULT_SETTINGS }, today: () => '2026-12-15', tournamentHint: () => '', extraEntries: new ExtensionHost({ app: {} as App, extensions }).entries(),
+    menu: { refresh: () => undefined, focusSection: () => undefined },
+  } as unknown as App;
+  const screen = gameTitleScreen(app);
+  return {
+    screen,
+    // The listener is the one the screen put on the document.
+    press: (key) => { for (const listener of keys) listener({ key, altKey: false, ctrlKey: false, metaKey: false, target: Object.assign(new (globalThis as unknown as { Element: new () => object }).Element(), { closest: () => null }), preventDefault: () => undefined, stopPropagation: () => undefined }); },
+    shown: () => screen.items.filter((item) => !item.hidden?.() && item.section !== 'navigation' && item.section !== 'language' && item.section !== 'places' && !String(item.section).endsWith('mobile')).map(labelOf),
+    selected: () => screen.items.filter((item) => item.section === 'navigation' && item.kind === 'action' && item.selected?.()).map(labelOf),
+  };
+}
+
+describe('the title screen with a section of two places', () => {
+  beforeEach(() => {
+    installFakeDom();
+    setLang('en');
+    keys = [];
+    // What the fake document lacks and the title screen's key listener reads: the page is on screen, and an element is an `Element`.
+    Object.defineProperty(FakeElement.prototype, 'isConnected', { get: () => true, configurable: true });
+    Object.assign(FakeElement.prototype, {
+      contains(this: FakeElement, node: unknown): boolean { return node === this || this.children.some((child) => typeof child !== 'string' && (child as unknown as { contains(n: unknown): boolean }).contains(node)); },
+      querySelector: () => null,
+    });
+    vi.stubGlobal('Element', class {});
+    vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
+    (document as unknown as Record<string, unknown>).addEventListener = (type: string, listener: Listener) => { if (type === 'keydown') keys.push(listener); };
+    (document as unknown as Record<string, unknown>).removeEventListener = () => undefined;
+  });
+  afterEach(() => {
+    resetEntryFilter();
+    removeFakeDom();
+  });
+
+  it('opens on the section, with its rail entry selected, when the build took both halves out, and Escape stays there', () => {
+    setEntryFilter((entry) => entry.id !== 'local' && entry.id !== 'online');
+    const title = open([arena]);
+    expect(title.selected()).toEqual(['Arena']);
+    expect(title.shown()).toEqual(['a1', 'a2']);
+    expect(title.screen.focusItem).toBe(title.screen.items.findIndex((item) => item.section === 'ext:my-ext/local'));
+    expect(title.screen.onEscape?.()).toBeUndefined();
+    expect(title.selected()).toEqual(['Arena']);
+  });
+
+  it('shows the switch with one button for each place, the first selected', () => {
+    const title = open([arena]);
+    const choose = title.screen.items.find((item) => labelOf(item) === 'Arena');
+    if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+    choose.run();
+    const tabs = title.screen.items.filter((item) => item.section === 'places');
+    expect(tabs.map(labelOf)).toEqual(['Local', 'Online']);
+    expect(tabs.map((tab) => tab.kind === 'action' && tab.selected?.())).toEqual([true, false]);
+    expect(title.shown()).toEqual(['a1', 'a2']);
+  });
+
+  it('moves between the places with Q and E, goes round at the ends, and brings the cards of the other place', () => {
+    const title = open([arena]);
+    const choose = title.screen.items.find((item) => labelOf(item) === 'Arena');
+    if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+    choose.run();
+    title.press('e');
+    expect(title.shown()).toEqual(['b1']);
+    title.press('e');
+    expect(title.shown()).toEqual(['a1', 'a2']);
+    title.press('q');
+    expect(title.shown()).toEqual(['b1']);
+    // The arrows only move between places while the focus is on the switch (a card's arrows go to its neighbour).
+    title.press('ArrowLeft');
+    expect(title.shown()).toEqual(['b1']);
+  });
+
+  it('remembers the place of the section for the next time the title screen is built, and goes to the first when the place is gone', () => {
+    const first = open([arena]);
+    const choose = first.screen.items.find((item) => labelOf(item) === 'Arena');
+    if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+    choose.run();
+    // The place is kept in the page, as the section is: whatever an earlier visit left is where this one starts.
+    const before = first.shown();
+    first.press('e');
+    const left = first.shown();
+    expect(left).not.toEqual(before);
+    keys = [];
+    const again = open([arena]);
+    expect(again.selected()).toEqual(['Arena']);
+    expect(again.shown()).toEqual(left);
+    // An extension that has dropped that place the next time: the section shows its first.
+    keys = [];
+    const first_place = arena.section!.places![0];
+    expect(open([{ ...arena, section: { ...arena.section!, places: [{ ...first_place, id: 'only' }] } }]).shown()).toEqual(['a1', 'a2']);
+  });
+
+  it('opens on "Local" as it always did while the halves stand in the rail, and Escape on the cards of a section goes back to it', () => {
+    const plain = open([]);
+    expect(plain.selected()).toEqual([t('launcher.local')]);
+    expect(plain.shown()).toEqual([t('mode.classic'), t('mode.horizon'), t('mode.solar'), t('mode.quick'), t('mode.daily')]);
+    keys = [];
+    const title = open([arena]);
+    const choose = title.screen.items.find((item) => labelOf(item) === 'Arena');
+    if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+    choose.run();
+    expect(title.selected()).toEqual(['Arena']);
+    title.screen.onEscape?.();
+    expect(title.selected()).toEqual([t('launcher.local')]);
+  });
+});

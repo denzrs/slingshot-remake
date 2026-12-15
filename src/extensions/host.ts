@@ -23,7 +23,7 @@ import { modeArtName, modeName } from '../ui/menu/mode-name';
 import { prepareModeScreen } from '../ui/screens/setup';
 import type { App } from '../ui/screens/app';
 import { registerHelpSection, registerKindHelp, type ResolvedBlock } from '../ui/screens/extension-help';
-import { EXTENSION_ORDER, type LauncherEntry } from '../ui/screens/launcher-entries';
+import { EXTENSION_ORDER, type LauncherEntry, type PanelPlace } from '../ui/screens/launcher-entries';
 import type { SettingsRowEntry } from '../ui/screens/settings-rows';
 import { registerExtensionCosmetics } from './cosmetics';
 import { registerExtensionWorlds } from './worlds';
@@ -290,7 +290,7 @@ export class ExtensionHost {
             selected: () => context.section() === id,
             run: () => context.choose(id),
           }),
-          panel: { title, items: () => this.sectionItems(extension, section), ...(hidden ? { hidden } : {}) },
+          panel: { title, places: this.sectionPlaces(extension, section, lang), ...(hidden ? { hidden } : {}) },
         });
       }
       for (const own of extension.gameModes ?? []) {
@@ -357,16 +357,28 @@ export class ExtensionHost {
     return null;
   }
 
-  /** The cards of an extension's section; `items` that throws or returns no list leaves the area empty and is named once. */
-  private sectionItems(extension: Extension, section: NonNullable<Extension['section']>): MenuItem[] {
+  /** The places of an extension's section: those it names, or one without a title or id when it has only `items`. */
+  private sectionPlaces(extension: Extension, section: NonNullable<Extension['section']>, lang: string): PanelPlace[] {
+    if (section.places) {
+      return section.places.map((place) => ({
+        id: place.id,
+        title: localized(place.title, lang),
+        items: () => this.sectionItems(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, place.items),
+      }));
+    }
+    return [{ id: '', title: '', items: () => this.sectionItems(extension, extension.id, 'its section', section.items!) }];
+  }
+
+  /** The cards of an extension's section or place; `items` that throws or returns no list leaves the area empty and is named once. */
+  private sectionItems(extension: Extension, key: string, where: string, items: (app: App) => MenuItem[]): MenuItem[] {
     try {
-      const items: unknown = section.items(this.options.app);
-      if (!Array.isArray(items)) throw new TypeError('section.items did not return a list');
-      return items as MenuItem[];
+      const cards: unknown = items(this.options.app);
+      if (!Array.isArray(cards)) throw new TypeError('section.items did not return a list');
+      return cards as MenuItem[];
     } catch (error) {
-      if (!this.failedSections.has(extension.id)) {
-        this.failedSections.add(extension.id);
-        console.error(`Extension ${extension.id}: the cards of its section could not be built, the area stays empty:`, error);
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        console.error(`Extension ${extension.id}: the cards of ${where} could not be built, the area stays empty:`, error);
       }
       return [];
     }

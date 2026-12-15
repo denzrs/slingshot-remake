@@ -12,7 +12,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | --- | --- | --- |
 | `observe` | Looks at every match that starts and shows something about it. It gets a read-only view of the match and a layer over the field. It reads, it never changes the game. | [`kill-ticker`](../src/extensions/bundled/kill-ticker.ts) |
 | `page` | Adds an entry to the menu's left rail that opens a page of the menu (see "Pages of your own"). | [`planet-lexicon`](../src/extensions/bundled/planet-lexicon.ts), [`match-setup`](../src/extensions/bundled/match-setup.ts) |
-| `section` | Adds a section to the title screen, a rail entry beside "Local" and "Online" that fills the content area with cards of its own while it is chosen (see "A section of the title screen"). | [`section`](examples/section.ts) |
+| `section` | Adds a section to the title screen, a rail entry beside "Local" and "Online" that fills the content area with cards of its own while it is chosen (see "A section of the title screen"), in one or several places with a switch between them. | [`section`](examples/section.ts), [`section-places`](examples/section-places.ts) |
 | `mode` | Adds a card to the launcher that plays a match of its own, a subclass of one of the game's matches. | [`heavy-planets`](../src/extensions/bundled/heavy-planets.ts) |
 | `gameModes` | A game mode of your own, like Classic or the Solar System: offered in the setup and the create-room pagers, played offline and in rooms (see below). | [`double-stakes`](../src/extensions/bundled/double-stakes.ts) |
 | `powerUps` | Power-ups of your own: a pickup, armed with the key, carried by the next shot (see below). | [`ghost-shot`](../src/extensions/bundled/ghost-shot.ts) |
@@ -188,20 +188,56 @@ export default defineExtension({
 });
 ```
 
+A section that has things to play on this device and things to play online can say so with `places` instead of `items` (see [Places in a section](#places-in-a-section)).
+
 | Field | |
 | --- | --- |
 | `title` | `{ de, en }`: the text of the rail entry and the heading over the cards. Needs both languages. |
 | `order` | A number: where the entry stands in the rail, smaller first. The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); the default is `EXTENSION_ORDER.section`, 25, right after online. Entries with the same number keep the order of the extensions. A number that is not finite leaves the section out, with a message. |
 | `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
-| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. |
+| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items` or `places`, not both. |
+| `places` | A list of places, each with its own cards, instead of `items` (next part). |
 
-**How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local". The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
+**How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local", or on the first half or section of the rail when a build has left "Local" out (see [When a build leaves a half out](#when-a-build-leaves-a-half-out)). The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
 
-**What it does not do.** There are no group headings in the rail, and the game's own modes stay in "Local". A section is local to the device: nothing of it goes over the wire, the relay's manifest does not list it, and a room does not know it. A cards' `run` can open anything a page can, including the online lobby locked to a mode of yours (see [A lobby for your mode](#a-lobby-for-your-mode)).
+**What it does not do.** There are no group headings in the rail, and the game's own modes stay in "Local" unless a section takes their cards with `launcherCards` (see below). A section is local to the device: nothing of it goes over the wire, the relay's manifest does not list it, and a room does not know it. A cards' `run` can open anything a page can, including the online lobby locked to a mode of yours (see [A lobby for your mode](#a-lobby-for-your-mode)).
 
-**Not well formed.** A section without a title in both languages or without `items`, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
+**Not well formed.** A section without a title in both languages, with both `items` and `places` or with neither, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. The same goes for `places` that are not a list or are empty, a place without an `id` or with one that another place has, a place without a title in both languages, and a place whose `items` is not a function. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
 
-**What `api.ts` gives it.** Besides the names of [Pages of your own](#pages-of-your-own): `modeArt(kind)` is the picture of one of the game's cards (`'classic'`, `'horizon'`, `'solar'`, `'quick'`, `'daily'`, `'rooms'`, `'create'`, `'code'`, `'tournament'`, …; `ModeArt` is the type of the names), and `prepareModeScreen(app, mode)` returns the game's setup page for a game mode, to push with `app.menu.push(...)`. `tests/extensions/section.test.ts` shows each part; [`section.ts`](examples/section.ts) is the whole example.
+**What `api.ts` gives it.** Besides the names of [Pages of your own](#pages-of-your-own): `modeArt(kind)` is the picture of one of the game's cards (`'classic'`, `'horizon'`, `'solar'`, `'quick'`, `'daily'`, `'rooms'`, `'create'`, `'code'`, `'tournament'`, …; `ModeArt` is the type of the names), and `prepareModeScreen(app, mode)` returns the game's setup page for a game mode, to push with `app.menu.push(...)`. `launcherCards(app, slot)` returns the game's own cards of one place of the title screen, to put among the cards of a section (`LauncherCardSlot` is the type of the names): `'modes'` (the three mode cards of "Local"), `'daily'` (the quick game and the daily challenge), `'online'` (find a room, open a room, join by code) and `'tournament'`. They are the entries the title screen itself builds, so a card does what the game's own does (the quick game picks a game and starts it, an online card asks for the online features first), and a build's `setEntryFilter` leaves out the same cards of them. Call it inside `items`, as for any card, and the cards are shown as long as the section, and the place of it, is open. `tests/extensions/section.test.ts` shows each part; [`section.ts`](examples/section.ts) and [`section-places.ts`](examples/section-places.ts) are the whole examples.
+
+### Places in a section
+
+A section whose cards belong in two or more groups (what is played on this device and what is played online, say) gives `places` in place of `items`: each place has a short title and cards of its own, and the head of the content area shows a switch with a button for each place.
+
+```ts
+import { defineExtension, launcherCards } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Mein Modus', en: 'My mode' },
+  description: { de: '…', en: '…' },
+  section: {
+    title: { de: 'Arena', en: 'Arena' },
+    places: [
+      { id: 'local', title: { de: 'Lokal', en: 'Local' }, items: (app) => [...launcherCards(app, 'modes'), ...launcherCards(app, 'daily')] },
+      { id: 'online', title: { de: 'Online', en: 'Online' }, items: (app) => [...launcherCards(app, 'online'), ...launcherCards(app, 'tournament')] },
+    ],
+  },
+});
+```
+
+| Field of a place | |
+| --- | --- |
+| `id` | A text that is not empty, and one that no other place of the section has. The chosen place is remembered under it. |
+| `title` | `{ de, en }`: the text of the button in the switch. Needs both languages. |
+| `items(app)` | Returns the cards of this place, as `items` does for a section: called each time the title screen is built, the `section` of each row set by the title screen. A throw leaves this place empty and is named once on the console; the other places stay. |
+
+**How it behaves.** The first place is open when the section is chosen. The switch stands in the head of the content area, opposite the heading, with the keys it answers to (`‹ Q`, `E ›`) beside it, as the online lobby's pager does. Q and E move to the previous and the next place from anywhere on the title screen while the section is open, and the left and right arrow do while the focus is on the switch; past the last place the next goes round to the first. The focus goes to the button of the place that opens. A click on a button chooses its place. Each place has an area of its own on the screen, so its cards fill their rows evenly whatever the other places hold, and the frame reserves the height of the tallest place. The place the player left a section on is remembered like the section: the next title screen of the same page opens on it, and a place that no longer exists (the extension changed) opens on the first. A section with one place has no switch, and the keys do nothing.
+
+### When a build leaves a half out
+
+`setEntryFilter((e) => e.id !== 'local' && e.id !== 'online')` takes the game's two halves out of the rail, and a section can then be what the title screen is about. The title screen opens on "Local" while it stands in the rail, otherwise on the first half or section of the rail (the sections whose entry is hidden at that moment do not count), with its entry selected, and Escape on the cards goes back to that same one: from the first section it stays where it is. A section that was chosen and is gone on the next visit falls back the same way.
 
 ## A single-player run of your own
 
