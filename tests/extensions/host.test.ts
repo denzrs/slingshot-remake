@@ -188,7 +188,7 @@ describe('title screen entries', () => {
     const withPage = (id: string, extra: Partial<NonNullable<Extension['page']>>): Extension => ({ id, title: both(id), description: both('x'), page: { hint: both('x'), open, ...extra } });
     const app = {} as App;
 
-    it('stand between statistics and help when they ask for nothing, as before', () => {
+    it('ask for the default place when they ask for nothing, which is before the utilities at the foot of the rail', () => {
       const [entry] = new ExtensionHost({ app, extensions: [withPage('plain', {})] }).entries();
       expect(entry.order).toBe(EXTENSION_ORDER.navigation);
       expect(entry.item(context(app))).not.toHaveProperty('hidden');
@@ -197,7 +197,8 @@ describe('title screen entries', () => {
     it('stand where `order` puts them in the rail, among the game\'s own entries', () => {
       const host = new ExtensionHost({ app, extensions: [withPage('first', { order: 5 }), withPage('last', { order: 70 }), withPage('plain', {})] });
       const ids = entriesOf('navigation', host.entries()).map((entry) => entry.id);
-      expect(ids).toEqual(['first', 'local', 'online', 'stats', 'plain', 'help', 'settings', 'last']);
+      // Statistics, help and settings stand last whatever a page asks for.
+      expect(ids).toEqual(['first', 'local', 'online', 'plain', 'last', 'stats', 'help', 'settings']);
     });
 
     it('keep the order of the extensions when they ask for the same place', () => {

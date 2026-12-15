@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { t } from '../../src/platform/i18n';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getLang, setLang, t } from '../../src/platform/i18n';
 import { ExtensionHost } from '../../src/extensions/host';
 import type { Extension } from '../../src/extensions/types';
 import type { MenuItem } from '../../src/ui/menu/menu';
 import type { App } from '../../src/ui/screens';
 import { entriesOf, EXTENSION_ORDER, launcherItems, resetEntryFilter, setEntryFilter, type LauncherContext, type LauncherSection, type LauncherSlot } from '../../src/ui/screens/launcher-entries';
 import { launcherCards } from '../../src/ui/screens/launcher-cards';
+import { headedRows } from '../../src/ui/menu/rail-groups';
+import { railKind } from '../../src/ui/screens/launcher-entries';
 import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionToOpen } from '../../src/ui/screens/launcher-sections';
 
 const both = (text: string) => ({ de: text, en: text });
@@ -164,7 +167,7 @@ describe('a section of the title screen', () => {
   it('does not touch the page or the mode of the same extension', () => {
     const open = vi.fn();
     const host = new ExtensionHost({ app, extensions: [withSection('both', {}, { page: { hint: both('x'), open } })] });
-    expect(entriesOf('navigation', host.entries()).map((entry) => entry.id)).toEqual(['local', 'online', 'ext:both', 'stats', 'both', 'help', 'settings']);
+    expect(entriesOf('navigation', host.entries()).map((entry) => entry.id)).toEqual(['local', 'online', 'ext:both', 'both', 'stats', 'help', 'settings']);
   });
 
   it('enters from the side it stands on, and the game\'s halves keep theirs when a build leaves one out of the rail', () => {
@@ -447,5 +450,130 @@ describe('the game\'s own cards, for a section to show', () => {
     title.press('e');
     expect(title.shown(title.cards())).toEqual([t('flow.find'), t('flow.create'), t('flow.code'), t('tournament.title')]);
     expect(new Set(title.cards().map((item) => item.section))).toEqual(new Set(['ext:arena/local', 'ext:arena/online']));
+  });
+});
+
+describe('the rail of the title screen with groups, badges and kinds', () => {
+  const language = getLang();
+  beforeEach(() => setLang('en'));
+  afterEach(() => setLang(language));
+  const group = (de: string, en: string) => ({ de, en });
+  const versus = group('Gegeneinander', 'Versus');
+  const solo = group('Allein', 'Solo');
+  const page = (id: string, extra: Partial<NonNullable<Extension['page']>> = {}): Extension => ({ id, title: both(id), description: both('x'), page: { hint: both('x'), open: () => ({ build: () => ({}) as HTMLElement, items: [] }), ...extra } });
+  const rail = (extensions: Extension[]) => {
+    const host = new ExtensionHost({ app, extensions });
+    const title = titleState(host);
+    const rows = title.entries('navigation');
+    return { host, title, rows, labels: rows.map(labelOf) };
+  };
+  /** The rows that carry a heading, as the menu decides it from what each row says. */
+  const headings = (rows: MenuItem[]): string[] => {
+    const heads = headedRows(rows.map((row) => ({ group: row.kind === 'action' ? row.group : undefined, hidden: !!row.hidden?.() })));
+    return rows.filter((_, i) => heads[i]).map((row) => `${row.kind === 'action' ? row.group : ''} over ${labelOf(row)}`);
+  };
+  const sectionIn = (id: string, extra: Partial<NonNullable<Extension['section']>> = {}, rest: Partial<Extension> = {}): Extension =>
+    withSection(id, { order: 25, ...extra }, rest);
+
+  it('puts one heading over each run of a group, and the badge after the label of its entry', () => {
+    const { rows, labels } = rail([
+      sectionIn('a', { group: versus, badge: () => ({ de: 'online', en: 'online' }) }),
+      sectionIn('b', { group: versus, order: 26 }),
+      sectionIn('c', { group: solo, order: 27 }),
+      page('p', { order: 28 }),
+    ]);
+    expect(labels).toEqual([LOCAL(), t('launcher.online'), 'a', 'b', 'c', 'p', t('stats.title'), t('common.help'), t('common.settings')]);
+    expect(headings(rows)).toEqual(['Versus over a', 'Solo over c']);
+    const [, , a, b] = rows;
+    expect(a).toMatchObject({ badge: 'online' });
+    expect(b).not.toHaveProperty('badge');
+  });
+
+  it('ends a run at an entry without a group, and starts a heading again after it', () => {
+    const { rows } = rail([sectionIn('a', { group: versus }), page('p', { order: 26 }), sectionIn('b', { group: versus, order: 27 })]);
+    expect(headings(rows)).toEqual(['Versus over a', 'Versus over b']);
+  });
+
+  it('puts the heading over the next entry of a run when the first is out of the rail', () => {
+    let gone = true;
+    const { rows } = rail([sectionIn('a', { group: versus, hidden: () => gone }), sectionIn('b', { group: versus, order: 26 })]);
+    expect(headings(rows)).toEqual(['Versus over b']);
+    gone = false;
+    expect(headings(rows)).toEqual(['Versus over a']);
+  });
+
+  it('gives a page a group too, in the language of the page', () => {
+    setLang('de');
+    const { rows } = rail([page('p', { group: versus })]);
+    expect(rows.find((row) => labelOf(row) === 'p')).toMatchObject({ group: 'Gegeneinander' });
+  });
+
+  it('reads the badge each time the rail is built, and none when it is null', () => {
+    let word: { de: string; en: string } | null = { de: 'neu', en: 'new' };
+    const host = new ExtensionHost({ app, extensions: [sectionIn('a', { badge: () => word })] });
+    const badgeOf = (): unknown => titleState(host).entries('navigation').find((row) => labelOf(row) === 'a')?.['badge' as keyof MenuItem];
+    expect(badgeOf()).toBe('new');
+    word = null;
+    expect(badgeOf()).toBeUndefined();
+    word = { de: 'neu', en: 'newer' };
+    expect(badgeOf()).toBe('newer');
+  });
+
+  it('shows no badge for one that throws or returns anything else, and names a throw once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = (badge: unknown): Extension => sectionIn('a', { badge: badge as never });
+    for (const badge of [() => { throw new Error('boom'); }, () => 'online', () => ({ de: 'x' }), () => 42, () => undefined]) {
+      const row = titleState(new ExtensionHost({ app, extensions: [bad(badge)] })).entries('navigation').find((entry) => labelOf(entry) === 'a');
+      expect(row, 'the section stays').toBeDefined();
+      expect(row).not.toHaveProperty('badge');
+    }
+    expect(error.mock.calls.filter((call) => call.some((arg) => String(arg).includes('boom')))).toHaveLength(1);
+    const host = new ExtensionHost({ app, extensions: [bad(() => { throw new Error('twice'); })] });
+    titleState(host).entries('navigation');
+    titleState(host).entries('navigation');
+    expect(error.mock.calls.filter((call) => call.some((arg) => String(arg).includes('twice')))).toHaveLength(1);
+    error.mockRestore();
+  });
+
+  it('leaves out only the field that is not well formed, and names it once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = new ExtensionHost({ app, extensions: [sectionIn('a', { group: { de: 'Nur', en: '' }, description: { de: 'x' } as never, badge: 'online' as never })] });
+    const title = titleState(host);
+    titleState(host);
+    const row = title.entries('navigation').find((entry) => labelOf(entry) === 'a');
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty('group');
+    expect(row).not.toHaveProperty('badge');
+    const own = title.sections[0];
+    expect(own.panel).not.toHaveProperty('group');
+    expect(own.panel).not.toHaveProperty('description');
+    expect(title.shown(title.cards())).toEqual([]);
+    expect(error.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('Extension a:'))).toHaveLength(1);
+    expect(String(error.mock.calls.find(([message]) => String(message).includes('Extension a:'))?.[0])).toMatch(/group.*description.*badge/);
+    error.mockRestore();
+  });
+
+  it('leaves out the group of a page that has no text in both languages, and keeps the page', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { rows } = rail([page('p', { group: { de: 'Nur', en: '' } })]);
+    expect(rows.find((row) => labelOf(row) === 'p')).not.toHaveProperty('group');
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it('gives each entry the class of its kind, and stands the utilities after the rest, in any order of the extensions', () => {
+    const { host, rows } = rail([page('late', { order: 70 }), sectionIn('a'), page('early', { order: 1 })]);
+    const kinds = rows.map((row) => /launcher__entry--(\w+)/.exec(row.kind === 'action' ? row.className ?? '' : '')?.[1]);
+    expect(kinds).toEqual(['page', 'half', 'half', 'section', 'page', 'utility', 'utility', 'utility']);
+    expect(entriesOf('navigation', host.entries()).map(railKind)).toEqual(kinds);
+    // The pages keep the class they had.
+    expect(rows.filter((row) => row.kind === 'action' && row.className?.includes('launcher__extension-nav'))).toHaveLength(2);
+  });
+
+  it('is styled by kind, never by where an entry stands', () => {
+    const css = readFileSync(new URL('../../src/ui/menu/launcher.css', import.meta.url), 'utf8');
+    const positional = css.split('\n').filter((line) => /\.launcher__nav[^{]*:(nth-child|nth-of-type|first-child|last-child|first-of-type|last-of-type)/.test(line));
+    expect(positional).toEqual([]);
+    for (const kind of ['utility', 'page']) expect(css).toContain(`.launcher__entry--${kind}`);
   });
 });

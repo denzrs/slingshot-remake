@@ -326,9 +326,24 @@ export interface ExtensionSection {
   /**
    * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.section`, 25, when left out: right after Online). The game's
    * own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); entries with the same number stand in the
-   * order of the extensions. A number that is not finite leaves the section out, with a message; the extension stays.
+   * order of the extensions. Statistics, help and settings always stand after the halves, sections and pages, in a smaller style. A number
+   * that is not finite leaves the section out, with a message; the extension stays.
    */
   order?: number;
+  /**
+   * A small heading over the run of entries of the rail that have this same text and stand next to each other (the game's own entries
+   * have none; a `page` may give one too). Without both languages only the heading is left out, with a message on the console. Not shown
+   * on a phone, where the entries stand in a grid.
+   */
+  group?: LocalText;
+  /**
+   * A short word in the mono font after the label in the rail ("online", "new"), in the accent colour: `null` for none. Read each time
+   * the rail is built, so it may follow state. Not a function leaves it out, with a message; a function that throws, or returns anything
+   * but a text in both languages or `null`, shows none (named once on the console).
+   */
+  badge?(): LocalText | null;
+  /** One sentence under the heading over the cards, for what the activity is. Without both languages it is left out, with a message. */
+  description?: LocalText;
   /**
    * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
    * refreshes, so keep it cheap; a throw is named on the console and counts as shown. Left out, the entry is always shown.
@@ -375,11 +390,14 @@ export interface Extension {
     hint: LocalText;
     open(app: App): Screen;
     /**
-     * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.navigation`, 35, when left out: between statistics and help).
+     * Where the entry stands in the rail, smaller first (`EXTENSION_ORDER.navigation`, 35, when left out: after the halves and sections).
      * The game's own entries are 10 (local), 20 (online), 30 (statistics), 50 (help) and 60 (settings); entries with the same number
-     * stand in the order of the extensions. A number that is not finite is refused.
+     * stand in the order of the extensions; among the pages and sections only, as statistics, help and settings always stand last.
+     * A number that is not finite is refused.
      */
     order?: number;
+    /** A small heading over the run of entries of the rail with this same text, as `section.group` (without both languages it is left out, with a message). */
+    group?: LocalText;
     /**
      * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
      * refreshes, so keep it cheap and let it read what it needs; a throw is named on the console and counts as shown. Left out, the entry is always shown.

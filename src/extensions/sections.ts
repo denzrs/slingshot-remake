@@ -1,4 +1,4 @@
-import type { Extension, ExtensionSection } from './types';
+import type { Extension, ExtensionSection, LocalText } from './types';
 
 const bothLanguages = (title: unknown): boolean => {
   const text = title as { de?: unknown; en?: unknown } | null | undefined;
@@ -22,6 +22,32 @@ function placeProblems(places: unknown): string[] {
   });
   return problems;
 }
+
+/**
+ * The optional texts of a section or a page, as far as they are well formed: a `group` or `description` without both languages is left
+ * out, a `badge` that is not a function is left out, each with a sentence in `problems`. The rest of the section stays.
+ */
+export function railTexts(owner: 'section' | 'page', value: unknown): { group?: LocalText; description?: LocalText; badge?: () => unknown; problems: string[] } {
+  const { group, description, badge } = (typeof value === 'object' && value !== null ? value : {}) as { group?: unknown; description?: unknown; badge?: unknown };
+  const problems: string[] = [];
+  const out: { group?: LocalText; description?: LocalText; badge?: () => unknown } = {};
+  if (group !== undefined) {
+    if (bothLanguages(group)) out.group = group as LocalText;
+    else problems.push(`${owner}.group needs both languages and was left out`);
+  }
+  if (owner === 'section' && description !== undefined) {
+    if (bothLanguages(description)) out.description = description as LocalText;
+    else problems.push('section.description needs both languages and was left out');
+  }
+  if (owner === 'section' && badge !== undefined) {
+    if (typeof badge === 'function') out.badge = badge as () => unknown;
+    else problems.push('section.badge must be a function and was left out');
+  }
+  return { ...out, problems };
+}
+
+/** The text of a badge when it is one (both languages, something to show), else null. */
+export const badgeText = (value: unknown): LocalText | null => (bothLanguages(value) ? (value as LocalText) : null);
 
 /** What is wrong with the `section` of an extension, as a sentence each; empty when it is fine or there is none. */
 export function sectionProblems(extension: Extension): string[] {

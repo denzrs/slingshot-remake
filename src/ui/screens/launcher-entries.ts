@@ -28,6 +28,13 @@ export type LauncherSlot = 'navigation' | 'modes' | 'daily' | 'online' | 'tourna
 /** The slots that hold cards rather than the rail: what `launcherCards` can return. */
 export type LauncherCardSlot = Exclude<LauncherSlot, 'navigation'>;
 
+/**
+ * What kind of entry of the rail this is, which decides its look and its place: the halves ("Local", "Online") and the sections of
+ * extensions are the things to play, a page is a door to a screen of an extension, and the utilities (statistics, help, settings) stand
+ * at the foot in a smaller style. Each is drawn in the class `launcher__entry--<kind>`.
+ */
+export type RailKind = 'half' | 'section' | 'page' | 'utility';
+
 /** What an entry may ask of the title screen it stands on. */
 export interface LauncherContext {
   app: App;
@@ -55,6 +62,10 @@ export interface LauncherPanel {
   places: PanelPlace[];
   /** Whether the entry is out of the rail now, as its item says. */
   hidden?(): boolean;
+  /** The line over the heading, with the open place's title after it: the entry's group. */
+  group?: string;
+  /** One sentence under the heading. */
+  description?: string;
 }
 
 /**
@@ -68,9 +79,13 @@ export interface LauncherEntry {
   order: number;
   item(context: LauncherContext): MenuItem;
   panel?: LauncherPanel;
+  /** For an entry of the rail: its kind (a `panel` makes it a section, else a page when left out). */
+  rail?: RailKind;
+  /** For an entry of the rail: the small heading over the run of entries with the same text that stand next to each other. */
+  group?: string;
 }
 
-/** Where the entries of an extension go: a section into the rail right after Online, a page between statistics and help, a mode after the game's own. */
+/** Where the entries of an extension go: a section into the rail right after Online, a page after the sections (statistics, help and settings stand last), a mode after the game's own. */
 export const EXTENSION_ORDER = { section: 25, navigation: 35, modes: 100 } as const;
 
 const local = ({ section }: LauncherContext) => () => section() !== 'local';
@@ -110,11 +125,11 @@ const onlineCard = (id: string, order: number, flow: 'rooms' | 'create' | 'code'
  */
 export const LAUNCHER_ENTRIES: readonly LauncherEntry[] = [
   // The rail on the left.
-  { id: 'local', slot: 'navigation', order: 10, item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.local'), selected: () => c.section() === 'local', run: () => c.choose('local') }) },
-  { id: 'online', slot: 'navigation', order: 20, item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.online'), selected: () => c.section() === 'online', run: () => c.choose('online') }) },
-  { id: 'stats', slot: 'navigation', order: 30, item: (c) => statsItem(c.app, 'navigation', 'launcher__stats-nav') },
-  { id: 'help', slot: 'navigation', order: 50, item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__tutorial-nav', label: t('common.help'), run: () => c.app.menu.push(tutorialScreen(c.app)) }) },
-  { id: 'settings', slot: 'navigation', order: 60, item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__settings-nav', label: t('common.settings'), run: () => openSettings(c.app) }) },
+  { id: 'local', slot: 'navigation', order: 10, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.local'), selected: () => c.section() === 'local', run: () => c.choose('local') }) },
+  { id: 'online', slot: 'navigation', order: 20, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.online'), selected: () => c.section() === 'online', run: () => c.choose('online') }) },
+  { id: 'stats', slot: 'navigation', order: 30, rail: 'utility', item: (c) => statsItem(c.app, 'navigation', 'launcher__stats-nav') },
+  { id: 'help', slot: 'navigation', order: 50, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__tutorial-nav', label: t('common.help'), run: () => c.app.menu.push(tutorialScreen(c.app)) }) },
+  { id: 'settings', slot: 'navigation', order: 60, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__settings-nav', label: t('common.settings'), run: () => openSettings(c.app) }) },
   // The local half: the modes, then the quick game and the daily challenge.
   modeEntry('classic', 10),
   modeEntry('horizon', 20),
@@ -149,10 +164,22 @@ export function resetEntryFilter(): void {
   filter = showAll;
 }
 
-/** The entries of one place: the game's and those of the extensions together, by their order. */
+/** The kind of an entry of the rail: what it says, else a section when it has a panel, else a page. */
+export const railKind = (entry: LauncherEntry): RailKind => entry.rail ?? (entry.panel ? 'section' : 'page');
+
+/** The entries of one place: the game's and those of the extensions together, by their order. The utilities of the rail stand after the rest of it. */
 export function entriesOf(slot: LauncherSlot, extra: readonly LauncherEntry[]): LauncherEntry[] {
-  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && filter(entry)).sort((a, b) => a.order - b.order);
+  const foot = (entry: LauncherEntry): number => (slot === 'navigation' && railKind(entry) === 'utility' ? 1 : 0);
+  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && filter(entry)).sort((a, b) => foot(a) - foot(b) || a.order - b.order);
+}
+
+/** The row of an entry; in the rail it carries the class of its kind (the look goes by kind, never by position) and the group heading it stands under. */
+function rowOf(entry: LauncherEntry, context: LauncherContext): MenuItem {
+  const item = entry.item(context);
+  if (entry.slot !== 'navigation' || item.kind !== 'action') return item;
+  const className = [item.className, `launcher__entry--${railKind(entry)}`].filter(Boolean).join(' ');
+  return { ...item, className, ...(entry.group ? { group: entry.group } : {}) };
 }
 
 export const launcherItems = (slot: LauncherSlot, context: LauncherContext, extra: readonly LauncherEntry[]): MenuItem[] =>
-  entriesOf(slot, extra).map((entry) => entry.item(context));
+  entriesOf(slot, extra).map((entry) => rowOf(entry, context));

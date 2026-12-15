@@ -11,7 +11,7 @@ import { cap, hintText } from '../../platform/input-device';
 import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
 import { entriesOf, launcherItems, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 import { quickGame, quickWaiting } from './launcher-cards';
-import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionToOpen } from './launcher-sections';
+import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionPath, sectionToOpen } from './launcher-sections';
 
 let launcherSection: LauncherSection = 'local';
 /** The place of each section of an extension that has places, as the player left it: remembered like the section itself. */
@@ -41,6 +41,9 @@ export function titleScreen(app: App): Screen {
 /** The modes live on the title screen: choose here, prepare the match next. */
 export function gameTitleScreen(app: App): Screen {
   const sectionTitle = h('h2', null);
+  /** The line over the title of a section of an extension (its group, then the open place) and the sentence under it. */
+  const sectionPathLine = h('p.launcher__section-path', null);
+  const sectionDescription = h('p.launcher__section-description', null);
   const modesWrap = h('div.items.items--row.launcher__modes', { 'data-section': 'modes', role: 'group', 'aria-label': t('launcher.choose') });
   const dailyWrap = h('div.items.launcher__daily', { 'data-section': 'daily' });
   const onlineWrap = h('div.items.items--row.launcher__online', { 'data-section': 'online', role: 'group', 'aria-label': t('launcher.online') });
@@ -66,7 +69,11 @@ export function gameTitleScreen(app: App): Screen {
   );
   placesBar.hidden = true;
   const content = h('div.launcher__content', null,
-    h('div.launcher__section-head', null, sectionTitle, placesBar),
+    h('div.launcher__section-head', null,
+      sectionPathLine,
+      h('div.launcher__section-line', null, sectionTitle, placesBar),
+      sectionDescription,
+    ),
     modesWrap,
     dailyWrap,
     onlineWrap,
@@ -80,6 +87,10 @@ export function gameTitleScreen(app: App): Screen {
     const own = panels.find((p) => p.id === section);
     sectionTitle.textContent = section === 'local' ? t('launcher.choose') : section === 'online' ? t('launcher.online') : own?.panel.title ?? '';
     placesBar.hidden = !own || own.panel.places.length < 2;
+    sectionPathLine.textContent = own ? sectionPath(own.panel, place) : '';
+    sectionPathLine.hidden = !sectionPathLine.textContent;
+    sectionDescription.textContent = own?.panel.description ?? '';
+    sectionDescription.hidden = !sectionDescription.textContent;
     const areas: (readonly [HTMLElement, boolean])[] = [
       [modesWrap, section === 'local'],
       [dailyWrap, section === 'local'],

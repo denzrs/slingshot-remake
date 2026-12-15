@@ -58,7 +58,8 @@
 
 .launcher__body {
   flex: 1 1 auto;
-  min-height: 0;
+  /* A rail taller than the frame (four sections, say) pushes the footer down instead of running over it. */
+  min-height: min-content;
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   gap: clamp(28px, 4vw, 64px);
@@ -94,7 +95,37 @@
   background: linear-gradient(90deg, rgb(255 173 101 / 0.1), transparent);
 }
 
-.launcher__nav .item:nth-child(3) {
+/* The rail is styled by the kind of its entries (`launcher__entry--half|section|page|utility`), never by where they stand. */
+.launcher__nav .item__badge {
+  color: var(--launch-accent);
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.launcher__nav .item:has(.item__badge) { justify-content: flex-start; gap: 10px; }
+
+/* A small heading over a run of entries of one group. */
+.launcher__nav .item-group {
+  margin: 8px 0 -6px 20px;
+  color: var(--bone-dim);
+  font: 400 10px/1.4 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* Statistics, help and settings stand at the foot, smaller and quieter, set off from the entries above them (also when statistics is out of the rail). */
+.launcher__nav .item.launcher__entry--utility {
+  min-height: 36px;
+  padding: 6px 12px 6px 18px;
+  font: 500 14px/1.4 var(--font-body);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.launcher__nav :not(.launcher__entry--utility) + .launcher__entry--utility,
+.launcher__nav :not(.launcher__entry--utility) + .launcher__entry--utility[hidden] + .launcher__entry--utility {
   margin-top: 16px;
 }
 
@@ -113,11 +144,30 @@
 
 .launcher__section-head {
   grid-row: 1;
+  margin: 0 0 12px;
+}
+
+.launcher__section-line {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
-  margin: 0 0 12px;
+}
+
+/* The line over the title of a section of an extension (its group and the open place) and the sentence under it. */
+.launcher__section-path {
+  margin: 0 0 4px;
+  color: var(--bone-dim);
+  font: 10px/1.5 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.launcher__section-description {
+  max-width: 62ch;
+  margin: 6px 0 0;
+  color: var(--bone-dim);
+  font: 400 13px/1.5 var(--font-body);
 }
 
 .launcher__section-head h2,
@@ -991,6 +1041,9 @@
   .launcher__nav { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; }
   .launcher__nav .item { padding: 8px 12px; min-height: 44px; font-size: 23px; }
   .launcher__nav .item__hint { display: none; }
+  /* The entries stand in a grid here: no headings over them, and a badge sits closer to its label. */
+  .launcher__nav .item-group { display: none; }
+  .launcher__nav .item:has(.item__badge) { gap: 6px; }
   .launcher__modes { gap: 10px; }
   .launcher__online { gap: 10px; }
   .launcher__online .item--card { padding: 12px; }
@@ -1010,7 +1063,7 @@
 @media (max-width: 520px) {
   .screen--title { padding: max(28px, env(safe-area-inset-top)) 22px max(18px, env(safe-area-inset-bottom)); }
   .launcher__nav .item { font-size: 20px; white-space: nowrap; }
-  .launcher__nav .item:nth-child(n + 3) { font: 400 12px/1.5 var(--font-body); letter-spacing: 0; text-transform: none; }
+  .launcher__nav .launcher__entry--page { font: 400 12px/1.5 var(--font-body); letter-spacing: 0; text-transform: none; }
   .launcher__content .launcher__section-head > span { display: none; }
   .launcher__places-key { display: none; }
   .launcher__modes { grid-template-columns: minmax(0, 1fr); }
@@ -1114,7 +1167,6 @@
   .launcher .wordmark { font-size: 56px; }
   .launcher__nav { padding-top: 0; gap: 6px; }
   .launcher__nav .item { min-height: 44px; font-size: 22px; }
-  .launcher__nav .item:nth-child(3) { margin-top: 8px; }
   .launcher__foot { min-height: 0; margin-top: 20px; padding-top: 12px; }
 }
 

@@ -1,4 +1,5 @@
 import { rowToRemember } from './menu-focus';
+import { headedRows } from './rail-groups';
 import type { Sound } from '../../platform/audio';
 import { buildControl, type Control } from './controls';
 
@@ -44,7 +45,7 @@ interface Live {
 }
 
 export type MenuItem =
-  | (Placed & { kind: 'action'; label: string; run: () => void; primary?: boolean; className?: string; /** Small second line under the label. */ hint?: string; /** A status line below the hint, refreshed with the rest of the menu. */ status?: () => string; /** Turn the status badge into a separate reset action. */ statusAction?: () => void; statusActionLabel?: string | (() => string); /** Whether the status counts as edits to the row, which light it up in gold; any status does by default. */ modified?: () => boolean; /** A second action beside the status badge, shown while `statusSecondaryVisible` holds. */ statusSecondary?: () => void; statusSecondaryLabel?: string; statusSecondaryVisible?: () => boolean; /** Makes the button a card: a drawing above its label and hint. */ icon?: () => Node; /** Short category above a card's title. */ tag?: string; /** A red badge on a card while `on` holds, which also turns the card's glow red: an anomaly is in play. */ flag?: { label: string; on: () => boolean }; /** Actions revealed inside a card on hover or keyboard focus. */ choices?: { label: string; run: () => void }[]; /** A persistent selection, independent of keyboard focus. */ selected?: () => boolean; /** Keeps conditional actions out of both sight and keyboard focus. */ hidden?: () => boolean; disabled?: boolean | (() => boolean) })
+  | (Placed & { kind: 'action'; label: string; run: () => void; primary?: boolean; className?: string; /** A short word after the label of a rail entry, in the accent colour. */ badge?: string; /** For the rail: a small heading over the run of rows with this same text that stand next to each other. */ group?: string; /** Small second line under the label. */ hint?: string; /** A status line below the hint, refreshed with the rest of the menu. */ status?: () => string; /** Turn the status badge into a separate reset action. */ statusAction?: () => void; statusActionLabel?: string | (() => string); /** Whether the status counts as edits to the row, which light it up in gold; any status does by default. */ modified?: () => boolean; /** A second action beside the status badge, shown while `statusSecondaryVisible` holds. */ statusSecondary?: () => void; statusSecondaryLabel?: string; statusSecondaryVisible?: () => boolean; /** Makes the button a card: a drawing above its label and hint. */ icon?: () => Node; /** Short category above a card's title. */ tag?: string; /** A red badge on a card while `on` holds, which also turns the card's glow red: an anomaly is in play. */ flag?: { label: string; on: () => boolean }; /** Actions revealed inside a card on hover or keyboard focus. */ choices?: { label: string; run: () => void }[]; /** A persistent selection, independent of keyboard focus. */ selected?: () => boolean; /** Keeps conditional actions out of both sight and keyboard focus. */ hidden?: () => boolean; disabled?: boolean | (() => boolean) })
   | (Placed &
       Live & {
         /** Cycles through its options; the arrows at its sides go back and forth. */
@@ -151,6 +152,11 @@ export class Menu {
   private focusables: HTMLElement[] = [];
   private controls: Control[] = [];
   private actionRefresh: (() => void)[] = [];
+  /**
+   * The action rows of each list that has a group heading, from its first grouped row on, in the order they stand: the heading goes on and
+   * off with the run it heads, and a row without a group ends a run.
+   */
+  private groupLists = new Map<HTMLElement, { row: HTMLElement; heading?: HTMLElement; group?: string }[]>();
   /** The last row a finger or the mouse went down on, on the screen on display (an index into `focusables`, or -1). */
   private pressed = -1;
 
@@ -238,7 +244,16 @@ export class Menu {
   refresh(): void {
     for (const control of this.controls) control.refresh();
     for (const refresh of this.actionRefresh) refresh();
+    this.updateGroupHeadings();
     this.current?.update?.();
+  }
+
+  /** Shows the heading over the first visible row of each run of one group, and no other. */
+  private updateGroupHeadings(): void {
+    for (const rows of this.groupLists.values()) {
+      const heads = headedRows(rows.map(({ row, group }) => ({ group, hidden: !!row.hidden })));
+      rows.forEach(({ heading }, index) => { if (heading) heading.hidden = !heads[index]; });
+    }
   }
 
   /** Move from the navigation rail into a screen's choices. */
@@ -413,6 +428,7 @@ export class Menu {
     this.pressed = -1;
     this.controls = [];
     this.actionRefresh = [];
+    this.groupLists.clear();
     const env = { sound: this.sound, changed: () => this.refresh() };
     const firstFocusable: number[] = [];
 
@@ -458,6 +474,7 @@ export class Menu {
           b.append(Object.assign(document.createElement('span'), { className: 'item__title', textContent: item.label }));
         } else {
           b.textContent = item.label;
+          if (item.badge) b.append(Object.assign(document.createElement('span'), { className: 'item__badge', textContent: item.badge }));
         }
         const isDisabled = (): boolean => typeof item.disabled === 'function' ? item.disabled() : !!item.disabled;
         const refresh = (): void => {
@@ -592,7 +609,13 @@ export class Menu {
         row = control.el;
       }
       const home = item.section ? el.querySelector<HTMLElement>(`[data-section="${item.section}"]`) : null;
-      (home ?? list).append(row);
+      const container = home ?? list;
+      if (item.kind === 'action' && (item.group || this.groupLists.has(container))) {
+        const heading = item.group ? Object.assign(document.createElement('p'), { className: 'item-group', textContent: item.group, hidden: true }) : undefined;
+        if (heading) container.append(heading);
+        this.groupLists.set(container, [...(this.groupLists.get(container) ?? []), { row, heading, group: item.group }]);
+      }
+      container.append(row);
       this.focusables.push(...(rowFocusables ?? [row]));
     }
 
