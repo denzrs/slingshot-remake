@@ -1,5 +1,5 @@
 import { SCORING } from '../../sim/config';
-import { t } from '../../platform/i18n';
+import { fmtNum, t } from '../../platform/i18n';
 import type { MarkKind, Match } from '../../game';
 import { markName, visibleMarks } from '../../game/markLegend';
 import { MARK_COLORS, markIcon } from '../../render/mark-art';
@@ -40,7 +40,7 @@ export function marksLegend(match: Match): HTMLElement | null {
   return h('aside.pause-marks', { 'aria-label': t('marks.title') },
     h('p.ranking-label', null, t('marks.title')),
     h('ul.mark-legend', null, ...marks.map(({ kind, on }) => {
-      const where = on.map((card) => (card.own ? t('marks.yours') : `${card.name}${kind === 'comeback' ? '' : kind === 'lastPlace' ? ` ×${SCORING.LAST_PLACE_HIT}` : ` +${card.points}`}`)).join(' · ');
+      const where = on.map((card) => (card.own ? t('marks.yours') : `${card.name}${kind === 'comeback' ? '' : kind === 'lastPlace' ? ` ×${fmtNum(SCORING.LAST_PLACE_HIT)}` : ` +${card.points}`}`)).join(' · ');
       return h('li.mark-legend__item', null,
         h('div.mark-legend__icon', null, markIcon(kind, 26)),
         h('div', null,

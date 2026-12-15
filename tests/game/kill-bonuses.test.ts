@@ -62,6 +62,15 @@ describe('extras', () => {
     expect(pointsOf(paid[0], 'bounty')).toBe(bountyPoints(1500));
   });
 
+  it('pay a bounty by the lead over the second to a killer who left the game with the shot in the air', () => {
+    const { m, paid } = field(3);
+    m.players[0].score = 500;
+    m.players[1].score = 2000;
+    m.players[2].score = 1200;
+    shoot(m, 0, 1, () => Object.assign(m.players[0], { alive: false, left: true }));
+    expect(pointsOf(paid[0], 'bounty')).toBe(bountyPoints(800));
+  });
+
   it('pay three quarters of the hit on the ship alone in last place', () => {
     const { m } = field(3);
     m.players[0].score = 2000;

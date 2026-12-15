@@ -130,12 +130,12 @@ export class KillLedger {
     // The bounty is the leader's lead over the shooter; the stands, who shoot nobody, see the lead over the second.
     const [leader, second] = standings;
     if (leader?.id === victim && second && leader.score > second.score) {
-      const shooter = killer === null ? second : standings.find((s) => s.id === killer);
-      if (shooter) add('bounty', bountyPoints(leader.score - shooter.score));
+      // A shooter who left the game with the shot in the air is not in the race: theirs is the lead over the second, as for the stands.
+      const shooter = (killer !== null && standings.find((s) => s.id === killer)) || second;
+      add('bounty', bountyPoints(leader.score - shooter.score));
     }
-    const last = standings.at(-1)!;
     const victimScore = standings.find((s) => s.id === victim)?.score;
-    if (killer !== null && standings.length >= 3 && last.id === killer && last.score < standings.at(-2)!.score && victimScore !== undefined) add('underdog', underdogPoints(victimScore - last.score));
+    if (killer !== null && standings.length >= 3 && aloneLast(standings) === killer && victimScore !== undefined) add('underdog', underdogPoints(victimScore - standings.at(-1)!.score));
     // Revenge on the one who shot you down last round — double on one who did it the last few rounds running.
     if (killer !== null && shotDownBy(killer, victim, 1)) add('revenge', SCORING.REVENGE * pay * (shotDownBy(killer, victim, SCORING.DOMINATION_ROUNDS) ? 2 : 1));
     if (killer !== null && shotDownBy(victim, killer, SCORING.DOMINATION_ROUNDS - 1)) add('domination', SCORING.DOMINATION * pay);
@@ -162,8 +162,7 @@ export class KillLedger {
 
   /** The ship that was alone in last place as the round began: winning the round from there pays a comeback. */
   comebackCandidate(): number | null {
-    const field = this.deps.players().filter((p) => !p.left).sort((a, b) => (this.roundScores[a.id] ?? 0) - (this.roundScores[b.id] ?? 0));
-    return field.length >= 2 && (this.roundScores[field[0].id] ?? 0) < (this.roundScores[field[1].id] ?? 0) ? field[0].id : null;
+    return aloneLast(this.standings((p) => this.roundScores[p.id] ?? 0));
   }
 
   /** What the guests read their marks from (see `MarkState`). */

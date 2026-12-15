@@ -172,7 +172,7 @@ describe('marks on the cards', () => {
     roundBegan(m);
     m.viewer = 0;
     const legend = visibleMarks(m);
-    expect(legend.map((entry) => entry.kind)).toEqual(['bounty', 'shutdown', 'comeback', 'revenge', 'underdog', 'firstBlood', 'opener']);
+    expect(legend.map((entry) => entry.kind)).toEqual(['shutdown', 'comeback', 'bounty', 'revenge', 'underdog', 'firstBlood', 'opener']);
     expect(legend.find((entry) => entry.kind === 'bounty')!.on).toEqual([{ id: 1, name: m.players[1].name, points: bountyPoints(2500), own: false }]);
     expect(legend.find((entry) => entry.kind === 'underdog')!.on.map((card) => card.id)).toEqual([1, 2, 3]);
     expect(legend.find((entry) => entry.kind === 'opener')!.on[0]).toMatchObject({ id: 0, own: true });
