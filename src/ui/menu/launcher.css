@@ -133,6 +133,41 @@
   font: 10px/1.5 var(--font-mono);
 }
 
+/* The switch between the places of a section of an extension: the tabs of the online lobby's pager, in the head of the content area. */
+.launcher__places {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.launcher__places[hidden] { display: none; }
+
+.launcher__places-key {
+  color: var(--bone-dim);
+  font: 10px/1.5 var(--font-mono);
+  white-space: nowrap;
+}
+
+.launcher__places-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.launcher__places-tabs .item {
+  min-height: 0;
+  padding: 6px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--bone-dim);
+  font: 700 12px/1.4 var(--font-body);
+  text-transform: none;
+}
+
+.launcher__places-tabs .item.is-selected {
+  border-bottom-color: var(--p2);
+  color: var(--p2);
+}
+
 .launcher__modes,
 .briefing__cards {
   display: grid;
@@ -977,6 +1012,7 @@
   .launcher__nav .item { font-size: 20px; white-space: nowrap; }
   .launcher__nav .item:nth-child(n + 3) { font: 400 12px/1.5 var(--font-body); letter-spacing: 0; text-transform: none; }
   .launcher__content .launcher__section-head > span { display: none; }
+  .launcher__places-key { display: none; }
   .launcher__modes { grid-template-columns: minmax(0, 1fr); }
   .launcher__modes > * { grid-column: auto; }
   .launcher__online { grid-template-columns: minmax(0, 1fr); gap: 10px; }

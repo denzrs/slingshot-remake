@@ -337,8 +337,24 @@ export interface ExtensionSection {
   /**
    * The cards, built each time the title screen is built: read texts with `pick(text)` here, not once, so the screen follows a change
    * of language. Cards of kind `action` with an `icon` (`modeArt`) and a `hint` look like the game's own mode cards; the `section` of each is set by
-   * the title screen. A throw leaves the area empty and is named once on the console.
+   * the title screen. A throw leaves the area empty and is named once on the console. Give `items` or `places`, not both.
    */
+  items?(app: App): MenuItem[];
+  /**
+   * The cards in several places, with a switch in the head of the content area (the keys Q and E, and the arrows while the focus is on
+   * the switch, move between them; the place the player left is remembered with the section). Needs at least one place, each with
+   * an `id` of its own and a title in both languages; with one place there is no switch. Give `items` or `places`, not both.
+   */
+  places?: ExtensionSectionPlace[];
+}
+
+/** One place of a section (`ExtensionSection.places`): a short title in the switch, and the cards that stand there. */
+export interface ExtensionSectionPlace {
+  /** Not empty, and not used by another place of the section: it is the key under which the chosen place is remembered. */
+  id: string;
+  /** The text in the switch. */
+  title: LocalText;
+  /** The cards of this place, built each time the title screen is built, as `ExtensionSection.items` is. */
   items(app: App): MenuItem[];
 }
 
