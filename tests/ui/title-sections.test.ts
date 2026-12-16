@@ -35,16 +35,18 @@ type Listener = (event: unknown) => void;
 let keys: Listener[] = [];
 
 /** The real title screen on a fake document: the screen the menu is given, and what a key pressed on it does. */
-function open(extensions: Extension[]): { screen: Screen; press: (key: string) => void; shown: () => string[]; selected: () => string[]; focused: { section: string; options?: FocusOptions }[] } {
+function open(extensions: Extension[]): { screen: Screen; press: (key: string) => void; shown: () => string[]; selected: () => string[]; focused: { section: string; options?: FocusOptions }[]; pushed: (() => Screen)[] } {
   const focused: { section: string; options?: FocusOptions }[] = [];
+  const pushed: (() => Screen)[] = [];
   const app = {
-    settings: { ...DEFAULT_SETTINGS }, today: () => '2026-12-15', tournamentHint: () => '', extraEntries: new ExtensionHost({ app: {} as App, extensions }).entries(),
-    menu: { refresh: () => undefined, focusSection: (section: string, options?: FocusOptions) => { focused.push({ section, options }); } },
+    settings: { ...DEFAULT_SETTINGS }, today: () => '2026-12-15', tournamentHint: () => '', extraEntries: new ExtensionHost({ app: { menu: { push: (screen: () => Screen) => { pushed.push(screen); } } } as unknown as App, extensions }).entries(),
+    menu: { refresh: () => undefined, push: (screen: () => Screen) => { pushed.push(screen); }, focusSection: (section: string, options?: FocusOptions) => { focused.push({ section, options }); } },
   } as unknown as App;
   const screen = gameTitleScreen(app);
   return {
     screen,
     focused,
+    pushed,
     // The listener is the one the screen put on the document.
     press: (key) => { for (const listener of keys) listener({ key, altKey: false, ctrlKey: false, metaKey: false, target: Object.assign(new (globalThis as unknown as { Element: new () => object }).Element(), { closest: () => null }), preventDefault: () => undefined, stopPropagation: () => undefined }); },
     shown: () => screen.items.filter((item) => !item.hidden?.() && item.section !== 'navigation' && item.section !== 'language' && item.section !== 'places' && !String(item.section).endsWith('mobile')).map(labelOf),
@@ -143,6 +145,106 @@ describe('the title screen with a section of two places', () => {
     expect(title.selected()).toEqual(['Arena']);
     title.screen.onEscape?.();
     expect(title.selected()).toEqual([t('launcher.local')]);
+  });
+
+  describe('the strips under the cards of a place', () => {
+    const strip = (label: string): MenuItem => ({ kind: 'action', label, hint: 'h', icon: () => document.createElement('span') as never, run: () => undefined });
+    const arcade = (extra: Partial<NonNullable<NonNullable<Extension['section']>['places']>[number]> = {}, section: Record<string, unknown> = {}): Extension => ({
+      id: 'strip-ext', title: both('strip-ext'), description: both('x'),
+      section: {
+        title: both('Arena'),
+        places: [
+          { id: 'local', title: { de: 'Lokal', en: 'Local' }, items: () => [card('m1'), card('m2'), card('m3')], strips: () => [strip('quick')], ...extra },
+          { id: 'online', title: { de: 'Online', en: 'Online' }, items: () => [card('o1'), card('o2'), card('o3')], strips: () => [strip('tournament')] },
+        ],
+        ...section,
+      },
+    });
+    const inArea = (title: ReturnType<typeof open>, area: string): string[] => title.screen.items.filter((item) => item.section === area && !item.hidden?.()).map(labelOf);
+    const all = (node: FakeElement | string, className: string): FakeElement[] =>
+      typeof node === 'string' ? [] : [...(node.classList.contains(className) ? [node] : []), ...node.children.flatMap((child) => all(child, className))];
+    const start = (extension: Extension) => {
+      vi.stubGlobal('getComputedStyle', () => ({ height: '0' }));
+      const title = open([extension]);
+      title.screen.onEscape?.();
+      const root = title.screen.build() as unknown as FakeElement;
+      title.screen.update?.();
+      const choose = title.screen.items.find((item) => labelOf(item) === 'Arena');
+      if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+      choose.run();
+      // The place the last visit left on is remembered: come in on the first.
+      if (inArea(title, 'ext:strip-ext/online').length) title.press('e');
+      return { title, root };
+    };
+
+    it('shows a row of three cards and one strip under it, and switching the place switches the strips', () => {
+      const { title } = start(arcade());
+      expect(inArea(title, 'ext:strip-ext/local')).toEqual(['m1', 'm2', 'm3']);
+      expect(inArea(title, 'strips:ext:strip-ext/local')).toEqual(['quick']);
+      expect(inArea(title, 'strips:ext:strip-ext/online')).toEqual([]);
+      title.press('e');
+      expect(inArea(title, 'ext:strip-ext/online')).toEqual(['o1', 'o2', 'o3']);
+      expect(inArea(title, 'strips:ext:strip-ext/online')).toEqual(['tournament']);
+      expect(inArea(title, 'strips:ext:strip-ext/local')).toEqual([]);
+      // The strips are none of the cards: three stay a row of three, a third each.
+      expect(title.shown().filter((label) => label !== 'tournament')).toEqual(['o1', 'o2', 'o3']);
+    });
+
+    it('has a row for the strips of each place right under its cards, drawn as the game draws its own, and shows it with its place', () => {
+      const { title, root } = start(arcade());
+      const wraps = all(root, 'launcher__strips');
+      expect(wraps.map((wrap) => wrap.attributes.get('data-section'))).toEqual(['strips:ext:strip-ext/local', 'strips:ext:strip-ext/online']);
+      expect(wraps.every((wrap) => wrap.classList.contains('launcher__daily'))).toBe(true);
+      const [content] = all(root, 'launcher__content');
+      const areas = content.children.filter((child): child is FakeElement => typeof child !== 'string').map((child) => child.attributes.get('data-section'));
+      expect(areas.slice(areas.indexOf('ext:strip-ext/local'), areas.indexOf('ext:strip-ext/local') + 2)).toEqual(['ext:strip-ext/local', 'strips:ext:strip-ext/local']);
+      // The menu puts the rows in; a row with a strip in it is shown while its place is open, and one without is not.
+      for (const wrap of wraps) wrap.append(new FakeElement('button'));
+      title.screen.update?.();
+      expect(wraps.map((wrap) => wrap.hidden)).toEqual([false, true]);
+      title.press('e');
+      title.screen.update?.();
+      expect(wraps.map((wrap) => wrap.hidden)).toEqual([true, false]);
+      expect(wraps[0].children).toHaveLength(1);
+      expect(wraps[0].children.map((child) => (typeof child === 'string' ? child : child.style['--span']))).toEqual(['6']);
+    });
+
+    it('lets each strip take half the width when there are two, and keeps the strips a row of their own for a place without cards beside them', () => {
+      const { title, root } = start(arcade({ strips: () => [strip('a'), strip('b')] }));
+      const [wrap] = all(root, 'launcher__strips');
+      wrap.append(new FakeElement('button'), new FakeElement('button'));
+      title.screen.update?.();
+      expect(wrap.children.map((child) => (typeof child === 'string' ? child : child.style['--span']))).toEqual(['3', '3']);
+    });
+
+    it('has no row of strips for a place that gives none, and leaves the game\'s own halves as they were', () => {
+      const { title, root } = start(arcade({ strips: undefined }));
+      expect(inArea(title, 'strips:ext:strip-ext/local')).toEqual([]);
+      const [local] = all(root, 'launcher__strips');
+      expect(local.hidden).toBe(true);
+      const halves = ['launcher__daily', 'launcher__tournament'].flatMap((name) => all(root, name)).filter((wrap) => !wrap.classList.contains('launcher__strips'));
+      expect(halves.map((wrap) => wrap.attributes.get('data-section'))).toEqual(['daily', 'tournament']);
+    });
+
+    it('names a strips that is no function once on the console, leaves the strips out and keeps the cards', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { title } = start(arcade({ strips: 'no' as never }));
+      expect(inArea(title, 'ext:strip-ext/local')).toEqual(['m1', 'm2', 'm3']);
+      expect(inArea(title, 'strips:ext:strip-ext/local')).toEqual([]);
+      title.press('e');
+      expect(inArea(title, 'strips:ext:strip-ext/online')).toEqual(['tournament']);
+      expect(error.mock.calls.filter((call) => String(call[0]).includes('strips must be a function'))).toHaveLength(1);
+      error.mockRestore();
+    });
+
+    it('names a strips that throws once, leaves its row empty and keeps the cards', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { title } = start(arcade({ strips: () => { throw new Error('boom-strips'); } }));
+      expect(inArea(title, 'ext:strip-ext/local')).toEqual(['m1', 'm2', 'm3']);
+      expect(inArea(title, 'strips:ext:strip-ext/local')).toEqual([]);
+      expect(error.mock.calls.filter((call) => String(call[0]).includes('strips of its place'))).toHaveLength(1);
+      error.mockRestore();
+    });
   });
 
   describe('the head of the content area', () => {
@@ -360,6 +462,86 @@ describe('the title screen of a phone when the rail has groups', () => {
     isPhone(true);
     const title = open([section('a', 'Versus'), section('b', null)]);
     expect(tabs(title).map(labelOf)).toEqual(['Versus', 'b']);
+  });
+
+  describe('with a group of pages', () => {
+    const page = (id: string, group: string | null, extra: Partial<NonNullable<Extension['page']>> = {}): Extension => ({
+      id, title: both(id), description: both('x'),
+      page: { hint: both('x'), open: vi.fn(() => ({ build: () => document.createElement('div'), items: [] }) as Screen), ...(group ? { group: both(group) } : {}), ...extra },
+    });
+    const classesOf = (node: FakeElement | string): string[] => (typeof node === 'string' ? [] : [node.className, ...node.children.flatMap(classesOf)]);
+    const selected = (title: ReturnType<typeof open>) => tabs(title).map((tab) => tab.kind === 'action' && tab.selected?.());
+    // What a visit leaves open is remembered; the next test comes in on a rail that has no group of pages.
+    afterEach(() => { open([section('a', 'Versus')]).screen.onEscape?.(); });
+
+    it('has a tab for each group of pages alone, after the groups of sections: the third opens the page', () => {
+      isPhone(true);
+      const kit = page('p', 'Kit');
+      const title = open([section('a', 'Versus'), section('c', 'Solo'), kit]);
+      expect(tabs(title).map(labelOf)).toEqual(['Versus', 'Solo', 'Kit']);
+      expect(tabs(title).every((tab) => !tab.hidden?.())).toBe(true);
+      press(tabs(title)[2]);
+      expect(title.pushed).toHaveLength(1);
+      title.pushed[0]();
+      expect(kit.page!.open).toHaveBeenCalledTimes(1);
+      // A page that is the only one of its group opens and leaves the title screen as it was: the open section is still marked, and no row stands for the page.
+      expect(selected(title)).toEqual([true, false, false]);
+      expect(rail(title, true)).toEqual(['a']);
+    });
+
+    it('leaves a page of a group of sections in the row of its group, and a page without a group in every row', () => {
+      isPhone(true);
+      const title = open([section('a', 'Versus'), section('c', 'Solo'), page('p', 'Versus'), page('q', null), page('r', 'Kit')]);
+      expect(tabs(title).map(labelOf)).toEqual(['Versus', 'Solo', 'Kit']);
+      expect(rail(title, true)).toEqual(['a', 'p', 'q']);
+      press(tabs(title)[1]);
+      expect(rail(title, true)).toEqual(['c', 'q']);
+      // The page of the group of pages has no row on its own while it is not open.
+      expect(rail(title, false)).toEqual(['a', 'c', 'p', 'q', 'r']);
+    });
+
+    it('shows the row of the pages of a group with several, with the first open, and the tab marked, until a section is chosen', () => {
+      isPhone(true);
+      const first = page('p1', 'Kit');
+      const title = open([section('a', 'Versus'), first, page('p2', 'Kit'), page('q', null)]);
+      expect(tabs(title).map(labelOf)).toEqual(['Versus', 'Kit']);
+      press(tabs(title)[1]);
+      title.pushed[0]();
+      expect(first.page!.open).toHaveBeenCalledTimes(1);
+      expect(selected(title)).toEqual([false, true]);
+      expect(rail(title, true)).toEqual(['p1', 'p2', 'q']);
+      // Closing the page brings the title screen back as it stands: built anew, still on the group of pages, and Escape leaves it.
+      const again = open([section('a', 'Versus'), first, page('p2', 'Kit'), page('q', null)]);
+      expect(selected(again)).toEqual([false, true]);
+      expect(rail(again, true)).toEqual(['p1', 'p2', 'q']);
+      expect(classesOf(again.screen.build() as unknown as FakeElement).some((name) => name.includes('launcher--pages'))).toBe(true);
+      again.screen.onEscape?.();
+      expect(selected(again)).toEqual([true, false]);
+      expect(rail(again, true)).toEqual(['a', 'q']);
+      expect(classesOf(again.screen.build() as unknown as FakeElement).some((name) => name.includes('launcher--pages'))).toBe(false);
+    });
+
+    it('goes back to the sections from the row of pages by the tab of a section, the open one included', () => {
+      isPhone(true);
+      const extensions = [section('a', 'Versus'), page('p1', 'Kit'), page('p2', 'Kit')];
+      const title = open(extensions);
+      press(tabs(title)[1]);
+      expect(selected(title)).toEqual([false, true]);
+      press(tabs(title)[0]);
+      expect(selected(title)).toEqual([true, false]);
+      expect(rail(title, true)).toEqual(['a']);
+    });
+
+    it('takes the picture of its first page that gives one for the tab', () => {
+      isPhone(true);
+      const svg = { nodeType: 1 } as unknown as SVGElement;
+      const title = open([section('a', 'Versus'), page('p1', 'Kit'), page('p2', 'Kit', { icon: () => svg })]);
+      const [, kit] = tabs(title);
+      expect(kit.kind === 'action' && kit.icon?.()).toBe(svg);
+      press(kit);
+      title.pushed[0]();
+      press(tabs(title)[0]);
+    });
   });
 
   it('is the grid of today, with no tab bar, when no entry has a group', () => {

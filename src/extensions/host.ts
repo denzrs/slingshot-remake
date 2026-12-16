@@ -32,7 +32,7 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
-import { badgeText, elementOf, railTexts, sectionProblems } from './sections';
+import { badgeText, elementOf, railTexts, stripProblems, sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
 import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
 
@@ -264,13 +264,14 @@ export class ExtensionHost {
       const { page, mode } = extension;
       const label = localized(extension.title, lang);
       if (page) {
-        const { group } = this.railTextsOf(extension, 'page', page);
+        const { group, icon } = this.railTextsOf(extension, 'page', page);
         entries.push({
           id: extension.id,
           slot: 'navigation',
           order: page.order ?? EXTENSION_ORDER.navigation,
           rail: 'page',
           ...(group ? { group: localized(group, lang) } : {}),
+          ...(icon ? { icon: () => this.iconOf(extension, 'page', icon) } : {}),
           item: () => ({
             kind: 'action', section: 'navigation', className: 'launcher__extension-nav', label,
             ...(page.hidden ? { hidden: () => this.pageHidden(extension, page.hidden!) } : {}),
@@ -291,7 +292,7 @@ export class ExtensionHost {
           order: section.order ?? EXTENSION_ORDER.section,
           rail: 'section',
           ...(groupText ? { group: groupText } : {}),
-          ...(icon ? { icon: () => this.iconOf(extension, icon) } : {}),
+          ...(icon ? { icon: () => this.iconOf(extension, 'section', icon) } : {}),
           item: (context) => {
             // Read each time the rail is built, so it may follow state.
             const word = badge ? this.badgeOf(extension, badge, lang) : null;
@@ -370,12 +371,12 @@ export class ExtensionHost {
     }
   }
 
-  /** The picture of a section's group now; an `icon` that throws or returns anything but an element shows none (a throw is named once). */
-  private iconOf(extension: Extension, icon: () => unknown): Node | null {
+  /** The picture of a section's or page's group now; an `icon` that throws or returns anything but an element shows none (a throw is named once). */
+  private iconOf(extension: Extension, owner: 'section' | 'page', icon: () => unknown): Node | null {
     try {
       return elementOf(icon());
     } catch (error) {
-      const key = `${extension.id}:section-icon`;
+      const key = `${extension.id}:${owner}-icon`;
       if (!this.failedSections.has(key)) {
         this.failedSections.add(key);
         report(extension, error);
@@ -416,26 +417,42 @@ export class ExtensionHost {
 
   /** The places of an extension's section: those it names, or one without a title or id when it has only `items`. */
   private sectionPlaces(extension: Extension, section: NonNullable<Extension['section']>, lang: string): PanelPlace[] {
+    this.noteStripProblems(extension, section);
     if (section.places) {
       return section.places.map((place) => ({
         id: place.id,
         title: localized(place.title, lang),
-        items: () => this.sectionItems(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, place.items),
+        items: () => this.sectionItems(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, 'items', place.items),
+        ...(typeof place.strips === 'function' ? { strips: () => this.sectionItems(extension, `${extension.id}:${place.id}:strips`, `its place "${place.id}"`, 'strips', place.strips!) } : {}),
       }));
     }
-    return [{ id: '', title: '', items: () => this.sectionItems(extension, extension.id, 'its section', section.items!) }];
+    return [{
+      id: '', title: '',
+      items: () => this.sectionItems(extension, extension.id, 'its section', 'items', section.items!),
+      ...(typeof section.strips === 'function' ? { strips: () => this.sectionItems(extension, `${extension.id}:strips`, 'its section', 'strips', section.strips!) } : {}),
+    }];
   }
 
-  /** The cards of an extension's section or place; `items` that throws or returns no list leaves the area empty and is named once. */
-  private sectionItems(extension: Extension, key: string, where: string, items: (app: App) => MenuItem[]): MenuItem[] {
+  /** Names once on the console the `strips` of a section that were left out for not being well formed; the section and its cards stay. */
+  private noteStripProblems(extension: Extension, section: NonNullable<Extension['section']>): void {
+    const problems = stripProblems(section);
+    const key = `${extension.id}:strip-problems`;
+    if (problems.length && !this.failedSections.has(key)) {
+      this.failedSections.add(key);
+      console.error(`Extension ${extension.id}: ${problems.join('; ')}.`);
+    }
+  }
+
+  /** The cards (or strips) of an extension's section or place; `items` that throws or returns no list leaves the area empty and is named once. */
+  private sectionItems(extension: Extension, key: string, where: string, what: 'items' | 'strips', items: (app: App) => MenuItem[]): MenuItem[] {
     try {
-      const cards: unknown = items(this.options.app);
-      if (!Array.isArray(cards)) throw new TypeError('section.items did not return a list');
-      return cards as MenuItem[];
+      const rows: unknown = items(this.options.app);
+      if (!Array.isArray(rows)) throw new TypeError(`section.${what} did not return a list`);
+      return rows as MenuItem[];
     } catch (error) {
       if (!this.failedSections.has(key)) {
         this.failedSections.add(key);
-        console.error(`Extension ${extension.id}: the cards of ${where} could not be built, the area stays empty:`, error);
+        console.error(`Extension ${extension.id}: the ${what === 'items' ? 'cards' : 'strips'} of ${where} could not be built, the area stays empty:`, error);
       }
       return [];
     }

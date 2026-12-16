@@ -25,13 +25,37 @@ describe('the tabs of a phone for the rail', () => {
     expect(tabs.flatMap((tab) => tab.entries)).toEqual(['a']);
   });
 
-  it('put a page into the tab of its group, and leave a page that has no group or no section in its group to every tab', () => {
-    const rail = [entry('a', 'section', 'Versus'), entry('p', 'page', 'Versus'), entry('c', 'section', 'Solo'), entry('q', 'page'), entry('r', 'page', 'Lone'), ...UTILITIES];
+  it('put a page into the tab of its group, and leave a page that has no group to every tab', () => {
+    const rail = [entry('a', 'section', 'Versus'), entry('p', 'page', 'Versus'), entry('c', 'section', 'Solo'), entry('q', 'page'), ...UTILITIES];
     const tabs = railTabs(rail);
     expect(tabs.map((tab) => tab.entries)).toEqual([['a', 'p'], ['c']]);
+    expect(tabs.map((tab) => tab.pages)).toEqual([false, false]);
     const shownWhile = (open: string) => rail.filter((e) => entryShown(tabs, e, open)).map((e) => e.id);
-    expect(shownWhile('a')).toEqual(['a', 'p', 'q', 'r', 'stats', 'help', 'settings']);
-    expect(shownWhile('c')).toEqual(['c', 'q', 'r', 'stats', 'help', 'settings']);
+    expect(shownWhile('a')).toEqual(['a', 'p', 'q', 'stats', 'help', 'settings']);
+    expect(shownWhile('c')).toEqual(['c', 'q', 'stats', 'help', 'settings']);
+  });
+
+  it('make a tab of its own of a group that holds pages only, where its first page stands in the rail, and open its first page', () => {
+    const rail = [entry('a', 'section', 'Versus'), entry('r', 'page', 'Kit'), entry('c', 'section', 'Solo'), entry('s', 'page', 'Kit'), entry('q', 'page'), ...UTILITIES];
+    const tabs = railTabs(rail);
+    expect(tabs.map((tab) => [tab.title, tab.entries, tab.target, tab.pages])).toEqual([['Versus', ['a'], 'a', false], ['Kit', ['r', 's'], 'r', true], ['Solo', ['c'], 'c', false]]);
+    const shownWhile = (open: string) => rail.filter((e) => entryShown(tabs, e, open)).map((e) => e.id);
+    // While the group of pages is open (its first page stands for it), its pages are the row; a page without a group stays in every row.
+    expect(shownWhile('r')).toEqual(['r', 's', 'q', 'stats', 'help', 'settings']);
+    expect(shownWhile('a')).toEqual(['a', 'q', 'stats', 'help', 'settings']);
+  });
+
+  it('give a group of pages the picture of its first page that gives one, and a group of sections and pages the first of either', () => {
+    const first = () => null;
+    const second = () => null;
+    const tabs = railTabs([entry('r', 'page', 'Kit'), entry('s', 'page', 'Kit', { icon: first }), entry('t', 'page', 'Kit', { icon: second }), entry('a', 'section', 'Versus'), entry('p', 'page', 'Versus', { icon: second })]);
+    expect(tabs.map((tab) => tab.icon)).toEqual([first, second]);
+  });
+
+  it('fall back to the first tab with cards, not a group of pages, when the open entry is in none', () => {
+    const rail = [entry('r', 'page', 'Kit'), entry('a', 'section', 'Versus')];
+    const tabs = railTabs(rail);
+    expect(rail.map((e) => entryShown(tabs, e, 'gone'))).toEqual([false, true]);
   });
 
   it('take the picture of the first entry of a group that gives one', () => {

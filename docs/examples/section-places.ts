@@ -10,8 +10,8 @@ function groupIcon(): SVGElement {
 
 /**
  * A section with two places: a rail entry whose content area has a switch in its head, "Local" and "Online" here, each place with cards of its own.
- * The cards are the game's own, taken from the title screen with `launcherCards`: the three modes and the quick game and daily challenge on one
- * place, the online cards and the tournament on the other. Q and E (and the arrows, while the focus is on the switch) move between the places.
+ * The cards are the game's own, taken from the title screen with `launcherCards`: the three modes with the quick game as a strip under them on one
+ * place, the online cards with the tournament as a strip under them on the other. Q and E (and the arrows, while the focus is on the switch) move between the places.
  *
  * It also shows what a rail with several sections can say: a `group` (a small heading over the entries that share it), a `badge` (a short word
  * after the label), an `icon` (the picture of its group on a phone's tab bar), and a `description` (a sentence under the title, with the line "Group / Place" over it that follows the open place).
@@ -31,13 +31,16 @@ export default defineExtension({
       {
         id: 'local',
         title: { de: 'Lokal', en: 'Local' },
-        items: (app) => [...launcherCards(app, 'modes'), ...launcherCards(app, 'daily')],
+        // Three cards in a row, and under them the quick game as one long strip: `strips` is drawn as the game's own "Local" half draws its second row.
+        items: (app) => launcherCards(app, 'modes'),
+        strips: (app) => launcherCards(app, 'daily', ['quick']),
       },
       {
         id: 'online',
         title: { de: 'Online', en: 'Online' },
-        // One card of a place by its id: the daily challenge, without the quick game beside it.
-        items: (app) => [...launcherCards(app, 'online'), ...launcherCards(app, 'daily', ['daily']), ...launcherCards(app, 'tournament')],
+        items: (app) => launcherCards(app, 'online'),
+        // One strip, the whole width, as the tournament stands under the game's own online cards.
+        strips: (app) => launcherCards(app, 'tournament'),
       },
     ],
   },

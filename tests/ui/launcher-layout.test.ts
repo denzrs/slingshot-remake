@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardSpans, compactRail, GRID_COLUMNS, placeSpans } from '../../src/ui/screens/launcher-layout';
+import { cardSpans, compactRail, GRID_COLUMNS, placeSpans, stripSpans } from '../../src/ui/screens/launcher-layout';
 
 /** The cards of each row, as the grid lays them out from the left. */
 function rowsOf(spans: number[]): number[][] {
@@ -72,5 +72,23 @@ describe('the size of the rail', () => {
   it('is the size it has always had for the halves and the utilities', () => {
     expect(compactRail([entry(), entry(), entry(undefined, true)])).toBe(false);
     expect(compactRail([])).toBe(false);
+  });
+});
+
+describe('the strips under the cards of a place', () => {
+  it('fill the width: one takes all of it, two take half each', () => {
+    expect(stripSpans(1)).toEqual([GRID_COLUMNS]);
+    expect(stripSpans(2)).toEqual([GRID_COLUMNS / 2, GRID_COLUMNS / 2]);
+    expect(stripSpans(0)).toEqual([]);
+  });
+
+  it('share the rows evenly beyond that, each row filling the width', () => {
+    expect(rowsOf(stripSpans(3)).map((row) => row.length)).toEqual([2, 1]);
+    expect(rowsOf(stripSpans(5)).map((row) => row.length)).toEqual([2, 2, 1]);
+    for (let count = 1; count <= 12; count++) for (const row of rowsOf(stripSpans(count))) expect(row.reduce((sum, span) => sum + span, 0)).toBe(GRID_COLUMNS);
+  });
+
+  it('leave the cards of the place as they were', () => {
+    expect(placeSpans(3)).toEqual([2, 2, 2]);
   });
 });

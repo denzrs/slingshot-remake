@@ -363,6 +363,15 @@ export interface ExtensionSection {
    */
   items?(app: App): MenuItem[];
   /**
+   * A second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the
+   * left, side by side and filling the width (one takes the whole width, two take half each). Called when `items` is, with the same rules for
+   * the rows (`launcherCards(app, 'daily')` and `'tournament'` return the game's own). The strips do not count for the layout of the cards:
+   * three cards stay a row of three. The focus goes down from the cards into the strips. For a section with `places`, give `strips` on each
+   * place; one here is left out then. Not a function leaves the strips out, named once on the console; one that throws, or returns anything but a list, leaves
+   * the strip row empty and is named once.
+   */
+  strips?(app: App): MenuItem[];
+  /**
    * The cards in several places, with a switch in the head of the content area (the keys Q and E, and the arrows while the focus is on
    * the switch, move between them; the place the player left is remembered with the section). Needs at least one place, each with
    * an `id` of its own and a title in both languages; with one place there is no switch. Give `items` or `places`, not both.
@@ -378,6 +387,8 @@ export interface ExtensionSectionPlace {
   title: LocalText;
   /** The cards of this place, built each time the title screen is built, as `ExtensionSection.items` is. */
   items(app: App): MenuItem[];
+  /** The strips under the cards of this place, as `ExtensionSection.strips` has them. */
+  strips?(app: App): MenuItem[];
 }
 
 export interface Extension {
@@ -405,6 +416,11 @@ export interface Extension {
     order?: number;
     /** A small heading over the run of entries of the rail with this same text, as `section.group` (without both languages it is left out, with a message). */
     group?: LocalText;
+    /**
+     * The picture of the page's group on the tab bar of a phone, as `section.icon` is: an SVG element, built each time the title screen is built. A
+     * group that holds only pages is a tab of its own; the first entry of a group that gives an icon names it. Not a function leaves only the icon out, with a message.
+     */
+    icon?(): SVGElement;
     /**
      * Whether the entry is left out of the rail right now (for example while the game is offline). Asked each time the title screen
      * refreshes, so keep it cheap and let it read what it needs; a throw is named on the console and counts as shown. Left out, the entry is always shown.

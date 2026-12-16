@@ -37,6 +37,12 @@ export function railPlace(rail: readonly LauncherEntry[], section: LauncherSecti
 /** The `[data-section]` that holds the cards of a place of a section; a section of one place (id `''`) is named by the section alone. */
 export const placeArea = (section: LauncherSection, place: string): string => (place ? `${section}/${place}` : section);
 
+/**
+ * The `[data-section]` that holds the strips of a place: a row of its own under the cards. It starts with `strips:`, which no area of cards does
+ * (those start with `local`, `online` or `ext:`), so a place with any id cannot take another's.
+ */
+export const stripArea = (section: LauncherSection, place: string): string => `strips:${placeArea(section, place)}`;
+
 /** The `[data-section]` that holds the first cards of a section: where the focus goes when it is chosen. */
 export const firstCards = (section: LauncherSection, place = ''): string => (section === 'local' ? 'modes' : placeArea(section, place));
 
@@ -75,6 +81,16 @@ export const sectionCards = (panels: readonly SectionPanel[], open: () => Launch
       place.items().map((item): MenuItem => ({
         ...item,
         section: placeArea(id, place.id),
+        hidden: () => open() !== id || placeToOpen(placeOf(id), panel.places) !== place.id || (item.hidden?.() ?? false),
+      }))));
+
+/** The strips of every place of every section, each put into the area of its place (`section` is set here) and shown only while its place is open, as the cards are. */
+export const sectionStrips = (panels: readonly SectionPanel[], open: () => LauncherSection, placeOf: PlaceOf = () => undefined): MenuItem[] =>
+  panels.flatMap(({ id, panel }) =>
+    panel.places.flatMap((place) =>
+      (place.strips?.() ?? []).map((item): MenuItem => ({
+        ...item,
+        section: stripArea(id, place.id),
         hidden: () => open() !== id || placeToOpen(placeOf(id), panel.places) !== place.id || (item.hidden?.() ?? false),
       }))));
 

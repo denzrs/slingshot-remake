@@ -430,6 +430,13 @@
 
 .launcher__daily[hidden] { display: none; }
 
+/*
+ * The strips of a place of a section of an extension are this row too (their cards are drawn by the rules below), on six columns so that one
+ * strip fills the width and two take half each; the title screen sets the span of each (launcher-layout.ts).
+ */
+.launcher__strips { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.launcher__strips > * { grid-column: span var(--span, 3); }
+
 .launcher__daily .item--card {
   display: grid;
   grid-template-columns: 60px minmax(0, 1fr);
@@ -1125,6 +1132,8 @@
   .launcher__tabs .item.is-selected { color: var(--launch-accent); background: rgb(255 173 101 / 0.1); }
   .launcher--grouped .launcher__nav { display: flex; flex-direction: row; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; }
   .launcher--grouped .launcher__nav .item { flex: 0 0 calc((100% - 16px) / 3); scroll-snap-align: start; }
+  /* A group of pages is open: its pages are the row at the top, and there are no cards under it. */
+  .launcher--pages .launcher__content { display: none; }
   .launcher__nav .item:has(.item__badge) { gap: 6px; }
   .launcher__modes { gap: 10px; }
   .launcher__online { gap: 10px; }
@@ -1169,6 +1178,7 @@
   .launcher__section-head h2 { font-size: 20px; }
   .launcher__section-head > span { font-size: 8px; }
   .launcher__daily { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .launcher__strips > * { grid-column: auto; }
   .launcher__daily .item--card { padding: 12px; gap: 4px 10px; }
   .launcher__daily .item__title { font-size: 20px; }
   .launcher__daily .item__hint { font-size: 10px; }

@@ -52,6 +52,8 @@ export interface PanelPlace {
   title: string;
   /** The cards, built once for each build of the title screen; the title screen sets their `section`. */
   items(): MenuItem[];
+  /** The strips under the cards, laid out like the game's quick game and tournament rows; built once for each build of the title screen. */
+  strips?(): MenuItem[];
 }
 
 /** What an entry of the rail shows in the content area while it is chosen, when it is a section of its own rather than a page. */

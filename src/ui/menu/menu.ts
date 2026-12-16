@@ -374,7 +374,7 @@ export class Menu {
 
     if (this.focusInDirection(from, key)) return true;
 
-    if (key === 'ArrowLeft' && (section === 'modes' || section === 'daily' || section === 'online' || section?.startsWith('ext:'))) {
+    if (key === 'ArrowLeft' && (section === 'modes' || section === 'daily' || section === 'online' || section?.startsWith('ext:') || section?.startsWith('strips:'))) {
       const selectedTab = this.focusables.find((el) =>
         el.parentElement?.dataset.section === 'navigation' && el.getAttribute('aria-pressed') === 'true' && this.isVisible(el),
       );
