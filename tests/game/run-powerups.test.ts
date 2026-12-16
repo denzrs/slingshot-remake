@@ -87,4 +87,29 @@ describe('power-ups in a run', () => {
     plain.commit();
     expect(plain.volley?.shots.some((s) => s.plasma)).toBe(false);
   });
+
+  it('splits once a flight: a splitter taken by a shot that has split waits for the next shot', () => {
+    const match = started(['splitter']);
+    match.pilot.angle = 0;
+    match.pilot.power = 80;
+    match.commit();
+    for (let i = 0; i < 30; i++) match.update(1 / 60);
+    match.commit();
+    const shots = match.volley!.shots.length;
+    expect(shots).toBe(3);
+    expect(match.pilot.powerUp).toBeNull();
+    // One of the forks flies through a second splitter: it is held, not ready, and the fire key splits nothing more.
+    const { x, y } = match.volley!.shots[0].shot;
+    match.pickups.push({ id: 99, kind: 'splitter', x, y, born: 0 });
+    match.update(1 / 60);
+    expect(match.pilot.powerUp).toBe('splitter');
+    expect(match.pilot.armed).toBe(false);
+    match.commit();
+    expect(match.volley!.shots.length).toBe(shots);
+    // The next shot takes it along, ready to split.
+    for (let i = 0; i < 60 * 60 && match.phase === 'flying'; i++) match.update(1 / 60);
+    expect(match.phase).toBe('aiming');
+    match.commit();
+    expect(match.pilot.armed).toBe(true);
+  });
 });
