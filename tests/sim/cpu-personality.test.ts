@@ -80,6 +80,29 @@ describe('CPU personalities', () => {
     expect(passes('easy', true)).toBe(0);
   });
 
+  it('Einstein takes the kill that pays most, Kepler any', () => {
+    // Two enemies as easy to hit as each other, either side of the shooter.
+    const world = emptyWorld([[640, 400], [340, 400], [940, 400]]);
+    const victims = (level: 'easy' | 'hard', targetValues?: number[]): number[] => {
+      const hit = [0, 0, 0];
+      for (let seed = 1; seed <= 12; seed++) {
+        const planned: CpuDecision['searched'][] = [];
+        planShotNow(world, 0, { rules, level, attempt: 0, fixedPower: null, rng: createRng(seed), targetValues, onDecision: (d) => { planned.push(d.searched); } });
+        const aim = planned[0];
+        const end = aim && simulateShot(world, 0, aim.angle, aim.power, rules).end;
+        if (end?.kind === 'ship') hit[end.ship]++;
+      }
+      return hit;
+    };
+    // A bounty on seat 2: Einstein goes for it every time.
+    expect(victims('hard', [0, 0, 400])).toEqual([0, 0, 12]);
+    // Seat 1 alone in last place, a hit on it pays less: Einstein leaves it.
+    expect(victims('hard', [0, -250, 0])).toEqual([0, 0, 12]);
+    // Kepler takes whichever hit it finds.
+    const lazy = victims('easy', [0, 0, 400]);
+    expect(lazy[1]).toBeGreaterThan(0);
+  });
+
   it('Newton resents wasted power on a hit', () => {
     // Both enemies can be hit straight on; the frugal level's cost prefers the cheaper launch.
     const world = emptyWorld([[100, 400], [600, 400], [1180, 400]]);

@@ -26,6 +26,8 @@ export interface CpuDeskDeps {
   round(): number;
   /** Who this CPU holds a grudge against (the kill ledger knows), or null. */
   grudgeOf(id: number): number | null;
+  /** What a kill of each ship pays this CPU beyond a plain hit, in points, by seat (the kill ledger knows). */
+  targetValues(id: number): number[];
 }
 
 /** Swing a CPU's ship towards its chosen aim like a player would. True once it's there. */
@@ -199,6 +201,7 @@ export class CpuDesk {
         rider,
         pickups,
         grudgeTarget: deps.grudgeOf(id),
+        targetValues: deps.targetValues(id),
         // A CPU holding a teleport, a plasma shot or a power-up of an extension that decides for itself also wants to know whether it found a hitting shot at all.
         ...(logDecisions || options.onCpuDecision || (deps.powerUps() && (p.powerUp === 'teleport' || p.powerUp === 'plasma' || decidesRider))
           ? {

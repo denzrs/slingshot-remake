@@ -174,6 +174,7 @@ export abstract class Match {
     mode: () => this.mode,
     round: () => this.round,
     grudgeOf: (id) => this.ledger.grudgeOf(id),
+    targetValues: (id) => this.ledger.targetValues(id),
   });
   private listeners: ((e: GameEvent) => void)[] = [];
   private disposeListeners: (() => void)[] = [];

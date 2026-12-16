@@ -168,6 +168,17 @@ export class KillLedger {
     return this.deps.players().flatMap((p) => (p.left ? [] : [{ id: p.id, score: score(p) }])).sort((a, b) => b.score - a.score);
   }
 
+  /**
+   * What a kill of each ship would pay `shooter` beyond a plain hit, in points, by seat: the extras its card is marked with, less what a
+   * hit on the ship alone in last place is cut by. A CPU that counts points aims by it. 0 for itself, its teammates and while the cards are
+   * closed; a comeback is the victim's to lose, not the shooter's to win, so it counts for nothing.
+   */
+  targetValues(shooter: number): number[] {
+    const cut = -(1 - SCORING.LAST_PLACE_HIT) * SCORING.BASE * this.deps.payFactor();
+    return this.marksFor(shooter).map((marks, ship) =>
+      ship === shooter ? 0 : marks.reduce((sum, m) => sum + (m.kind === 'lastPlace' ? cut : m.kind === 'comeback' ? 0 : m.points), 0));
+  }
+
   /** The ship that was alone in last place as the round began: winning the round from there pays a comeback. */
   comebackCandidate(): number | null {
     return aloneLast(this.standings((p) => this.roundScores[p.id] ?? 0));
