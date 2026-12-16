@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SEATS, SEAT_CEILING } from '../../src/sim/config';
-import { dangerColor, PALETTES, seatColor, setPalette, teamColor } from '../../src/data/palette';
+import { addedPalettes, choosePalette, dangerColor, PALETTES, registerPalette, seatColor, setPalette, teamColor } from '../../src/data/palette';
 
 /** Colour-vision simulation (Machado et al. 2009, full severity) and a distance in Oklab, scaled by 100. */
 const KINDS = {
@@ -32,14 +32,17 @@ function apart(a: string, b: string): number {
 
 const closest = (colors: readonly string[]): number => Math.min(...colors.flatMap((a, i) => colors.slice(i + 1).map((b) => apart(a, b))));
 
-afterEach(() => setPalette('standard'));
+afterEach(() => {
+  choosePalette(null);
+  setPalette('standard');
+});
 
 describe('the colour-blind palette', () => {
   const { players, teams, danger } = PALETTES.colorblind;
 
-  it('has a colour for every seat and three teams of three shades', () => {
+  it('has a colour for every seat and five teams of three shades', () => {
     expect(players).toHaveLength(DEFAULT_SEATS);
-    expect(teams).toHaveLength(3);
+    expect(teams).toHaveLength(5);
     for (const family of teams) expect(family).toHaveLength(3);
   });
 
@@ -48,7 +51,9 @@ describe('the colour-blind palette', () => {
   });
 
   it('keeps the teams apart, and the shades within a team too', () => {
-    expect(closest(teams.flat())).toBeGreaterThan(8);
+    expect(closest(teams.slice(0, 3).flat())).toBeGreaterThan(8);
+    // Five families of three shades crowd the colours a colour-blind player tells apart; they still stay clear of each other.
+    expect(closest(teams.flat())).toBeGreaterThan(6);
   });
 
   it('is better than the standard palette, where two seats are almost one colour to a deuteranope', () => {
@@ -71,6 +76,35 @@ describe('seatColor, teamColor and dangerColor', () => {
     expect(seatColor(DEFAULT_SEATS - 1)).toBe(PALETTES.standard.players[DEFAULT_SEATS - 1]);
     expect(seatColor(DEFAULT_SEATS)).not.toBe(seatColor(0));
     expect(teamColor(0, 3)).not.toBe(teamColor(0, 0));
+  });
+
+  it('tell five teams apart, and the fourth and fifth from the first three, in both palettes', () => {
+    for (const name of ['standard', 'colorblind'] as const) {
+      setPalette(name);
+      expect(PALETTES[name].teams).toHaveLength(5);
+      for (const shade of [0, 1, 2]) {
+        const colours = [0, 1, 2, 3, 4].map((team) => teamColor(team, shade));
+        expect(new Set(colours).size).toBe(5);
+      }
+      expect(teamColor(3)).not.toBe(teamColor(0));
+      expect(teamColor(4)).not.toBe(teamColor(3));
+      expect(teamColor(3)).toBe(PALETTES[name].teams[3][0]);
+      expect(teamColor(4, 1)).toBe(PALETTES[name].teams[4][1]);
+    }
+  });
+
+  it('give an added palette of three families the first three of its own and the game\'s own for the fourth and fifth', () => {
+    const own = [['#101010', '#202020', '#303030'], ['#401010', '#502020', '#603030'], ['#104010', '#205020', '#306030']];
+    expect(registerPalette('my-ext:three', { players: [...PALETTES.standard.players], teams: own, danger: '#ff0000' })).toEqual([]);
+    expect(addedPalettes()).toContain('my-ext:three');
+    expect(choosePalette('my-ext:three')).toBe(true);
+    expect(teamColor(1)).toBe(own[1][0]);
+    expect(teamColor(3)).toBe(PALETTES.standard.teams[3][0]);
+    expect(teamColor(4, 2)).toBe(PALETTES.standard.teams[4][2]);
+    expect(new Set([0, 1, 2, 3, 4].map((team) => teamColor(team))).size).toBe(5);
+    // The colour-blind setting still wins over a chosen palette.
+    setPalette('colorblind');
+    expect(teamColor(3)).toBe(PALETTES.colorblind.teams[3][0]);
   });
 
   it('keep ten seats, and five members of a team, apart in both palettes', () => {

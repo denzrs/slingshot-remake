@@ -55,6 +55,13 @@
   .menu-page--crew .team-roster.has-teams .slot-card--empty .slot-card__plus { font-size: 30px; }
   .menu-page--crew .team-roster.has-teams .slot-card--empty .item__title { font-size: 19px; }
   .menu-page--crew .team-roster.has-teams .slot-card--empty .slot-card__choices { inset: 8px 12px 8px 120px; }
+  /* In a column as narrow as four or five teams make it, the number stands over the invitation instead of beside it. */
+  @container (max-width: 240px) {
+    .menu-page--crew .team-roster.has-teams .slot-card--empty { flex-direction: column; gap: 2px; min-height: 68px; padding: 26px 8px 8px; }
+    .menu-page--crew .team-roster.has-teams .slot-card--empty > .item__tag { top: 8px; left: 10px; transform: none; }
+    .menu-page--crew .team-roster.has-teams .slot-card--empty .item__hint { display: none; }
+    .menu-page--crew .team-roster.has-teams .slot-card--empty .slot-card__choices { inset: 26px 8px 8px; }
+  }
 }
 }
 

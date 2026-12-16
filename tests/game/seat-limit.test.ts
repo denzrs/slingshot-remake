@@ -81,6 +81,21 @@ describe('the seat limit', () => {
     expect(fitSeats(ten).seats).toHaveLength(6);
   });
 
+  it('keeps a saved count of four or five teams only while the seats hold two ships a team', () => {
+    const saved = (teamMode: number) => setPlatform({ storage: memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ seats: ['human', 'easy', 'easy', 'easy'], teamMode }) }) });
+    saved(4);
+    expect(loadSettings().teamMode).toBe(0);
+    setSeatLimit(8);
+    expect(loadSettings().teamMode).toBe(4);
+    saved(5);
+    expect(loadSettings().teamMode).toBe(0);
+    setSeatLimit(10);
+    expect(loadSettings().teamMode).toBe(5);
+    saved(3);
+    setSeatLimit(DEFAULT_SEATS);
+    expect(loadSettings().teamMode).toBe(3);
+  });
+
   it('deals ten ships into two teams of five', () => {
     setSeatLimit(10);
     const s = crew(['human', 'easy', 'easy', 'easy', 'easy', 'easy', 'easy', 'easy', 'easy', 'easy'], { teamMode: 2 });
@@ -90,6 +105,33 @@ describe('the seat limit', () => {
     expect(teams!.filter((team) => team === 0)).toHaveLength(5);
     expect(teams!.filter((team) => team === 1)).toHaveLength(5);
   });
+});
+
+describe('a team match of five teams of two', () => {
+  it('deals the ships out evenly and gives the turn to every team in turn', () => {
+    setSeatLimit(10);
+    const seats: Seat[] = Array.from({ length: 10 }, () => 'easy');
+    const s = crew(seats, { teamMode: 5, rounds: 1, maxPlanets: 4, powerUps: false });
+    balanceTeams(s);
+    expect(s.seatTeams).toEqual([0, 1, 2, 3, 4, 0, 1, 2, 3, 4]);
+    const match = createMatch('classic', s, { seats, seed: 11, deterministicCpu: true, teams: seatTeamsFor(s, activeSeats(s)) ?? undefined });
+    expect(match.teamMode).toBe(5);
+    expect(new Set(match.players.map((p) => p.team))).toEqual(new Set([0, 1, 2, 3, 4]));
+    // The first turn was given when the match was made; the rest arrive as events.
+    const turns: number[] = [match.players[match.current].team!];
+    match.on((event) => {
+      if (event.type === 'turn') turns.push(match.players[event.player].team!);
+    });
+    const DT = 1 / 60;
+    for (let updates = 0; turns.length < 11 && match.phase !== 'gameOver' && updates < 200_000; updates++) {
+      match.update(DT);
+      if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();
+    }
+    // A round opens with the first team, and the turn goes round all five before it comes back.
+    expect(turns.slice(0, 5)).toEqual([0, 1, 2, 3, 4]);
+    expect(turns.length).toBeGreaterThanOrEqual(10);
+    expect(turns.slice(5, 10)).toEqual([0, 1, 2, 3, 4]);
+  }, 60_000);
 });
 
 describe('a 5v5 team match of CPUs', () => {
