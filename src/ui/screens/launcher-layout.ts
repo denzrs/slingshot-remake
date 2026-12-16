@@ -23,3 +23,24 @@ export function cardSpans(count: number, perRow = CARDS_PER_ROW): number[] {
   }
   return spans;
 }
+
+/**
+ * How many grid columns each of `count` cards of a place of a section takes. Like the game's own rows, except that one or two cards take half
+ * the row each instead of a third: a row that is short is not left a third or two thirds empty. Three and more are `cardSpans`.
+ */
+export function placeSpans(count: number): number[] {
+  return count > 0 && count < CARDS_PER_ROW ? Array.from({ length: count }, () => GRID_COLUMNS / 2) : cardSpans(count);
+}
+
+/** More entries than this (not counting the utilities at the foot) make the rail compact, whether or not it has groups. */
+export const COMPACT_RAIL_ENTRIES = 4;
+
+/**
+ * Whether the rail is set in the compact size: when it has groups, or more entries than `COMPACT_RAIL_ENTRIES`, so that it fits a laptop's
+ * window with the wordmark above it. The utilities (statistics, help, settings) count for neither. A rail of the halves alone, or of a section
+ * or two without groups, keeps the size the game has always had.
+ */
+export function compactRail(rail: readonly { group?: unknown; utility: boolean }[]): boolean {
+  const entries = rail.filter((entry) => !entry.utility);
+  return entries.some((entry) => !!entry.group) || entries.length > COMPACT_RAIL_ENTRIES;
+}

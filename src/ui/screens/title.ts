@@ -8,7 +8,7 @@ import { languageItem, openSettings } from './settings';
 import { prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
 import { cap, hintText } from '../../platform/input-device';
-import { CARDS_PER_ROW, cardSpans, GRID_COLUMNS } from './launcher-layout';
+import { CARDS_PER_ROW, cardSpans, compactRail, GRID_COLUMNS, placeSpans } from './launcher-layout';
 import { entriesOf, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 import { entryShown, railTabs, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
@@ -109,8 +109,8 @@ export function gameTitleScreen(app: App): Screen {
     }
   };
   /** The cards fill their rows evenly however many there are; a second row also gets smaller pictures. */
-  const layoutCards = (wrap: HTMLElement): boolean => {
-    const spans = cardSpans(wrap.children.length);
+  const layoutCards = (wrap: HTMLElement, spansOf: (count: number) => number[] = cardSpans): boolean => {
+    const spans = spansOf(wrap.children.length);
     spans.forEach((span, i) => {
       const card = wrap.children[i] as HTMLElement;
       card.style.setProperty('--span', String(span));
@@ -122,7 +122,8 @@ export function gameTitleScreen(app: App): Screen {
     return dense;
   };
   const update = (): void => {
-    const dense = [modesWrap, ...panels.flatMap((p) => p.wraps.map((w) => w.wrap))].map(layoutCards).some(Boolean);
+    // The places of a section lay one or two cards half a row wide each; the game's own halves keep a third.
+    const dense = [layoutCards(modesWrap), ...panels.flatMap((p) => p.wraps.map((w) => layoutCards(w.wrap, placeSpans)))].some(Boolean);
     modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
     // Measure every section at the current width and reserve the tallest. This keeps the
     // footer anchored even on short viewports where the content itself cannot fill the shell.
@@ -148,7 +149,8 @@ export function gameTitleScreen(app: App): Screen {
     if (section !== launcherSection) enter(railPlace(rail, section) > railPlace(rail, launcherSection) ? 'next' : 'previous');
     launcherSection = section;
     app.menu.refresh();
-    if (focusCards) app.menu.focusSection(firstCards(section, placeOf(section)));
+    // Without scrolling: the screen stays where it is, so the wordmark does not leave the window on every choice.
+    if (focusCards) app.menu.focusSection(firstCards(section, placeOf(section)), { preventScroll: true });
   };
   /** Moves a section to one of its places; the focus goes to that place's button in the switch, so the keys go on working from there. */
   const choosePlace = (section: LauncherSection, place: string, direction?: 'next' | 'previous'): void => {
@@ -198,6 +200,7 @@ export function gameTitleScreen(app: App): Screen {
   });
   const tabs = railTabs(tabEntries);
   const grouped = (): boolean => tabs.length > 0 && onPhone();
+  const compact = compactRail(rail.map((entry) => ({ group: entry.group, utility: railKind(entry) === 'utility' })));
   const railItems = railRows.map((row, index): MenuItem =>
     row.kind !== 'action' || !tabs.length ? row : { ...row, hidden: () => (row.hidden?.() ?? false) || (grouped() && !entryShown(tabs, tabEntries[index], launcherSection)) });
   const tabItems = tabs.map((tab): MenuItem => {
@@ -231,7 +234,7 @@ export function gameTitleScreen(app: App): Screen {
     build: () => h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
       // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
       ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
-      h(tabs.length ? 'div.launcher.launcher--grouped' : 'div.launcher', null,
+      h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${compact ? '.launcher--compact' : ''}`, null,
         h('header.launcher__head', null,
           h('div.launcher__brand', null,
             h('h1.wordmark', { id: 'wordmark' }, 'Slingshot'),
