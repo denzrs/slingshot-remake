@@ -10,7 +10,10 @@ import { COLORS, TEAMS } from '../sim/config';
 export interface Palette {
   /** One per seat. */
   players: readonly string[];
-  /** One family per team: its colour, then a lighter and a darker shade for the other members. */
+  /**
+   * One family per team: its colour, then a lighter and a darker shade for the other members. A game plays up to five
+   * teams; a palette that holds fewer (an added one needs three) takes the game's own families for the teams after its last.
+   */
   teams: readonly (readonly string[])[];
   /** The colour of a target drone, and of whatever stands in for a ship that has none. */
   danger: string;
@@ -21,7 +24,8 @@ const STANDARD: Palette = { players: COLORS.players, teams: TEAMS, danger: COLOR
 /**
  * For colour-blind players. Chosen and checked by `tests/data/palette.test.ts`: every pair stays apart for normal
  * sight and for each of the three kinds of colour blindness, mostly by lightness and the blue–yellow axis, which
- * all of them keep.
+ * all of them keep. The first three teams were chosen first and keep their colours; the fourth and fifth, which a game with eight or
+ * ten seats can deal, sit among them as far apart as fifteen shades allow.
  */
 const COLORBLIND: Palette = {
   players: ['#e1ac6e', '#9eb5f8', '#eef171', '#7370fa', '#93fef7', '#a86fa3'],
@@ -29,6 +33,8 @@ const COLORBLIND: Palette = {
     ['#5496ed', '#81b6fe', '#3577cc'],
     ['#bdd144', '#def088', '#9eb110'],
     ['#cd7288', '#e498a8', '#ac546a'],
+    ['#c3e7f4', '#f3fafc', '#90d3eb'],
+    ['#fa7a77', '#f9bcbb', '#f83f3c'],
   ],
   danger: '#e54533',
 };
@@ -59,12 +65,15 @@ function resolve(): Palette {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+/** The families a palette must bring: the first three teams. A game with more seats plays up to five, and a palette with only three takes the game's own for the fourth and fifth. */
+const TEAM_FAMILIES = 3;
+
 /** What is wrong with a palette, in words; empty when the game can use it. */
 export function paletteProblems(palette: Palette): string[] {
   const problems: string[] = [];
   const { players, teams, danger } = palette;
   if (players.length !== STANDARD.players.length) problems.push(`It needs ${STANDARD.players.length} player colours, not ${players.length}.`);
-  if (teams.length < STANDARD.teams.length) problems.push(`It needs ${STANDARD.teams.length} teams.`);
+  if (teams.length < TEAM_FAMILIES) problems.push(`It needs ${TEAM_FAMILIES} teams.`);
   if (teams.some((family) => family.length < 3)) problems.push('Each team needs three shades.');
   const colours = [...players, ...teams.flat(), danger];
   if (colours.some((colour) => !HEX.test(colour))) problems.push('Every colour is written as #rrggbb.');
@@ -128,7 +137,7 @@ export function seatColor(seat: number): string {
 export function teamColor(team: number, shade = 0): string {
   // The colour-blind palette is chosen to keep teams apart; a tournament's own colours do not replace it.
   const own = current === STANDARD ? ownTeams?.[team] : undefined;
-  const family = own ?? current.teams[team];
+  const family = own ?? current.teams[team] ?? STANDARD.teams[team];
   const base = family[shade % family.length];
   return shade < family.length ? base : round(base, Math.floor(shade / family.length));
 }

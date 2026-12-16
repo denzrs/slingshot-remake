@@ -68,7 +68,7 @@ export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
 export type { AnyGameMode } from '../sim/modes';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).
 export type { RuleKey } from './types';
-export { openPlayers, type PlayersOptions } from '../ui/screens/players';
+export { openPlayers, type PlayersOptions, type TeamCount } from '../ui/screens/players';
 // The player's choice about the online features, for a page that opens the lobby (see "A lobby for your mode" in docs/extensions.md):
 // `onlineItem(app, row)` is a row greyed while online is off that asks on selection and runs after a yes; `requireOnline(app, run)` is the same
 // for a `run` of your own; `onlineAllowed()` only reads the choice.

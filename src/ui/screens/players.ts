@@ -2,32 +2,43 @@ import { seatLimit } from '../../sim/config';
 import { cpuLevelChoices, cpuLevelHint, cpuLevelKnown, cpuLevelName, type CpuLevel } from '../../sim/cpu-levels';
 import { seatColor } from '../../data/palette';
 import { t, tn } from '../../platform/i18n';
-import { activeSeats, addSeat, balanceTeams, fitSeats, MIN_SEATS, removeSeat, type Seat } from '../../data/settings';
+import { activeSeats, addSeat, balanceTeams, fitSeats, MIN_SEATS, playableTeamCounts, removeSeat, type Seat, type TeamCount } from '../../data/settings';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuGroup, menuPage } from '../menu/menu-page';
 import { teamRoster } from '../room/team-roster';
 import type { App } from './app';
 import { hintText } from '../../platform/input-device';
 
+export type { TeamCount };
+
 /** What a caller may change about the crew page. */
 export interface PlayersOptions {
   /**
-   * The team counts the page offers next to free for all, which is always there. Left out, an empty list, or a list
-   * with no 2 or 3 in it: both 2 and 3.
+   * The team counts the page offers next to free for all, which is always there. Left out, an empty list, or a list with
+   * no count the seat limit allows: every count the seat limit allows (2 and 3; 4 while it is at least 8, 5 while it is at
+   * least 10). A count asked for that it does not allow is left out.
+   *
+   * `false`: a page for a match without teams. No row for free for all or teams, one roster without team columns, the crew
+   * drawn as free for all whatever the game's `teamMode` holds; neither `teamMode` nor `seatTeams` is changed.
    */
-  teams?: readonly (2 | 3)[];
+  teams?: readonly TeamCount[] | false;
 }
 
-const ALL_TEAM_COUNTS: readonly number[] = [2, 3];
-
-/** The team counts a page offers: the ones asked for that a match can play, in order, or all of them. */
+/** The team counts a page offers: the ones asked for that a match can play, in order, or all of them. Empty when the page has no teams. */
 function offeredTeams(options?: PlayersOptions): number[] {
-  const asked = ALL_TEAM_COUNTS.filter((n) => options?.teams?.includes(n as 2 | 3));
-  return asked.length ? asked : [...ALL_TEAM_COUNTS];
+  if (options?.teams === false) return [];
+  const playable: readonly number[] = playableTeamCounts();
+  const asked = playable.filter((n) => (options?.teams as readonly number[] | undefined)?.includes(n));
+  return asked.length ? asked : [...playable];
 }
 
 function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number[]): Screen {
   const s = fitSeats(app.settings);
+  // A page without teams (`teams: false`) draws the crew as free for all and never reads or writes the player's team setup.
+  const teamed = teams.length > 0;
+  const mode = (): number => (teamed ? s.teamMode : 0);
+  /** Where the seats start among the page's rows: after the team choice, when there is one. */
+  const first = teamed ? 1 : 0;
   const seats = activeSeats(s);
   // The game's levels, those of the extensions that are on, and any level a seat holds that this build lacks (a saved game's: it stays until the player picks another).
   const held = s.seats.filter((seat): seat is CpuLevel => seat !== 'human' && seat !== 'off' && !cpuLevelKnown(seat));
@@ -38,7 +49,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
   const board = teamRoster(t('briefing.crew'));
   const slots = Array.from({ length: seatLimit() }, (_, i) => h('div.crew-slot', { 'data-section': `seat-${i}` }));
 
-  const mode: MenuItem = {
+  const modeRow: MenuItem = {
     kind: 'segmented',
     section: 'mode',
     label: t('players.mode'),
@@ -76,7 +87,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
         if (!removeSeat(s, i)) return;
         app.settingsChanged();
         // The removed ship becomes an empty slot in the same position.
-        app.menu.rebuild(1 + i);
+        app.menu.rebuild(first + i);
       },
     },
   });
@@ -98,11 +109,16 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     const team = board.teamOf(String(i));
     const remembered = lastCpuBySeat.get(i);
     const cpu = remembered && remembered !== 'human' && remembered !== 'off' ? remembered : 'medium';
-    if (addSeat(s, flier === 'human' ? 'human' : cpu, i) === null) return;
+    // Without teams the seat takes no team: `addSeat` would deal it to the smallest one.
+    const kept = s.teamMode;
+    if (!teamed) s.teamMode = 0;
+    const added = addSeat(s, flier === 'human' ? 'human' : cpu, i);
+    s.teamMode = kept;
+    if (added === null) return;
     if (flier !== 'human') lastCpuBySeat.set(i, cpu);
-    if (s.teamMode && team !== null) s.seatTeams[i] = team;
+    if (mode() && team !== null) s.seatTeams[i] = team;
     app.settingsChanged();
-    app.menu.rebuild(1 + i);
+    app.menu.rebuild(first + i);
   };
 
   const crewActions = h('div.items.items--row.crew-actions', { 'data-section': 'crew-actions' });
@@ -121,30 +137,30 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     ].join(' · ');
     board.show(slots.map((el, i) => ({
       key: String(i), el, label: t('players.player', { n: i + 1 }),
-      team: s.seats[i] === 'off' ? null : s.seatTeams[i] % Math.max(1, s.teamMode),
-      ...(s.seats[i] !== 'off' && s.teamMode ? { move: (team: number) => {
+      team: s.seats[i] === 'off' ? null : s.seatTeams[i] % Math.max(1, mode()),
+      ...(s.seats[i] !== 'off' && mode() ? { move: (team: number) => {
         s.seatTeams[i] = team;
         app.settingsChanged();
         app.menu.refresh();
       } } : {}),
-    })), s.teamMode);
+    })), mode());
   };
 
   return {
     build: () => {
-      board.show(slots.map((el, i) => ({ key: String(i), el, label: t('players.player', { n: i + 1 }), team: s.seats[i] === 'off' ? null : s.seatTeams[i] % Math.max(1, s.teamMode) })), s.teamMode);
+      board.show(slots.map((el, i) => ({ key: String(i), el, label: t('players.player', { n: i + 1 }), team: s.seats[i] === 'off' ? null : s.seatTeams[i] % Math.max(1, mode()) })), mode());
       return menuPage({
         title: t('flow.crewTitle'), className: 'menu-page--crew',
-        headerAside: h('div.crew-config', null, menuGroup(t('players.group.mode'), 'mode')),
+        ...(teamed ? { headerAside: h('div.crew-config', null, menuGroup(t('players.group.mode'), 'mode')) } : {}),
         body: [roster],
         keys: hintText('flow.tabKeys'),
         footer: h('div.items.items--row.menu-page__actions', { 'data-section': 'actions' }),
       });
     },
     items: [
-      mode,
+      ...(teamed ? [modeRow] : []),
       ...Array.from({ length: seatLimit() }, (_, i) => s.seats[i] === 'off' ? add(i) : seat(i)),
-      ...(s.teamMode
+      ...(mode()
         ? [
             {
               kind: 'action',
@@ -166,13 +182,14 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
 
 /**
  * Opens the crew page. Its options belong to this page only; nothing is stored or sent. A game set to a team count the
- * page does not offer is dealt to the largest count it does, so the page never shows a state it cannot produce.
+ * page does not offer is dealt to the largest count it does, so the page never shows a state it cannot produce; a page
+ * without teams (`teams: false`) leaves the game's team setup as it is.
  * Keeps each crew edit's remembered CPU choices across the screen's language/team rebuilds.
  */
 export function openPlayers(app: App, options?: PlayersOptions): void {
   const teams = offeredTeams(options);
   const s = app.settings;
-  if (s.teamMode && !teams.includes(s.teamMode)) {
+  if (teams.length && s.teamMode && !teams.includes(s.teamMode)) {
     s.teamMode = teams[teams.length - 1];
     balanceTeams(s);
     app.settingsChanged();

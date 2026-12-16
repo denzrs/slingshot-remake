@@ -40,6 +40,9 @@ export class FakeElement {
     return false;
   }
 
+  /** `data-*` as a code that sets `dataset.name` writes it; a test reads it back here. */
+  dataset: Record<string, string> = {};
+
   /** The classes in `className`, which is where a test reads them. */
   classList = {
     contains: (name: string): boolean => this.className.split(' ').includes(name),

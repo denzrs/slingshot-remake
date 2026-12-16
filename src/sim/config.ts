@@ -482,6 +482,8 @@ export const TEAMS = [
   ['#ff8660', '#ffb98f', '#e0573a'],
   ['#6fe3c8', '#aef3e1', '#33b896'],
   ['#b99cff', '#dccdff', '#8a67ee'],
+  ['#ffd166', '#ffe7a3', '#e0a82e'],
+  ['#62b6ff', '#a5d6ff', '#2f8ae0'],
 ] as const;
 
 export const FONTS = {

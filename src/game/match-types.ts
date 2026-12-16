@@ -159,7 +159,7 @@ export function setTeamNames(names: readonly string[] | null): void {
 
 /** Display name of a team, e.g. "Glut", or in a tournament match the team's own name. */
 export function teamName(team: number): string {
-  return ownTeamNames?.[team] ?? t(`team.${team as 0 | 1 | 2}`);
+  return ownTeamNames?.[team] ?? t(`team.${team as 0 | 1 | 2 | 3 | 4}`);
 }
 
 /** A team as a heading: "Team Glut", or in a tournament match the team's own name as it is. */

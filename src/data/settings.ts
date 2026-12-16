@@ -98,6 +98,17 @@ export function activeSeats(s: Settings): number[] {
   return s.seats.flatMap((seat, i) => (seat === 'off' ? [] : [i]));
 }
 
+/** How many teams a local team game is dealt into. */
+export type TeamCount = 2 | 3 | 4 | 5;
+
+/** Every team count a local game can be dealt into, fewest first; `playableTeamCounts` names the ones the seat limit allows. */
+export const TEAM_COUNTS: readonly TeamCount[] = [2, 3, 4, 5];
+
+/** The team counts a local game can be dealt into: 2 and 3 always, 4 and 5 while the seats hold two ships a team at the least. */
+export function playableTeamCounts(): TeamCount[] {
+  return TEAM_COUNTS.filter((n) => n <= 3 || seatLimit() >= 2 * n);
+}
+
 /** A match needs at least this many ships. */
 export const MIN_SEATS = 2;
 
