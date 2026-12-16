@@ -62,10 +62,13 @@ describe('CPU personalities', () => {
     const passes = (level: 'easy' | 'medium' | 'hard', offered: boolean): number => {
       let hits = 0;
       for (let seed = 1; seed <= 10; seed++) {
-        const aim = planShotNow(world, 0, {
-          rules: shortRules, level, attempt: 0, fixedPower: null, rng: createRng(seed), pickups: offered ? [gate] : [],
+        // The shot it settled on, before its aim error: a line through the pickup's edge may be missed by a hair.
+        const planned: CpuDecision['searched'][] = [];
+        planShotNow(world, 0, {
+          rules: shortRules, level, attempt: 0, fixedPower: null, rng: createRng(seed), pickups: offered ? [gate] : [], onDecision: (d) => { planned.push(d.searched); },
         });
-        if (simulateShot(world, 0, aim.angle, aim.power, shortRules, [], [gate]).gates.includes(0)) hits++;
+        const aim = planned[0];
+        if (aim && simulateShot(world, 0, aim.angle, aim.power, shortRules, [], [gate]).gates.includes(0)) hits++;
       }
       return hits;
     };

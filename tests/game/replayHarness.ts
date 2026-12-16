@@ -70,7 +70,7 @@ const cases: Case[] = [
   { name: 'classic, everybody at once', mode: 'classic', patch: { powerUps: true, simultaneousShots: true, powerUpAmount: 8 }, seats: ['hard', 'medium', 'medium', 'off', 'off', 'off'], seed: 21 },
   { name: 'classic teams', mode: 'classic', patch: { powerUps: true, teamMode: 2 }, seats: ['hard', 'medium', 'medium', 'hard', 'off', 'off'], seed: 8 },
   { name: 'event horizon', mode: 'horizon', patch: { powerUps: true, powerUpAmount: 8 }, seats: ['hard', 'medium', 'medium', 'off', 'off', 'off'], seed: 3 },
-  { name: 'mayhem', mode: 'classic', patch: { mayhem: 2, powerUps: true }, seats: ['hard', 'medium', 'medium', 'off', 'off', 'off'], seed: 17 },
+  { name: 'mayhem', mode: 'classic', patch: { mayhem: 2, powerUps: true }, seats: ['hard', 'medium', 'medium', 'off', 'off', 'off'], seed: 18 },
 ];
 
 /** The seeds a case is flown with: one per file, so `replay-seed-N.test.ts` can run beside the others. */

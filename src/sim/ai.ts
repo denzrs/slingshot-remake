@@ -296,6 +296,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
       else spread = Math.max(0.05, spread * 0.93);
       if (i % 4 === 3) yield;
     }
+    if (compare(local, best) < 0) best = local;
     if (!hawking && !optimizeHitPower && best.cost < 0) break;
     if (!hawking && optimizeHitPower && fixedPower === null && local.cost < 0) {
       let lower = Math.min(5, maxPower);
@@ -312,7 +313,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
         if (i % 4 === 3) yield;
       }
     }
-    if (hawking && compare(local, best) < 0) best = local;
+    if (compare(local, best) < 0) best = local;
   }
 
   const err = profile;
