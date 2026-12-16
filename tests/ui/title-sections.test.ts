@@ -35,14 +35,16 @@ type Listener = (event: unknown) => void;
 let keys: Listener[] = [];
 
 /** The real title screen on a fake document: the screen the menu is given, and what a key pressed on it does. */
-function open(extensions: Extension[]): { screen: Screen; press: (key: string) => void; shown: () => string[]; selected: () => string[] } {
+function open(extensions: Extension[]): { screen: Screen; press: (key: string) => void; shown: () => string[]; selected: () => string[]; focused: { section: string; options?: FocusOptions }[] } {
+  const focused: { section: string; options?: FocusOptions }[] = [];
   const app = {
     settings: { ...DEFAULT_SETTINGS }, today: () => '2026-12-15', tournamentHint: () => '', extraEntries: new ExtensionHost({ app: {} as App, extensions }).entries(),
-    menu: { refresh: () => undefined, focusSection: () => undefined },
+    menu: { refresh: () => undefined, focusSection: (section: string, options?: FocusOptions) => { focused.push({ section, options }); } },
   } as unknown as App;
   const screen = gameTitleScreen(app);
   return {
     screen,
+    focused,
     // The listener is the one the screen put on the document.
     press: (key) => { for (const listener of keys) listener({ key, altKey: false, ctrlKey: false, metaKey: false, target: Object.assign(new (globalThis as unknown as { Element: new () => object }).Element(), { closest: () => null }), preventDefault: () => undefined, stopPropagation: () => undefined }); },
     shown: () => screen.items.filter((item) => !item.hidden?.() && item.section !== 'navigation' && item.section !== 'language' && item.section !== 'places' && !String(item.section).endsWith('mobile')).map(labelOf),
@@ -205,6 +207,90 @@ describe('the title screen with a section of two places', () => {
       own.choose();
       expect(head(own.root)).toEqual({ path: 'Gegeneinander / Lokal', title: 'Arena', description: 'Wer zuletzt fliegt, gewinnt.' });
     });
+  });
+});
+
+describe('the cards and the rail of the title screen', () => {
+  const section = (id: string, group: string | null, count: number): Extension => ({
+    id, title: both(id), description: both('x'),
+    section: { title: both(id), ...(group ? { group: both(group) } : {}), items: () => Array.from({ length: count }, (_, i) => card(`${id}-${i}`)) },
+  });
+  /** Every element of a tree with this class. */
+  const all = (node: FakeElement | string, className: string): FakeElement[] =>
+    typeof node === 'string' ? [] : [...(node.classList.contains(className) ? [node] : []), ...node.children.flatMap((child) => all(child, className))];
+  /** The area with this `data-section` of the built screen, filled with `count` cards as the menu does, and laid out. */
+  const laidOut = (extensions: Extension[], area: string, count: number): FakeElement => {
+    vi.stubGlobal('getComputedStyle', () => ({ height: '0' }));
+    const title = open(extensions);
+    const root = title.screen.build() as unknown as FakeElement;
+    const wrap = all(root, 'launcher__modes').find((el) => el.attributes.get('data-section') === area);
+    if (!wrap) throw new Error(`no area ${area}`);
+    wrap.children = Array.from({ length: count }, () => Object.assign(new FakeElement('button'), { className: 'item item--card' }));
+    title.screen.update?.();
+    return wrap;
+  };
+  const spans = (wrap: FakeElement): string[] => wrap.children.map((child) => (child as FakeElement).style['--span']);
+  const wide = (wrap: FakeElement): boolean[] => wrap.children.map((child) => (child as FakeElement).classList.contains('item--wide'));
+
+  beforeEach(() => {
+    installFakeDom();
+    setLang('en');
+    keys = [];
+    Object.assign(FakeElement.prototype, { contains: () => false, querySelector: () => null, closest: () => null });
+    vi.stubGlobal('Element', class {});
+    vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
+    (document as unknown as Record<string, unknown>).addEventListener = () => undefined;
+    (document as unknown as Record<string, unknown>).removeEventListener = () => undefined;
+  });
+  afterEach(() => {
+    resetEntryFilter();
+    removeFakeDom();
+  });
+
+  it('lay one card of a section down and give it half the row', () => {
+    const wrap = laidOut([section('a', null, 1)], 'ext:a', 1);
+    expect(spans(wrap)).toEqual(['3']);
+    expect(wide(wrap)).toEqual([true]);
+  });
+
+  it('lay two cards of a section down, half the row each', () => {
+    const wrap = laidOut([section('a', null, 2)], 'ext:a', 2);
+    expect(spans(wrap)).toEqual(['3', '3']);
+    expect(wide(wrap)).toEqual([true, true]);
+  });
+
+  it('keep three cards of a section as the game has them, a third each and upright', () => {
+    const wrap = laidOut([section('a', null, 3)], 'ext:a', 3);
+    expect(spans(wrap)).toEqual(['2', '2', '2']);
+    expect(wide(wrap)).toEqual([false, false, false]);
+  });
+
+  it('leave the cards of the game’s own halves at a third of the row, upright, however few', () => {
+    const two = laidOut([], 'modes', 2);
+    expect(spans(two)).toEqual(['2', '2']);
+    expect(wide(two)).toEqual([false, false]);
+    const one = laidOut([], 'modes', 1);
+    expect(spans(one)).toEqual(['2']);
+    expect(wide(one)).toEqual([false]);
+  });
+
+  it('focus the cards of the chosen section without scrolling the screen', () => {
+    const title = open([section('a', 'Versus', 2), section('b', 'Versus', 1)]);
+    const choose = title.screen.items.find((item) => labelOf(item) === 'b');
+    if (choose?.kind !== 'action') throw new Error('the rail entry was expected');
+    choose.run();
+    expect(title.focused).toEqual([{ section: 'ext:b', options: { preventScroll: true } }]);
+  });
+
+  it('set the rail small when it has groups or more than four entries, and as it always was otherwise', () => {
+    setEntryFilter((entry) => entry.id !== 'local' && entry.id !== 'online');
+    const compact = (extensions: Extension[]): boolean => all(open(extensions).screen.build() as unknown as FakeElement, 'launcher--compact').length > 0;
+    expect(compact([section('a', 'Versus', 1), section('b', 'Versus', 1)])).toBe(true);
+    expect(compact([section('a', null, 1), section('b', null, 1), section('c', null, 1), section('d', null, 1), section('e', null, 1)])).toBe(true);
+    expect(compact([section('a', null, 1), section('b', null, 1), section('c', null, 1), section('d', null, 1)])).toBe(false);
+    resetEntryFilter();
+    expect(compact([])).toBe(false);
+    expect(compact([section('a', null, 1)])).toBe(false);
   });
 });
 

@@ -252,13 +252,19 @@ export class Menu {
   private updateGroupHeadings(): void {
     for (const rows of this.groupLists.values()) {
       const heads = headedRows(rows.map(({ row, group }) => ({ group, hidden: !!row.hidden })));
-      rows.forEach(({ heading }, index) => { if (heading) heading.hidden = !heads[index]; });
+      const first = heads.indexOf(true);
+      rows.forEach(({ heading }, index) => {
+        if (!heading) return;
+        heading.hidden = !heads[index];
+        // The first heading on show stands at the top of the list, which a style may line up with something beside it.
+        heading.classList.toggle('item-group--first', index === first);
+      });
     }
   }
 
   /** Move from the navigation rail into a screen's choices. */
-  focusSection(section: string): void {
-    this.focusables.find((el) => el.parentElement?.dataset.section === section && this.isVisible(el))?.focus();
+  focusSection(section: string, options?: FocusOptions): void {
+    this.focusables.find((el) => el.parentElement?.dataset.section === section && this.isVisible(el))?.focus(options);
   }
 
   /** Returns true if the key was consumed. */

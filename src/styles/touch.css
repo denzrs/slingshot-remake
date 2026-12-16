@@ -595,7 +595,8 @@ html.upright #clip-share {
 #pwa-banner {
   position: fixed;
   left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  /* Above the tab bar of a title screen that has one (`--foot-bar-bottom`, set by launcher.css), else at the foot. */
+  bottom: var(--foot-bar-bottom, max(12px, env(safe-area-inset-bottom)));
   z-index: 12;
   display: flex;
   align-items: center;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardSpans, GRID_COLUMNS } from '../../src/ui/screens/launcher-layout';
+import { cardSpans, compactRail, GRID_COLUMNS, placeSpans } from '../../src/ui/screens/launcher-layout';
 
 /** The cards of each row, as the grid lays them out from the left. */
 function rowsOf(spans: number[]): number[][] {
@@ -40,5 +40,37 @@ describe('the mode cards of the title screen', () => {
       }
       expect(cardSpans(count)).toHaveLength(count);
     }
+  });
+});
+
+describe('the cards of a place of a section', () => {
+  it('take half the row each when there are one or two, so that a short row is not left empty', () => {
+    expect(placeSpans(1)).toEqual([3]);
+    expect(placeSpans(2)).toEqual([3, 3]);
+    expect(placeSpans(0)).toEqual([]);
+  });
+
+  it('are the game’s own beyond that', () => {
+    for (const count of [3, 4, 5, 7]) expect(placeSpans(count)).toEqual(cardSpans(count));
+  });
+});
+
+describe('the size of the rail', () => {
+  const entry = (group?: string, utility = false) => ({ group, utility });
+
+  it('is compact when an entry has a group, whatever the count', () => {
+    expect(compactRail([entry('Versus'), entry()])).toBe(true);
+  });
+
+  it('is compact with more than four entries, the utilities not counted', () => {
+    const plain = [entry(), entry(), entry(), entry()];
+    expect(compactRail(plain)).toBe(false);
+    expect(compactRail([...plain, entry(undefined, true), entry(undefined, true), entry(undefined, true)])).toBe(false);
+    expect(compactRail([...plain, entry()])).toBe(true);
+  });
+
+  it('is the size it has always had for the halves and the utilities', () => {
+    expect(compactRail([entry(), entry(), entry(undefined, true)])).toBe(false);
+    expect(compactRail([])).toBe(false);
   });
 });

@@ -50,7 +50,8 @@ body.season-winter:not(.winter-in-menu) .winter-frost {
 .winter-strip {
   position: fixed;
   left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  /* Above the tab bar of a title screen that has one (`--foot-bar-bottom`, set by launcher.css), else at the foot. */
+  bottom: var(--foot-bar-bottom, max(12px, env(safe-area-inset-bottom)));
   z-index: 12;
   display: none;
   align-items: center;
@@ -105,7 +106,7 @@ body.winter-on-title .winter-strip {
 }
 
 body.winter-on-title #pwa-banner {
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 48px);
+  bottom: calc(var(--foot-bar-bottom, max(12px, env(safe-area-inset-bottom))) + 48px);
 }
 
 /* The wordmark wrapped like a present: ribbon, bow, holly and baubles in two layers over its box (they take no room, so

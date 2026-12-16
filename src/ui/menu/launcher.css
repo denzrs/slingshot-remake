@@ -118,6 +118,37 @@
   text-transform: uppercase;
 }
 
+/*
+ * A rail with groups, or with more than four entries (`launcher--compact`, see `compactRail`): set smaller, so that it fits a laptop's window
+ * under the wordmark and the title of the open section is the largest word of the menu. The group headings stand over their run with their
+ * space above and none below, and the first one stands on the line of the section path beside it. The phone has its own layout below.
+ */
+@media (min-width: 761px) {
+  .launcher--compact .launcher__nav { gap: 4px; padding-top: 0; }
+  .launcher--compact .launcher__nav .item { min-height: 40px; padding: 6px 12px 6px 18px; font-size: 21px; line-height: 1.1; }
+  .launcher--compact .launcher__nav .item-group { margin: 16px 0 0 20px; }
+  .launcher--compact .launcher__nav .item-group--first { margin-top: 0; }
+  .launcher--compact .launcher__nav .item.launcher__entry--utility { min-height: 32px; padding-block: 4px; font-size: 13px; }
+  .launcher--compact .launcher__nav :not(.launcher__entry--utility) + .launcher__entry--utility,
+  .launcher--compact .launcher__nav :not(.launcher__entry--utility) + .launcher__entry--utility[hidden] + .launcher__entry--utility { margin-top: 12px; }
+  .launcher--compact .launcher__section-head h2,
+  .launcher--compact .launcher__section-head h3 { font-size: 30px; line-height: 1.15; }
+}
+
+/*
+ * A compact rail with a section that has more cards than a row holds (`launcher--tall`) in a window of a laptop's height: the frame grows with the
+ * cards, so the space around them is drawn in too, and the pictures and the text of the cards are set closer, to keep the foot in the window.
+ */
+@media (min-width: 761px) and (max-height: 860px) {
+  .screen--title > .launcher--compact.launcher--tall { margin-top: 0; }
+  .launcher--compact.launcher--tall .launcher__head { margin-bottom: 20px; }
+  .launcher--compact.launcher--tall .launcher__foot { margin-top: 20px; }
+  .launcher--compact.launcher--tall .launcher__modes--dense .item--card { padding: 10px 14px; }
+  .launcher--compact.launcher--tall .launcher__modes--dense .item__icon { height: clamp(44px, 6.5vh, 64px); margin-bottom: 0; }
+  .launcher--compact.launcher--tall .launcher__modes--dense .item--wide .item__icon { max-height: 64px; }
+  .launcher--compact.launcher--tall .launcher__modes--dense .item__hint { max-width: none; line-height: 1.45; }
+}
+
 /* Statistics, help and settings stand at the foot, smaller and quieter, set off from the entries above them (also when statistics is out of the rail). */
 .launcher__nav .item.launcher__entry--utility {
   min-height: 36px;
@@ -153,7 +184,7 @@
 .launcher__section-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 6px 28px;
 }
 
@@ -205,6 +236,8 @@
 .launcher__places-tabs {
   display: flex;
   gap: 4px;
+  /* The row's own space above (`.items--row`) would hang it below the title and the keys beside it. */
+  margin: 0;
 }
 
 .launcher__places-tabs .item {
@@ -1052,6 +1085,8 @@
    * content, three to the width, the rest scrolling sideways. The rows of the other groups are out of sight (the title screen sets `hidden`).
    */
   .screen--title:has(.launcher--grouped) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  /* The bars that stand at the foot of the window (the install hint, a seasonal strip) stand on the tab bar, so that it stays within reach. */
+  :root:has(.launcher--grouped) { --foot-bar-bottom: calc(59px + max(6px, env(safe-area-inset-bottom)) + 8px); }
   .screen--title:has(.launcher--grouped) .launcher__tabs.items {
     position: fixed;
     right: 0;
