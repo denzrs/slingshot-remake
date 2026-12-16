@@ -41,6 +41,23 @@ describe('the kill ledger', () => {
     expect(l.killBonuses(0, 1, false).map((b) => b.kind)).not.toContain('revenge');
   });
 
+  it('gives a CPU its grudge against the one who shot it down last round, the one revenge pays on', () => {
+    const { l } = ledger([0, 0, 0]);
+    l.noteKill(1, 0);
+    expect(l.grudgeOf(0)).toBe(1);
+    l.startRound();
+    expect(l.grudgeOf(0)).toBe(1);
+    expect(l.grudgeOf(1)).toBeNull();
+    l.startRound();
+    expect(l.grudgeOf(0)).toBeNull();
+  });
+
+  it('values each kill for a CPU as the cards are marked: the bounty on the leader, less for the ship alone in last place', () => {
+    const { l } = ledger([2000, 500, 0]);
+    expect(l.targetValues(1)).toEqual([0.25 * 1500, 0, -(1 - SCORING.LAST_PLACE_HIT) * SCORING.BASE]);
+    expect(ledger([2000, 500, 0], { open: false }).l.targetValues(1)).toEqual([0, 0, 0]);
+  });
+
   it('counts the chain of a round, and starts it over with the round', () => {
     const { l } = ledger([0, 0, 0]);
     expect(l.extendChain(0, 1).kills).toBe(1);

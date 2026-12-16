@@ -56,6 +56,8 @@ export interface CpuLevelPlan {
   lookahead?: number;
   /** The weight the enemy `chooseTarget` names gets over the others (1 is an ordinary enemy's). */
   focus?: number;
+  /** How much it cares what a kill pays (the marks on the cards): 0 takes any hit, 1 takes the one that pays most. */
+  greed?: number;
 }
 
 export const CPU_PLAN_BOUNDS: Readonly<Record<Exclude<keyof CpuLevelPlan, 'optimizeHitPower'>, readonly [number, number]>> = {
@@ -70,6 +72,7 @@ export const CPU_PLAN_BOUNDS: Readonly<Record<Exclude<keyof CpuLevelPlan, 'optim
   effort: [0.2, 1],
   lookahead: [3, 12],
   focus: [0, 10],
+  greed: [0, 1],
 };
 
 /** An enemy as a level sees it. */
@@ -92,7 +95,7 @@ export interface CpuTargetContext {
   /** The living enemies (not the shooter, not a teammate), nearest first. */
   enemies: readonly CpuEnemy[];
   friends: readonly number[];
-  /** Whoever hit this CPU last this round. */
+  /** Whoever shot this CPU down last: in this round, else in the round before. */
   grudgeTarget: number | null;
 }
 

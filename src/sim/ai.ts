@@ -1,4 +1,4 @@
-import { AIM } from './config';
+import { AIM, SCORING } from './config';
 import { normalizeAngle, simulateShot, simulateStyledShot, type ShotEnd, type ShotGate, type ShotOutcome, type ShotRules, type StyledShotOutcome, type World } from './physics';
 import { gaussian, type Rng } from './rng';
 
@@ -31,23 +31,25 @@ interface CpuProfile {
   grudge: number;
   /** Miss distance (px) this CPU will trade for flying through a power-up pickup; 0 to ignore them. */
   pickupAppetite: number;
+  /** How much it cares what a kill pays (`targetValues`): 0 takes any hit, 1 takes the one that pays most. */
+  greed: number;
 }
 
 export const CPU_PROFILES: Readonly<Record<CpuBase, Readonly<CpuProfile>>> = {
   // Kepler: lazy and lucky. Goes for whoever is nearest, tolerates risk, learns slowly.
-  easy: { angle: 7, power: 7, decay: 0.85, selfMargin: 20, powerFrugality: 0, optimizeHitPower: false, distanceBias: 0.25, grudge: 0, pickupAppetite: 0 },
+  easy: { angle: 7, power: 7, decay: 0.85, selfMargin: 20, powerFrugality: 0, optimizeHitPower: false, distanceBias: 0.25, grudge: 0, pickupAppetite: 0, greed: 0 },
   // Newton: efficient and the sorest loser. Wastes no power, keeps a level head, remembers every hit longest.
-  medium: { angle: 3.5, power: 3.5, decay: 0.75, selfMargin: 45, powerFrugality: 0.01, optimizeHitPower: true, distanceBias: 0, grudge: 5, pickupAppetite: 0 },
-  // Einstein: careful and precise, and always angling to scoop up a power-up.
-  hard: { angle: 1.8, power: 1.8, decay: 0.7, selfMargin: 60, powerFrugality: 0.002, optimizeHitPower: false, distanceBias: 0, grudge: 1, pickupAppetite: 350 },
+  medium: { angle: 3.5, power: 3.5, decay: 0.75, selfMargin: 45, powerFrugality: 0.01, optimizeHitPower: true, distanceBias: 0, grudge: 5, pickupAppetite: 0, greed: 0 },
+  // Einstein: careful and precise, always angling to scoop up a power-up, and counting what each kill pays.
+  hard: { angle: 1.8, power: 1.8, decay: 0.7, selfMargin: 60, powerFrugality: 0.002, optimizeHitPower: false, distanceBias: 0, grudge: 1, pickupAppetite: 350, greed: 1 },
 };
 
 /**
  * Hawking searches like Einstein (same aim error, safety and precision) but prefers swing-bys. It keeps
- * Einstein's aim and his long memory for being shot at.
+ * Einstein's aim and his long memory for being shot at, and among shots of equal style takes the kill that pays most.
  */
 const HAWKING_PROFILE: Readonly<CpuProfile> = {
-  angle: 1.8, power: 1.8, decay: 0.7, selfMargin: 60, powerFrugality: 0.002, optimizeHitPower: false, distanceBias: 0, grudge: 3, pickupAppetite: 0,
+  angle: 1.8, power: 1.8, decay: 0.7, selfMargin: 60, powerFrugality: 0.002, optimizeHitPower: false, distanceBias: 0, grudge: 3, pickupAppetite: 0, greed: 1,
 };
 /** Planner result emitted for each menu CPU launch when AI decision logging is enabled. */
 export interface CpuDecision {
@@ -84,8 +86,10 @@ export interface PlanOptions {
   pickups?: readonly ShotGate[];
   /** Keep refining a valid hit to find the lowest hit power. */
   optimizeHitPower?: boolean;
-  /** Enemy this CPU would like to see dead: whoever hit it most recently. */
+  /** Enemy this CPU would like to see dead: whoever shot it down last. */
   grudgeTarget?: number | null;
+  /** What a kill of each ship pays beyond a plain hit, in points, by seat (the marks on the cards): a level with `greed` aims by it. */
+  targetValues?: readonly number[];
   /** Receives the selected candidate, launch perturbation, and predicted outcome. */
   onDecision?: CpuDecisionReporter;
   /** Armor piercing: the CPU's shot goes through ships, so a pass-through counts as a hit. */
@@ -108,17 +112,27 @@ const OWN_WRECK_COST = 0.4;
 /** How much better a killing shot is for also wrecking an enemy cannon: more than power-saving, less than a kill itself. */
 const WRECK_BONUS = 0.3;
 
+/** How far a kill's worth may lower it (a kill on the ship alone in last place pays less): it stays a kill, well below any miss. */
+const LEAST_WORTH = -0.4;
+
+/** How much better a kill is for what it pays beyond a plain hit, a hit's base points being 1: the ship it ends in and those it went through. */
+function killWorth(end: ShotEnd, pierced: readonly number[], values: readonly number[] | null, greed: number): number {
+  if (!values || greed === 0) return 0;
+  const points = (end.kind === 'ship' ? values[end.ship] ?? 0 : 0) + pierced.reduce((sum, ship) => sum + (values[ship] ?? 0), 0);
+  return Math.max(LEAST_WORTH, (greed * points) / SCORING.BASE);
+}
+
 /** Planning cost: 0 or below means a hit, lower power is slightly preferred among hits. */
-function evaluate(world: World, shooter: number, aim: Aim, rules: ShotRules, friends: readonly number[], profile: Readonly<CpuProfile>, gates: readonly ShotGate[], pierce: boolean, plasma: boolean, rider: string | null, rate: Rater | null): number {
+function evaluate(world: World, shooter: number, aim: Aim, rules: ShotRules, friends: readonly number[], profile: Readonly<CpuProfile>, gates: readonly ShotGate[], pierce: boolean, plasma: boolean, rider: string | null, values: readonly number[] | null, rate: Rater | null): number {
   const flight = simulateShot(world, shooter, aim.angle, aim.power, rules, friends, gates, pierce, plasma, rider);
-  const cost = costOfFlight(world, shooter, aim, flight, friends, profile);
+  const cost = costOfFlight(world, shooter, aim, flight, friends, profile, values);
   return rate ? rate(aim, flight, cost) : cost;
 }
 
 /** A level of an extension that re-ranks the candidates: given the flight and the planner's own cost, the cost to use. Null for the game's own levels, which pay nothing for it. */
 type Rater = (aim: Aim, flight: ShotOutcome, cost: number) => number;
 
-function costOfFlight(world: World, shooter: number, aim: Aim, flight: ShotOutcome, friends: readonly number[], profile: Readonly<CpuProfile>): number {
+function costOfFlight(world: World, shooter: number, aim: Aim, flight: ShotOutcome, friends: readonly number[], profile: Readonly<CpuProfile>, values: readonly number[] | null): number {
   const { end, closest, selfClosest, gates: passed, pierced, wrecked, cannonClosest } = flight;
   // An armor-piercing shot kills what it goes through and flies on, so its end state alone would read as a miss.
   const onFriend = (ship: number): boolean => ship === shooter || friends.includes(ship);
@@ -128,8 +142,8 @@ function costOfFlight(world: World, shooter: number, aim: Aim, flight: ShotOutco
   const ownWreck = wrecked.some((i) => world.defenses[i].protects.includes(shooter));
   const enemyWreck = wrecked.some((i) => !world.defenses[i].protects.includes(shooter));
   const penalty = ownWreck ? OWN_WRECK_COST : 0;
-  // Among the shots that kill, one that also clips an enemy cannon on the way is the better one.
-  if (end.kind === 'ship' || pierced.length) return -1 - (enemyWreck ? WRECK_BONUS : 0) + penalty + aim.power * (1 / 1000 + profile.powerFrugality) + risk;
+  // Among the shots that kill, one that pays more is the better one, and so is one that also clips an enemy cannon on the way.
+  if (end.kind === 'ship' || pierced.length) return -1 - killWorth(end, pierced, values, profile.greed) - (enemyWreck ? WRECK_BONUS : 0) + penalty + aim.power * (1 / 1000 + profile.powerFrugality) + risk;
   // Knocking out an enemy cannon is no kill, but better than any miss: it only reorders the shots that miss.
   if (enemyWreck && !ownWreck) return WRECK_COST + risk;
   // A shot that would collect a pickup is worth some extra miss distance. The bounty is capped at the
@@ -182,6 +196,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   const plasma = opts.plasma ?? false;
   const rider = opts.rider ?? null;
   const grudgeTarget = opts.grudgeTarget ?? null;
+  const values = opts.targetValues ?? null;
   // A pickup the CPU ignores (a preview) is not worth aiming at, so the caller filters those out.
   const gates = opts.pickups ?? [];
   // A level of an extension may re-rank the candidates it flies; the game's own levels have no rater and pay nothing for it.
@@ -197,7 +212,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
         wrecked: flight.wrecked.length,
       }))
     : null;
-  const evaluateAim = (aim: Aim): number => evaluate(world, shooter, aim, planRules, friends, profile, gates, pierce, plasma, rider, rate);
+  const evaluateAim = (aim: Aim): number => evaluate(world, shooter, aim, planRules, friends, profile, gates, pierce, plasma, rider, values, rate);
   /** Whether one of these ships is the shooter or a teammate: a hit on one of them is a blunder to avoid. */
   const onFriend = (ship: number): boolean => ship === shooter || friends.includes(ship);
   /** Whether a styled flight killed anybody (a plain hit, or a hull it went through with armor piercing). */
@@ -208,7 +223,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
     if (!hawking) return { ...aim, cost: evaluateAim(aim) };
     const style = yield* simulateStyledShot(world, shooter, aim.angle, aim.power, planRules, friends, pierce, plasma, rider);
     const risk = style.selfClosest < profile.selfMargin ? (profile.selfMargin - style.selfClosest) * 20 : 0;
-    const cost = blundered(style) ? 1e6 : killed(style) ? -1 + aim.power * (1 / 1000 + profile.powerFrugality) + risk : style.closest + risk;
+    const cost = blundered(style) ? 1e6 : killed(style) ? -1 - killWorth(style.end, style.pierced, values, profile.greed) + aim.power * (1 / 1000 + profile.powerFrugality) + risk : style.closest + risk;
     return { ...aim, cost, style };
   }
   const compare = (a: Candidate, b: Candidate): number => {
@@ -242,9 +257,11 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
     .flatMap((t, i) => (i === shooter || !t.alive || friends.includes(i)) ? [] : [{
       angle: normalizeAngle((Math.atan2(-(t.y - self.y), t.x - self.x) * 180) / Math.PI),
       // Personality weight for the sweep: 1 for a plain enemy, less the farther away (Kepler
-      // is lazy), and a fixed premium for whoever hit this CPU last (Newton holds grudges).
+      // is lazy), a fixed premium for whoever shot this CPU down last (Newton holds grudges),
+      // and for what a kill pays on top: twice a hit's points, swept twice as often (Einstein counts).
       weight: Math.max(0.1, 1 - profile.distanceBias * Math.hypot(t.x - self.x, t.y - self.y) / 100)
         + (grudgeTarget === i ? profile.grudge : 0)
+        + profile.greed * Math.max(0, values?.[i] ?? 0) / SCORING.BASE
         + (focusTarget === i ? planFocus ?? 3 : 0),
     }])
   if (directs.length === 0) {
@@ -255,6 +272,8 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   // A level of an extension can only think less than its base (its effort is at most 1), never more.
   const effort = (opts.effort ?? 1) * (planEffort ?? 1);
   const samples = Math.round(260 * effort);
+  // A level that counts what a kill pays searches on past the first few hits while the enemies do not all pay alike: they may all be on the wrong one.
+  const chasing = !hawking && profile.greed > 0 && !!values && values.some((points, i) => points !== 0 && i !== shooter && !friends.includes(i));
   // The sweep picks its targets by personality: near ones for Kepler, grudged ones for Newton.
   // Uniform weights cycle through the enemies exactly like the original sweep, keeping the
   // planner's random stream — and thus its seeded results — unchanged when nobody stands out.
@@ -278,12 +297,14 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
     pool.push(yield* candidate(aim));
     // Small slices keep each frame's thinking within budget, even with many ships to check.
     if (i % 4 === 3) yield;
-    if (!hawking && !optimizeHitPower && i > samples * 0.4 && pool.filter((c) => c.cost < 0).length >= 3) break;
+    if (!hawking && !optimizeHitPower && !chasing && i > samples * 0.4 && pool.filter((c) => c.cost < 0).length >= 3) break;
   }
 
   pool.sort(compare);
   let best = pool[0];
-  for (const seed of pool.slice(0, Math.max(2, Math.round(5 * effort)))) {
+  const seeds = Math.max(2, Math.round(5 * effort));
+  // Refined from the best lines, or, chasing what a kill pays, from the best lines that point apart: the best few may all be on the cheaper ship.
+  for (const seed of chasing ? distinctLines(pool, seeds) : pool.slice(0, seeds)) {
     let local = seed;
     let spread = 6;
     for (let i = 0; i < 45 && (hawking || local.cost > -0.5 || (optimizeHitPower && local.cost < 0)); i++) {
@@ -296,7 +317,8 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
       else spread = Math.max(0.05, spread * 0.93);
       if (i % 4 === 3) yield;
     }
-    if (!hawking && !optimizeHitPower && best.cost < 0) break;
+    if (compare(local, best) < 0) best = local;
+    if (!hawking && !optimizeHitPower && !chasing && best.cost < 0) break;
     if (!hawking && optimizeHitPower && fixedPower === null && local.cost < 0) {
       let lower = Math.min(5, maxPower);
       let upper = local.power;
@@ -312,7 +334,7 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
         if (i % 4 === 3) yield;
       }
     }
-    if (hawking && compare(local, best) < 0) best = local;
+    if (compare(local, best) < 0) best = local;
   }
 
   const err = profile;
@@ -323,6 +345,19 @@ export function* planShot(world: World, shooter: number, opts: PlanOptions): Gen
   };
   reportDecision(best, launch);
   return launch;
+}
+
+/** How far apart two lines must point to be refined as two (degrees). */
+const DISTINCT_LINES = 8;
+
+/** The first `count` of the sorted candidates whose lines point apart from those taken before them. */
+function distinctLines<T extends Aim>(sorted: readonly T[], count: number): T[] {
+  const taken: T[] = [];
+  for (const c of sorted) {
+    if (taken.length === count) break;
+    if (taken.every((t) => Math.abs(((c.angle - t.angle + 540) % 360) - 180) >= DISTINCT_LINES)) taken.push(c);
+  }
+  return taken;
 }
 
 function clampPower(p: number, max: number): number {

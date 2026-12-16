@@ -103,9 +103,13 @@ describe('a seat that drops out and comes back is flown again the way it was pla
   });
 
   it('when the drop settles the round before the turn that was being aimed went off', () => {
-    // Seat 1 goes while seat 0 aims the last shot of the round: those still at the table are one side, and the round is over at once.
-    const { original, again, changes } = flownAgain(once((m) => m.phase === 'aiming' && m.round === 1 && m.shotLog.turn === 8 && m.current === 0 && m.phaseTime > 0.2, (m) => m.setAway(GONE, true)));
-    expect(changes).toMatchObject([{ round: 1, turn: 9, player: GONE, change: 'away', when: 'aiming' }]);
+    // With two ships left, the one not aiming goes: those still at the table are one side, and the round is over at once.
+    const waiting = (m: ClassicMatch): number | null => {
+      const alive = m.players.filter((p) => p.alive);
+      return alive.length === 2 ? alive.find((p) => p.id !== m.current)!.id : null;
+    };
+    const { original, again, changes } = flownAgain(once((m) => m.phase === 'aiming' && waiting(m) !== null && m.phaseTime > 0.2, (m) => m.setAway(waiting(m)!, true)));
+    expect(changes).toMatchObject([{ change: 'away', when: 'aiming' }]);
     expectSameGame(original, again);
   });
 

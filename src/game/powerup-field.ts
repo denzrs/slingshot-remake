@@ -189,7 +189,8 @@ export class PowerUpField {
   /**
    * Shots in flight take the pickups they pass close to. A ship holding one that takes another swaps it:
    * the old power-up is lost. A splitter is armed from the start: its fire press comes mid-flight, so there is
-   * nothing to arm first. CPUs hold their power-up armed, since they use it on their own.
+   * nothing to arm first. Only one split a flight, though: one taken by a shot that has split already waits for
+   * the ship's next shot (a recording holds one split a player and turn). CPUs hold their power-up armed, since they use it on their own.
    */
   private collect(volley: Volley): void {
     if (!this.pickups.length) return;
@@ -206,7 +207,8 @@ export class PowerUpField {
       // A splitter and a shield need no key: they are ready from the start. A CPU holds everything armed, but a
       // plasma shot, which it keeps back until a plain one finds nothing to hit, and a power-up of an extension that
       // has a plan of its own for the CPU (`cpu`), which the CPU arms when that plan says so.
-      p.armed = (p.cpu !== null && pickup.kind !== 'plasma' && !cpuPlanOf(pickup.kind)) || pickup.kind === 'splitter' || pickup.kind === 'shield';
+      const splitAlready = pickup.kind === 'splitter' && volley.shots.some((s) => s.owner === p.id && s.fan !== undefined);
+      p.armed = !splitAlready && ((p.cpu !== null && pickup.kind !== 'plasma' && !cpuPlanOf(pickup.kind)) || pickup.kind === 'splitter' || pickup.kind === 'shield');
       // The shield is on the ship itself, so every shot in the volley meets it. Swapping it away takes it off.
       volley.setShield(p.id, pickup.kind === 'shield');
       this.host.emit({ type: 'pickup', player: p.id, kind: pickup.kind, x: pickup.x, y: pickup.y, dropped });
@@ -628,6 +630,8 @@ export class PowerUpField {
    */
   aimsFor(p: PlayerState): VolleyAim[] {
     const aim: VolleyAim = { player: p.id, angle: p.angle, power: p.power, spare: this.host.sparedFor(p.id) };
+    // A splitter taken after a split waited for this shot: it is ready for its flight.
+    if (p.powerUp === 'splitter') p.armed = true;
     if (!this.enabled || !p.armed) return [aim];
     if (p.powerUp === 'piercing') {
       aim.pierce = true;

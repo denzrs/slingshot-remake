@@ -79,6 +79,14 @@ export class KillLedger {
     this.killedBy.set(victim, killer);
   }
 
+  /**
+   * Who `ship` holds a grudge against: whoever shot it down this round (a ship can be back in it), else in the round before, the one
+   * revenge is taken on. A CPU with a grudge aims back at them.
+   */
+  grudgeOf(ship: number): number | null {
+    return this.killedBy.get(ship) ?? this.killedBefore[0]?.get(ship) ?? null;
+  }
+
   /** The killer has taken one more enemy this round: how many that makes, and what it pays on top (`share` of it). */
   extendChain(killer: number, share: number): { kills: number; points: number } {
     const kills = (this.chain.get(killer) ?? 0) + 1;
@@ -158,6 +166,17 @@ export class KillLedger {
 
   private standings(score: (p: PlayerState) => number): Standing[] {
     return this.deps.players().flatMap((p) => (p.left ? [] : [{ id: p.id, score: score(p) }])).sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * What a kill of each ship would pay `shooter` beyond a plain hit, in points, by seat: the extras its card is marked with, less what a
+   * hit on the ship alone in last place is cut by. A CPU that counts points aims by it. 0 for itself, its teammates and while the cards are
+   * closed; a comeback is the victim's to lose, not the shooter's to win, so it counts for nothing.
+   */
+  targetValues(shooter: number): number[] {
+    const cut = -(1 - SCORING.LAST_PLACE_HIT) * SCORING.BASE * this.deps.payFactor();
+    return this.marksFor(shooter).map((marks, ship) =>
+      ship === shooter ? 0 : marks.reduce((sum, m) => sum + (m.kind === 'lastPlace' ? cut : m.kind === 'comeback' ? 0 : m.points), 0));
   }
 
   /** The ship that was alone in last place as the round began: winning the round from there pays a comeback. */
