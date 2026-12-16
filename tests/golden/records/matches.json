@@ -1,13 +1,13 @@
 {
- "classic/none/11": "gameOver:5222:2421,0,1650:033447b1",
- "classic/pinball-fusion/11": "gameOver:6982:1091,1423,1668:1b90b65e",
- "classic/white-unstable/11": "gameOver:5336:2421,0,1650:0e8ba6b3",
- "classic/trick-fuse/11": "gameOver:6346:1790,0,1878:5bcb7ff3",
- "horizon/none/11": "gameOver:6580:3553,8068,1850:fce716d7",
- "horizon/pinball-fusion/11": "gameOver:8969:7503,450,0:9eea3e53",
- "horizon/white-unstable/11": "gameOver:10280:2680,250,4975:13ffa08a",
- "horizon/trick-fuse/11": "gameOver:4953:1810,4006,4300:074b6422",
- "solar/none/11": "gameOver:5165:2060,1065,1575:86d7f2a5",
- "solar/white-unstable/11": "gameOver:7056:2060,865,1575:ce76584e",
- "solar/trick-fuse/11": "gameOver:11005:1633,0,1460:b8f36316"
+ "classic/none/11": "gameOver:7426:1423,0,3115:e310aa8e",
+ "classic/pinball-fusion/11": "gameOver:7163:2884,1423,1170:1314fce4",
+ "classic/white-unstable/11": "gameOver:7540:1423,0,3115:f8b374a0",
+ "classic/trick-fuse/11": "gameOver:4693:3633,0,1240:55856c20",
+ "horizon/none/11": "gameOver:6820:3603,6520,7640:82cabbfe",
+ "horizon/pinball-fusion/11": "gameOver:7832:5910,200,1070:ff1f297b",
+ "horizon/white-unstable/11": "gameOver:10143:2680,1150,2770:ea919e87",
+ "horizon/trick-fuse/11": "gameOver:8096:4316,6424,2490:85438ed3",
+ "solar/none/11": "gameOver:5688:2060,0,2808:c5cdecae",
+ "solar/white-unstable/11": "gameOver:5785:2060,923,1915:cc9e5c19",
+ "solar/trick-fuse/11": "gameOver:10216:1050,1401,0:e3468743"
 }

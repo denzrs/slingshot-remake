@@ -92,7 +92,7 @@ export interface CpuTargetContext {
   /** The living enemies (not the shooter, not a teammate), nearest first. */
   enemies: readonly CpuEnemy[];
   friends: readonly number[];
-  /** Whoever hit this CPU last this round. */
+  /** Whoever shot this CPU down last: in this round, else in the round before. */
   grudgeTarget: number | null;
 }
 

@@ -79,6 +79,14 @@ export class KillLedger {
     this.killedBy.set(victim, killer);
   }
 
+  /**
+   * Who `ship` holds a grudge against: whoever shot it down this round (a ship can be back in it), else in the round before, the one
+   * revenge is taken on. A CPU with a grudge aims back at them.
+   */
+  grudgeOf(ship: number): number | null {
+    return this.killedBy.get(ship) ?? this.killedBefore[0]?.get(ship) ?? null;
+  }
+
   /** The killer has taken one more enemy this round: how many that makes, and what it pays on top (`share` of it). */
   extendChain(killer: number, share: number): { kills: number; points: number } {
     const kills = (this.chain.get(killer) ?? 0) + 1;

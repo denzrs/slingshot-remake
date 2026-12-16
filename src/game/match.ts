@@ -173,6 +173,7 @@ export abstract class Match {
     matchSeed: () => this.matchSeed,
     mode: () => this.mode,
     round: () => this.round,
+    grudgeOf: (id) => this.ledger.grudgeOf(id),
   });
   private listeners: ((e: GameEvent) => void)[] = [];
   private disposeListeners: (() => void)[] = [];
@@ -1239,7 +1240,6 @@ export abstract class Match {
     this.volley = null;
     this.summary = null;
     this.lastKill = null;
-    // A grudge lasts one round — whoever survived it starts the next one clean.
     this.cpu.startRound();
     const duel = this.mode === 'classic' && this.players.length === 2;
     for (const p of this.players) {
@@ -2075,11 +2075,7 @@ export abstract class Match {
     const own: Bonus[] = paysExtras ? this.ledger.killBonuses(killer, victim, !!vs.stray).map((b) => ({ ...b, points: Math.round(b.points * share) })) : [];
     // The extras of extensions come after the game's own, asked before the kill is noted, as those are.
     const bonuses: Bonus[] = paysExtras && hasExtraBonuses() ? [...own, ...this.extensionBonuses(vs, killer, victim, volley, share, own)] : own;
-    if (enemyKill) {
-      // A CPU hit by an enemy remembers it — level profiles with a grudge aim back.
-      this.cpu.noteHit(victim, killer);
-      this.ledger.noteKill(killer, victim);
-    }
+    if (enemyKill) this.ledger.noteKill(killer, victim);
     const record: KillRecord = {
       killer,
       victim,

@@ -24,6 +24,8 @@ export interface CpuDeskDeps {
   matchSeed(): number;
   mode(): Mode;
   round(): number;
+  /** Who this CPU holds a grudge against (the kill ledger knows), or null. */
+  grudgeOf(id: number): number | null;
 }
 
 /** Swing a CPU's ship towards its chosen aim like a player would. True once it's there. */
@@ -46,30 +48,21 @@ export function swingTowards(p: PlayerState, target: Aim, dt: number, speed = 1)
 export class CpuDesk {
   private readonly jobs = new Map<number, CpuJob>();
   private readonly rngs = new Map<number, Rng>();
-  /** Who hit each player last — CPUs with a grudge aim back at them. */
-  private readonly lastHitBy = new Map<number, number>();
   /** The plain plan of a CPU that armed a power-up of an extension and planned again: what it falls back on when the plan with the rider is worse. */
   private readonly plain = new Map<number, { target: Aim; blind: boolean }>();
 
   constructor(private readonly deps: CpuDeskDeps) {}
 
-  /** A new match: the planners start from their seeds again, and nobody holds a grudge. */
+  /** A new match: the planners start from their seeds again. */
   newMatch(): void {
     this.rngs.clear();
-    this.lastHitBy.clear();
     this.plain.clear();
   }
 
-  /** A grudge lasts one round — whoever survived it starts the next one clean. */
+  /** A new round: nobody is planning yet. */
   startRound(): void {
-    this.lastHitBy.clear();
     this.jobs.clear();
     this.plain.clear();
-  }
-
-  /** A CPU hit by an enemy remembers it — level profiles with a grudge aim back. */
-  noteHit(victim: number, killer: number): void {
-    this.lastHitBy.set(victim, killer);
   }
 
   /** Whatever the CPUs were working on is no longer what the game asks of them. */
@@ -205,7 +198,7 @@ export class CpuDesk {
         plasma,
         rider,
         pickups,
-        grudgeTarget: this.lastHitBy.get(id) ?? null,
+        grudgeTarget: deps.grudgeOf(id),
         // A CPU holding a teleport, a plasma shot or a power-up of an extension that decides for itself also wants to know whether it found a hitting shot at all.
         ...(logDecisions || options.onCpuDecision || (deps.powerUps() && (p.powerUp === 'teleport' || p.powerUp === 'plasma' || decidesRider))
           ? {

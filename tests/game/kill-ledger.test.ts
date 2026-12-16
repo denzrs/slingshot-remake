@@ -41,6 +41,17 @@ describe('the kill ledger', () => {
     expect(l.killBonuses(0, 1, false).map((b) => b.kind)).not.toContain('revenge');
   });
 
+  it('gives a CPU its grudge against the one who shot it down last round, the one revenge pays on', () => {
+    const { l } = ledger([0, 0, 0]);
+    l.noteKill(1, 0);
+    expect(l.grudgeOf(0)).toBe(1);
+    l.startRound();
+    expect(l.grudgeOf(0)).toBe(1);
+    expect(l.grudgeOf(1)).toBeNull();
+    l.startRound();
+    expect(l.grudgeOf(0)).toBeNull();
+  });
+
   it('counts the chain of a round, and starts it over with the round', () => {
     const { l } = ledger([0, 0, 0]);
     expect(l.extendChain(0, 1).kills).toBe(1);
