@@ -9,7 +9,7 @@ import { entriesOf, EXTENSION_ORDER, launcherItems, resetEntryFilter, setEntryFi
 import { launcherCards } from '../../src/ui/screens/launcher-cards';
 import { headedRows } from '../../src/ui/menu/rail-groups';
 import { railKind } from '../../src/ui/screens/launcher-entries';
-import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionToOpen } from '../../src/ui/screens/launcher-sections';
+import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionStrips, sectionToOpen, stripArea } from '../../src/ui/screens/launcher-sections';
 
 const both = (text: string) => ({ de: text, en: text });
 const card = (label: string, extra: Partial<Extract<MenuItem, { kind: 'action' }>> = {}): MenuItem => ({ kind: 'action', label, run: () => undefined, ...extra });
@@ -645,3 +645,128 @@ describe('the icon of a group on the tab bar', () => {
   });
 });
 
+
+describe('the strips under the cards of a section', () => {
+  const strip = (label: string, extra: Partial<Extract<MenuItem, { kind: 'action' }>> = {}) => card(label, { icon: () => ({}) as never, hint: 'h', ...extra });
+  const withStrips = (id: string, section: Partial<NonNullable<Extension['section']>>): Extension => withSection(id, section);
+  const strips = (host: ExtensionHost, open: LauncherSection) => {
+    const title = titleState(host, open);
+    return { title, items: () => sectionStrips(title.sections, () => title.state.open, (section) => title.state.places.get(section)) };
+  };
+
+  it('stand in an area of their own for each place, apart from the cards, and are shown with their place', () => {
+    const host = new ExtensionHost({ app, extensions: [withStrips('arena', {
+      items: undefined,
+      places: [
+        { id: 'local', title: both('Local'), items: () => [card('m1'), card('m2'), card('m3')], strips: () => [strip('quick')] },
+        { id: 'online', title: both('Online'), items: () => [card('o1')], strips: () => [strip('t1'), strip('t2')] },
+      ],
+    })] });
+    const own = strips(host, 'ext:arena');
+    expect(own.items().map((item) => [labelOf(item), item.section])).toEqual([
+      ['quick', stripArea('ext:arena', 'local')], ['t1', stripArea('ext:arena', 'online')], ['t2', stripArea('ext:arena', 'online')],
+    ]);
+    expect(own.title.shown(own.title.cards())).toEqual(['m1', 'm2', 'm3']);
+    expect(own.title.shown(own.items())).toEqual(['quick']);
+    own.title.press('e');
+    expect(own.title.shown(own.title.cards())).toEqual(['o1']);
+    expect(own.title.shown(own.items())).toEqual(['t1', 't2']);
+    // The area of the strips is no area of any cards, whatever the ids of the places are.
+    expect(stripArea('ext:arena', 'local')).not.toBe(placeArea('ext:arena', 'strips'));
+  });
+
+  it('come from `strips` of a section that has `items`, and are shown while the section is open, a hidden of their own still applying', () => {
+    const host = new ExtensionHost({ app, extensions: [withStrips('arena', { strips: () => [strip('one'), strip('two', { hidden: () => true })] })] });
+    const own = strips(host, 'local');
+    expect(own.title.shown(own.items())).toEqual([]);
+    own.title.choose('arena');
+    expect(own.title.shown(own.items())).toEqual(['one']);
+    expect(own.items().map((item) => item.section)).toEqual([stripArea('ext:arena', ''), stripArea('ext:arena', '')]);
+  });
+
+  it('are the game\'s own strips when they come from `launcherCards`', () => {
+    const host = new ExtensionHost({ app, extensions: [withStrips('arena', { items: (a) => launcherCards(a, 'modes'), strips: (a) => launcherCards(a, 'daily', ['quick']) })] });
+    const own = strips(host, 'ext:arena');
+    expect(own.title.shown(own.title.cards())).toEqual(MODES());
+    expect(own.title.shown(own.items())).toEqual([t('mode.quick')]);
+  });
+
+  it('are none for a section that gives none, and the area is not there', () => {
+    const own = strips(new ExtensionHost({ app, extensions: [withStrips('arena', {})] }), 'ext:arena');
+    expect(own.items()).toEqual([]);
+    const place = own.title.sections[0].panel.places[0];
+    expect(place.strips).toBeUndefined();
+  });
+
+  it('are left out when `strips` is no function, named once on the console, and the cards stay', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = new ExtensionHost({ app, extensions: [withStrips('arena', { strips: 'strips' as never })] });
+    const own = strips(host, 'ext:arena');
+    host.entries();
+    expect(own.items()).toEqual([]);
+    expect(own.title.shown(own.title.cards())).toEqual(['one', 'two']);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toMatch(/arena.*section\.strips must be a function/);
+  });
+
+  it('are left out of a place whose `strips` is no function, and of a section that has places and `strips` of its own, each named once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const places = [
+      { id: 'a', title: both('A'), items: () => [card('a1')], strips: 'no' as never },
+      { id: 'b', title: both('B'), items: () => [card('b1')], strips: () => [strip('b-strip')] },
+    ];
+    const host = new ExtensionHost({ app, extensions: [withStrips('arena', { items: undefined, places, strips: () => [strip('lost')] })] });
+    host.entries();
+    const own = strips(host, 'ext:arena');
+    expect(own.items().map(labelOf)).toEqual(['b-strip']);
+    expect(own.title.shown(own.title.cards())).toEqual(['a1']);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toMatch(/section\.strips is not read.*section\.places\[0\]\.strips must be a function/);
+  });
+
+  it('leave their row empty when `strips` throws or returns no list, named once, and the cards stay', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const [name, strips_] of [['throws', () => { throw new Error('boom-strips'); }], ['no list', () => 'x']] as const) {
+      const host = new ExtensionHost({ app, extensions: [withStrips(`arena-${name.replace(' ', '')}`, { strips: strips_ as never })] });
+      const own = strips(host, `ext:arena-${name.replace(' ', '')}` as LauncherSection);
+      expect(own.items()).toEqual([]);
+      own.items();
+      expect(own.title.shown(own.title.cards())).toEqual(['one', 'two']);
+    }
+    const named = error.mock.calls.filter((call) => String(call[0]).includes('strips of its section'));
+    expect(named).toHaveLength(2);
+  });
+});
+
+describe('the icon of a page', () => {
+  const svg = { nodeType: 1 } as unknown as SVGElement;
+  const pageWith = (icon: unknown): Extension => ({ id: 'p', title: both('p'), description: both('x'), page: { hint: both('x'), open: () => undefined as never, group: both('Kit'), icon: icon as never } });
+  const iconOf = (icon: unknown): Node | null | undefined => new ExtensionHost({ app, extensions: [pageWith(icon)] }).entries().find((entry) => entry.id === 'p')?.icon?.();
+
+  it('is the element the page gives, asked each time, and none when it gives none', () => {
+    expect(iconOf(() => svg)).toBe(svg);
+    expect(iconOf(undefined)).toBeUndefined();
+  });
+
+  it('shows none when it throws or returns anything but an element, and names a throw once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = new ExtensionHost({ app, extensions: [pageWith(() => { throw new Error('boom-page-icon'); })] });
+    const entry = host.entries().find((e) => e.id === 'p');
+    expect(entry?.icon?.()).toBeNull();
+    expect(entry?.icon?.()).toBeNull();
+    expect(iconOf(() => 'svg')).toBeNull();
+    expect(error.mock.calls.filter((call) => call.some((arg) => String(arg).includes('boom-page-icon')))).toHaveLength(1);
+  });
+
+  it('leaves out only the icon when it is not a function, named once, and the page stays in the rail', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = new ExtensionHost({ app, extensions: [pageWith('svg')] });
+    const entry = host.entries().find((e) => e.id === 'p');
+    host.entries();
+    expect(entry).toBeDefined();
+    expect(entry?.icon).toBeUndefined();
+    expect(entry?.group).toBe('Kit');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toMatch(/page\.icon must be a function/);
+  });
+});

@@ -43,11 +43,29 @@ export function railTexts(owner: 'section' | 'page', value: unknown): { group?: 
     if (typeof badge === 'function') out.badge = badge as () => unknown;
     else problems.push('section.badge must be a function and was left out');
   }
-  if (owner === 'section' && icon !== undefined) {
+  if (icon !== undefined) {
     if (typeof icon === 'function') out.icon = icon as () => unknown;
-    else problems.push('section.icon must be a function and was left out');
+    else problems.push(`${owner}.icon must be a function and was left out`);
   }
   return { ...out, problems };
+}
+
+/**
+ * What is wrong with the `strips` of a section and of its places, as a sentence each. Only the strips are left out for it, the section stays:
+ * a `strips` that is no function, and the one of a section that has `places` (each place gives its own).
+ */
+export function stripProblems(section: unknown): string[] {
+  const { strips, places } = (typeof section === 'object' && section !== null ? section : {}) as { strips?: unknown; places?: unknown };
+  const problems: string[] = [];
+  if (strips !== undefined && places !== undefined) problems.push('section.strips is not read when the section has places: give strips on each place, so it was left out');
+  else if (strips !== undefined && typeof strips !== 'function') problems.push('section.strips must be a function that returns the strips and was left out');
+  if (Array.isArray(places)) {
+    places.forEach((place: unknown, index) => {
+      const own = (place as { strips?: unknown } | null)?.strips;
+      if (own !== undefined && typeof own !== 'function') problems.push(`section.places[${index}].strips must be a function that returns the strips and was left out`);
+    });
+  }
+  return problems;
 }
 
 /** An element that can go into the page (an SVG for an icon), else null. */

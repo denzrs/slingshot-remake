@@ -32,6 +32,26 @@ export function placeSpans(count: number): number[] {
   return count > 0 && count < CARDS_PER_ROW ? Array.from({ length: count }, () => GRID_COLUMNS / 2) : cardSpans(count);
 }
 
+/** Strips that stand side by side in a row under the cards of a place. */
+export const STRIPS_PER_ROW = 2;
+
+/**
+ * How many grid columns each of `count` strips takes: the rows are as even as they can be with at most two to a row (one is a row, two are a
+ * row, three are 2 and 1), and each row fills the whole width, so a lone strip takes all of it.
+ */
+export function stripSpans(count: number): number[] {
+  if (count <= 0) return [];
+  const rows = Math.ceil(count / STRIPS_PER_ROW);
+  const base = Math.floor(count / rows);
+  const wider = count % rows;
+  const spans: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    const size = base + (row < wider ? 1 : 0);
+    spans.push(...Array.from({ length: size }, () => GRID_COLUMNS / size));
+  }
+  return spans;
+}
+
 /** More entries than this (not counting the utilities at the foot) make the rail compact, whether or not it has groups. */
 export const COMPACT_RAIL_ENTRIES = 4;
 
