@@ -202,6 +202,26 @@
   text-align: center;
 }
 .online-rooms__count[hidden] { display: none; }
+/* A filtered lobby's chips: "All" and one per game, the chosen one lit. */
+.online-rooms__filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.online-rooms__filter[hidden] { display: none; }
+.lobby__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--menu-line);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--bone);
+  font: 600 13px/1.2 var(--font-body);
+  cursor: pointer;
+}
+.lobby__chip:hover { border-color: var(--p2); }
+.lobby__chip[aria-pressed="true"] { border-color: var(--p2); background: rgb(111 227 200 / .14); color: var(--p2); }
+.lobby__chip-count { color: var(--bone-dim); font: 600 11px/1.4 var(--font-mono); }
+.lobby__chip[aria-pressed="true"] .lobby__chip-count { color: inherit; }
 .menu-page--lobby .online-rooms .lobby__head .lobby__button { min-height: 42px; padding-inline: 20px; }
 .menu-page--lobby .lobby__empty,
 .menu-page--leaderboard .lobby__empty {

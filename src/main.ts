@@ -623,10 +623,11 @@ const app: App = {
   tournamentHint: () => tournamentMenuHint(session),
   openLobby(entry?: LobbyEntry, options?: LobbyOptions) {
     // Whatever opens the lobby next decides again; the lock follows the player to the room list a match ends in.
-    lobbyOptions = options;
-    const lobby = lobbyScreen(app, multiplayer(), entry, options);
-    // A locked lobby belongs to the page that opened it, so Back comes back there.
-    if (entry || options?.mode) menu.push(() => lobby);
+    // The lobby writes the chip a visit has chosen into its options, so the visit has a copy of its own.
+    lobbyOptions = options && { ...options };
+    const lobby = lobbyScreen(app, multiplayer(), entry, lobbyOptions);
+    // A locked or filtered lobby belongs to the page that opened it, so Back comes back there.
+    if (entry || options?.mode || options?.filter) menu.push(() => lobby);
     else menu.open(() => lobby);
   },
   backToLobby() {

@@ -12,7 +12,8 @@ import { modeName } from '../menu/mode-name';
 import { isAnyGameMode, type AnyGameMode } from '../../sim/modes';
 import { roomIcon } from '../room/roomLook';
 import type { App } from '../screens';
-import { roomsOfLock } from './lock';
+import { filterChips, roomsOfFilter, roomsOfLock } from './lock';
+import { createRoomFilter, type RoomFilterSource } from './room-filter';
 import { button, field, lockIcon, matchTypeName, passwordInput, pips, secretField, textInput } from './widgets';
 
 /** What finding a room needs of the lobby around it. */
@@ -24,6 +25,8 @@ export interface BrowseContext {
   invited: Invite | null;
   /** The game mode the lobby is locked to: the list shows the rooms that play it only. */
   lock?: AnyGameMode | null;
+  /** A filtered lobby: the chip that is chosen and what choosing another does. The list shows a row of chips only when this is given. */
+  filter?: RoomFilterSource | null;
   /** Runs the action with the player's name, asking for it first when there is none. */
   withName(action: (name: string) => void): void;
   /** The player wants to open a room of their own instead. */
@@ -46,7 +49,7 @@ export interface Browse {
 }
 
 /** Finding a room to join: the list of open rooms, with a button for each, and the page to join one by its code. */
-export function createBrowse({ app, session, prefs, invited, lock = null, withName, onOpenCreate }: BrowseContext): Browse {
+export function createBrowse({ app, session, prefs, invited, lock = null, filter = null, withName, onOpenCreate }: BrowseContext): Browse {
   const sound = app.menu.sound;
   /** Join passwords typed so far, per room — the room list is rebuilt whenever it changes. */
   const joinPasswords = new Map<string, string>();
@@ -129,7 +132,8 @@ export function createBrowse({ app, session, prefs, invited, lock = null, withNa
     ),
   );
   const roomsCount = h('span.online-rooms__count', null, '0');
-  const roomsView = h('section.online-rooms', null, h('div.lobby__head', null, h('h3.setup__title', null, t('multiplayer.rooms'), roomsCount), openCreate), roomsList);
+  const chips = createRoomFilter(filter, () => sound.select());
+  const roomsView = h('section.online-rooms', null, h('div.lobby__head', null, h('h3.setup__title', null, t('multiplayer.rooms'), roomsCount), openCreate), chips.el, roomsList);
   openCreate.addEventListener('click', onOpenCreate);
 
   const roomRow = (room: LobbyRoom) => {
@@ -192,10 +196,11 @@ export function createBrowse({ app, session, prefs, invited, lock = null, withNa
   const retryRooms = button(t('multiplayer.retryRooms'));
   retryRooms.addEventListener('click', () => session.requestRooms());
   const renderRooms = (all: LobbyRoom[], loaded: boolean, failed: boolean) => {
-    const open = roomsOfLock(all, lock);
-    const key = `${loaded}:${failed}:${JSON.stringify(open)}`;
+    const open = roomsOfFilter(roomsOfLock(all, lock), filter?.chosen() ?? null);
+    const key = `${loaded}:${failed}:${filter?.chosen() ?? ''}:${filter ? JSON.stringify(filterChips(all).map((chip) => chip.count)) : ''}:${JSON.stringify(open)}`;
     if (key === shownRooms) return;
     shownRooms = key;
+    chips.paint(all);
     const wasSearching = roomsWereSearching;
     roomsWereSearching = !loaded && !failed;
     const shouldFlashResult = (loaded || failed) && (wasSearching || !roomsHaveRendered);
