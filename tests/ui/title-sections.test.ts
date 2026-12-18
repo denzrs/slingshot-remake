@@ -102,9 +102,16 @@ describe('the title screen with a section of two places', () => {
     const sections = title.screen.items.map((item) => item.section);
     expect(labelOf(title.screen.items[sections.indexOf('room')])).toBe('In a room · Ada\'s room');
     expect(sections.indexOf('room')).toBeGreaterThan(sections.indexOf('settings-mobile'));
+    // On a wide window it is an entry of the rail, first of the small ones, with the room's name under it.
+    const rail = title.screen.items.filter((item) => item.section === 'navigation').map((item) => ('className' in item ? String(item.className) : ''));
+    const entry = title.screen.items.find((item) => item.kind === 'action' && String(item.className).includes('launcher__room-nav'));
+    expect(entry).toMatchObject({ label: 'In a room', hint: 'Ada\'s room' });
+    expect(rail.findIndex((name) => name.includes('launcher__room-nav'))).toBe(rail.findIndex((name) => name.includes('launcher__entry--utility')));
     expect((title.screen.build() as unknown as FakeElement).all('launcher__room')).toHaveLength(1);
     bindOnlineRoom(fake(true));
-    expect(open([]).screen.items.some((item) => item.section === 'room')).toBe(false);
+    const without = open([]).screen.items;
+    expect(without.some((item) => item.section === 'room')).toBe(false);
+    expect(without.find((item) => item.kind === 'action' && String(item.className).includes('launcher__room-nav'))?.hidden?.()).toBe(true);
     resetOnlineRoom();
   });
 

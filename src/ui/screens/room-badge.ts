@@ -36,3 +36,20 @@ export function roomBadge(app: App): MenuItem | null {
     run: () => app.openLobby(),
   };
 }
+
+/**
+ * The same way back as an entry of the rail on the left, for a window wide enough to have one (a phone has the badge in the header). It
+ * stands first among the small entries under the halves, and is hidden when there is no room to come back to.
+ */
+export function roomRailItem(app: App): MenuItem {
+  const room = badgeRoom();
+  return {
+    kind: 'action',
+    section: 'navigation',
+    className: 'launcher__room-nav',
+    label: room ? t('launcher.inRoomShort') : '',
+    hint: room?.name ?? '',
+    hidden: () => !badgeRoom(),
+    run: () => app.openLobby(),
+  };
+}
