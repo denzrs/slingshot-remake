@@ -471,7 +471,23 @@ onlineItem(app, { kind: 'action', section: 'actions', label: 'Online', run: () =
 
 `requireOnline(app, run)` is the same for a `run` of your own (a button that is not a row), and `onlineAllowed(): boolean` only reads the choice, for a page that wants to show something else while online is off. All three are the game's own, unchanged: what the consent page says and when the lobby connects stay as they were. `tests/extensions/online-consent.test.ts` is the test.
 
-Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` is the test.
+**Narrowing the list without locking: `filter`.** `options.filter` (`AnyGameMode | 'all'`) is for a card that says "the rooms of this game" and still lets the player roam. The room list gets a row of chips above it, "All" and one per mode this build has, each with the number of rooms that play it, and the given one is chosen; the player switches between them.
+
+```ts
+// a strip under the cards of my-ext's section: the rooms of one mode
+onlineItem(app, { kind: 'action', label: pick(TEXT.play), run: () => app.openLobby('rooms', { filter: 'my-ext:duel' }) })
+// an entry of its own for every room: the chips shown, "All" chosen
+onlineItem(app, { kind: 'action', label: pick(TEXT.rooms), run: () => app.openLobby('rooms', { filter: 'all' }) })
+```
+
+- Nothing is locked: the pager of the host of a waiting room offers every mode, and a room opened while a mode is chosen starts on it (that mode's first preset). With "All" chosen a room starts on the player's own pick, as in the open lobby.
+- The chips stay for the visit, the room list a match ends in included. The chosen chip is not saved, and neither is the mode a room was opened on: while a mode is chosen the player's own pick and rules stay as they were (the same as with `mode`); with "All" chosen the lobby saves what it is given, as the open lobby does.
+- The lobby is a page on top of the one that opened it, so Back returns there. The list is filtered on the client: the relay still sends every room, and the wire and the room's rules are unchanged.
+- `mode` wins over `filter`: with both, the lobby is locked and has no chips. A `filter` for a mode this build does not have counts as `'all'`. Without `filter` there are no chips and the lobby is the one it was.
+
+**When to use which.** Use `mode` when the lobby is the game's own for one mode and a host there should not be able to leave it (a page that is about that mode only). Use `filter` when the card names a mode but the player may look at, join or open a room of another, or when you want one entry for all rooms with the chips.
+
+Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` and `tests/extensions/lobby-filter.test.ts` are the tests.
 
 ### Secret state
 

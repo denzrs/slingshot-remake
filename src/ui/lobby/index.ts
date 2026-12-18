@@ -10,7 +10,7 @@ import { modeName } from '../menu/mode-name';
 import { createBriefing } from './briefing';
 import { createBrowse } from './browse';
 import { createConnection } from './connection';
-import { lobbyLock, lobbyModes, lobbyState, type LobbyOptions } from './lock';
+import { lobbyFilter, lobbyLock, lobbyModes, lobbyState, type LobbyOptions, type RoomFilter } from './lock';
 import { createOpenRoom } from './open-room';
 import { createRoomView } from './room';
 import { button, flashCopied } from './widgets';
@@ -41,12 +41,17 @@ const ONLINE_SECTION_TITLE: Record<LobbyEntry, Key> = {
  * This is the frame: it holds the page, the pager between the pages and what the player came for (an invite). The
  * connection, the list of rooms, the form to open one and the room itself are the modules beside it.
  *
+ * `options.filter` narrows the room list by mode with chips and locks nothing; the chosen chip is written back into `options`, which is the
+ * visit's own copy (`app.openLobby` makes it), so the lobby a match ends in shows it again.
+ *
  * `options.mode` locks the lobby to one game mode (an extension's own, say): the pager offers that mode only, the list shows its rooms only,
  * a room opened here plays it, and the page is named after it. What the player picked in the open lobby stays as it was ({@link lobbyState}).
  */
 export function lobbyScreen(app: App, session: MultiplayerSession, entry?: LobbyEntry, options?: LobbyOptions): Screen {
   const lock = lobbyLock(options);
-  const { prefs, save } = lobbyState(DEFAULT_SERVER, lock);
+  /** The chip of a filtered lobby; the options remember it, so the room list a match ends in has it again. */
+  let chip: RoomFilter | null = lobbyFilter(options);
+  const { prefs, save, pin } = lobbyState(DEFAULT_SERVER, lock, chip);
   const configuredServer = Boolean(import.meta.env.VITE_MULTIPLAYER_SERVER);
   const hosted = configuredServer && isSecureRelay(DEFAULT_SERVER);
   /** The invite this page was opened with; it stays until the room is joined or the lobby is left. */
@@ -85,6 +90,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   const browse = createBrowse({
     app, session, prefs, invited, lock,
+    filter: chip ? { chosen: () => chip!, choose: (value) => chooseFilter(value) } : null,
     withName: connection.withName,
     onOpenCreate: () => {
       createFromRooms = true;
@@ -103,6 +109,14 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const openForms = h('div.online-forms', null, browse.codeView, openRoom.el);
   // A new lobby starts on the mode's first preset, as the local setup does; the pager and the cards change it from there.
   briefing.begin();
+  /** A chip was chosen: a room opened from now on starts on that mode's first preset ("All": on the player's own pick). The pager stays open. */
+  function chooseFilter(value: RoomFilter): void {
+    chip = value;
+    if (options) options.filter = value;
+    pin(value === 'all' ? null : value);
+    briefing.begin();
+    render();
+  }
 
   const currentMode = (): AnyGameMode => prefs.gameMode;
   /** The host's pick in the pager: the game starts from that mode's first preset, and the room follows. */
