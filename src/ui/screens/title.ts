@@ -12,6 +12,7 @@ import { CARDS_PER_ROW, cardSpans, compactRail, GRID_COLUMNS, placeSpans, stripS
 import { entriesOf, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 import { entryShown, railTabs, type RailTab, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
+import { roomBadge } from './room-badge';
 import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionPath, sectionStrips, sectionToOpen, stripArea } from './launcher-sections';
 
 /** The width up to which the title screen is a phone's: what `launcher.css` calls its phone layout. */
@@ -245,6 +246,7 @@ export function gameTitleScreen(app: App): Screen {
       },
     };
   });
+  const badge = roomBadge(app);
   const items: MenuItem[] = [
     ...tabItems,
     ...railItems,
@@ -252,6 +254,8 @@ export function gameTitleScreen(app: App): Screen {
     statsItem(app, 'stats-mobile', 'launcher__stats-button'),
     { kind: 'action', section: 'tutorial-mobile', className: 'launcher__tutorial-button', label: t('common.help'), run: () => app.menu.push(tutorialScreen(app)) },
     { kind: 'action', section: 'settings-mobile', className: 'launcher__settings-button', label: t('common.settings'), run: () => openSettings(app) },
+    // The room a build keeps while the player browses (`setKeepRoomInMenu`): the way back to it.
+    ...(badge ? [badge] : []),
     ...entries('modes'),
     ...entries('daily'),
     ...entries('online'),
@@ -276,6 +280,7 @@ export function gameTitleScreen(app: App): Screen {
             h('div.launcher__tutorial-mobile', { 'data-section': 'tutorial-mobile' }),
             h('div.launcher__settings-mobile', { 'data-section': 'settings-mobile' }),
           ),
+          h('div.items.launcher__room', { 'data-section': 'room' }),
           menuTicker(app.settings.statsTicker),
         ),
         h('div.launcher__body', null,

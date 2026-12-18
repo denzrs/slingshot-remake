@@ -56,6 +56,8 @@ import { finishOnboarding, introSkipped, needsOnboarding } from './data/onboardi
 import { allowOnlineForVisit, keepOnlineForReturningPlayer, onlineAllowed, onlineDecided, onOnlineChange, setOnline } from './data/online';
 import { requireOnline } from './ui/screens/online';
 import { lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
+import { bindOnlineRoom, canKeepRoom, onOnlineRoomChange } from './ui/lobby/keep-room';
+import { badgeKey } from './ui/screens/room-badge';
 import { keepTournamentTicker, tournamentMenuHint, tournamentScreen, watchMatchCalls } from './ui/tournament';
 import { fromNavigator, Gamepads, pressMenuKey } from './ui/gamepad/gamepad';
 import { FAKE_PAD, fakePadOn, mountDevToggles } from './debug/dev-toggles';
@@ -425,6 +427,7 @@ function multiplayer(): MultiplayerSession {
       menu.open(() => lobby);
     },
   });
+  bindOnlineRoom(session);
   watchMatchCalls(session, menu.sound);
   keepTournamentTicker(session);
   const panel = new ChatPanel(document.querySelector<HTMLElement>('#chat')!, session, () => {
@@ -440,6 +443,14 @@ function multiplayer(): MultiplayerSession {
   new MutationObserver(() => panel.update()).observe(overlay, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
   return session;
 }
+// The title screen shows the room the player is in (a build that keeps it, `setKeepRoomInMenu`): drawn again when the room changes.
+let badgeShown = '';
+onOnlineRoomChange(() => {
+  const now = badgeKey();
+  if (now === badgeShown) return;
+  badgeShown = now;
+  if (menu.isOpen && overlay.querySelector('.screen--title')) menu.rebuild();
+});
 // Online switched off: the connection goes, and every page that offers something online shows it greyed.
 onOnlineChange((on) => {
   if (!on) session?.disconnect();
@@ -716,7 +727,8 @@ const app: App = {
   },
   toTitle() {
     stopTraining();
-    session?.disconnect();
+    // A build that keeps the room while the player browses the menu (`setKeepRoomInMenu`) leaves a waiting room and its connection alone.
+    if (!canKeepRoom(session)) session?.disconnect();
     match?.dispose();
     screen = 'title';
     match = null;

@@ -10,6 +10,7 @@ import { modeName } from '../menu/mode-name';
 import { createBriefing } from './briefing';
 import { createBrowse } from './browse';
 import { createConnection } from './connection';
+import { canKeepRoom, leaveRoomForMenu } from './keep-room';
 import { lobbyFilter, lobbyLock, lobbyModes, lobbyState, type LobbyOptions, type RoomFilter } from './lock';
 import { createOpenRoom } from './open-room';
 import { createRoomView } from './room';
@@ -133,7 +134,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   // Each lobby page is a child of Online. Leaving an active room remains a separate action.
   const backButton = button(t('common.back'));
-  const footerActions = h('div.items.items--row.menu-page__actions.lobby__actions', null, h('div.lobby__chat-slot', null), roomView.startHint, backButton, browse.codeJoin, openRoom.createButton, roomView.ready, roomView.start, roomView.leave);
+  const footerActions = h('div.items.items--row.menu-page__actions.lobby__actions', null, h('div.lobby__chat-slot', null), roomView.startHint, backButton, browse.codeJoin, openRoom.createButton, roomView.ready, roomView.start, roomView.toMenu, roomView.leave);
   const onlineSectionNav = h('nav.items.items--row.mode-pager.online-section-pager', { 'aria-label': t('launcher.online') });
   onlineSectionNav.classList.add('is-positioned');
   const onlineSectionButtons = ONLINE_SECTIONS.map(() => h('button.item.mode-pager__item', { type: 'button' }) as HTMLButtonElement);
@@ -294,6 +295,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     openRoom.createButton.hidden = !(browsing && view === 'create');
     browse.codeJoin.hidden = !(browsing && view === 'code');
     roomView.leave.hidden = !room;
+    roomView.toMenu.hidden = !(room && canKeepRoom(session));
     if (!room) {
       roomView.ready.hidden = true;
       roomView.start.hidden = true;
@@ -387,7 +389,9 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     dropInvite();
     if (session.room) {
       view = 'rooms';
-      session.leaveRoom();
+      // A build that keeps the room while the player browses the menu: Escape goes there, and "Raum verlassen" leaves.
+      if (canKeepRoom(session)) leaveRoomForMenu(session, app);
+      else session.leaveRoom();
     } else if (app.menu.depth > 1) {
       app.menu.back();
     } else {

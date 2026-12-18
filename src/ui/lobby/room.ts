@@ -13,6 +13,7 @@ import { lookDialog, roomIcon, type LookDialog } from '../room/roomLook';
 import type { App } from '../screens';
 import { teamRoster, type RosterCard } from '../room/team-roster';
 import type { Briefing } from './briefing';
+import { leaveRoomForMenu } from './keep-room';
 import { button, levelChoices, ICON_CLOSE, ICON_COPY, ICON_KEY, ICON_LINK, iconButton, lockIcon, lookOf, matchTypeName } from './widgets';
 
 /** What the room needs of the lobby around it. */
@@ -36,6 +37,8 @@ export interface RoomView {
   ready: HTMLButtonElement;
   start: HTMLButtonElement;
   leave: HTMLButtonElement;
+  /** "Menü": to the title screen with the room kept; shown only while the build keeps rooms in the menu. */
+  toMenu: HTMLButtonElement;
   /** Shows the room as the relay describes it. */
   render(room: RoomInfo): void;
   /** The password the host set, which they can copy and put in the invite link, until they leave. */
@@ -117,6 +120,11 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
   const ready = button(t('multiplayer.ready'), true);
   const start = button(t('multiplayer.start'), true);
   const leave = button(t('multiplayer.leave'));
+  /** With the build's setting on: to the title screen, keeping the room (see `keep-room.ts`). */
+  const toMenu = button(t('multiplayer.toMenu'));
+  toMenu.classList.add('lobby__button--menu');
+  toMenu.hidden = true;
+  toMenu.addEventListener('click', () => leaveRoomForMenu(session, app));
   let selfReady = false;
   ready.addEventListener('click', () => session.setReady(!selfReady));
   start.addEventListener('click', () => session.startGame());
@@ -291,6 +299,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
     ready,
     start,
     leave,
+    toMenu,
     render: renderRoom,
     setHostPassword: (password) => { hostPassword = password; },
     leaveRoom: () => {
