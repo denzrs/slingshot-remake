@@ -507,6 +507,26 @@ const stop = onOnlineRoomChange(() => app.menu.refresh());
 
 `tests/extensions/keep-room.test.ts` is the test.
 
+### Setting the room's game
+
+A section that shows the cards of one game mode can offer "play this in my room" to the host of a waiting room. `setOnlineRoomGame(mode)` (from [`api.ts`](../src/extensions/api.ts)) does what choosing the mode in the room's pager does, without the lobby on screen:
+
+```ts
+import { onlineRoom, setOnlineRoomGame } from '../api';
+
+const room = onlineRoom();
+if (room?.host) {
+  const ok = setOnlineRoomGame('my-ext:duel'); // true when the room plays it now
+  if (ok) app.openLobby(); // back to the room, now playing Duel
+}
+```
+
+- The room's game becomes `mode`, on the mode's first preset (the one the pager starts on, with the player's own edits of it), and everybody in the room sees it at once. The table's switches (betting, who may chat) stay as the room has them. The lobby's remembered pick is updated as the pager updates it, so the next lobby starts from it. It is the message the pager sends (`set_rules` with a game mode), so the wire and the relay are as they were; the relay still refuses the change, as for the pager, when somebody in the room lacks the mode.
+- It returns `true` when the room plays the mode afterwards, and `false`, sending nothing, when there is no room, the player is not its host (a guest, or somebody in the stands), the room is not waiting, it is a tournament's, or the mode is not one this build has. A room that already plays the mode is left as it is and gives `true`.
+- It changes nothing else of the room, and it does not ask the others to agree; a guest cannot call it to any effect. Reading the room first (`onlineRoom()`, [above](#the-room-the-player-is-in)) tells a card whether to offer it.
+
+`tests/extensions/room-game.test.ts` is the test.
+
 ### Keeping the room while the player browses the menu
 
 By default the room view is the whole of the room: leaving it (Escape, or "Raum verlassen") leaves the room, and `app.toTitle()` ends the connection. A build that embeds the game, with several sections on its title screen, can let the player look around and come back, with a setting, as it sets `setEntryFilter`:

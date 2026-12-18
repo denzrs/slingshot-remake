@@ -69,6 +69,8 @@ export type { AnyGameMode } from '../sim/modes';
 // The room the player is in (`onlineRoom()`, read only) and when it changes, and the build's setting that keeps a waiting room while the player browses the title screen
 // (see "The room while browsing the menu" in docs/extensions.md).
 export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu, type OnlineRoom } from '../ui/lobby/keep-room';
+// The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
+export { setOnlineRoomGame } from '../ui/lobby/room-game';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).
 export type { RuleKey } from './types';
 export { openPlayers, type PlayersOptions, type TeamCount } from '../ui/screens/players';

@@ -84,6 +84,16 @@ export interface PresetCard {
 const customId = (preset: CustomPreset): string => `custom:${preset.id}`;
 
 /**
+ * What a game starts with: the mode's first preset (as the player kept it), with the table's switches (betting, who may chat) as they are
+ * in `current`, since they are not part of a preset. The pager of a room and `setOnlineRoomGame` both start a game this way.
+ */
+export function startingRules(mode: GameMode, current: RoomRules): { preset: MatchPreset; rules: RoomRules } {
+  const preset = presetsForMode(mode)[0];
+  const { betting, chatPlayersOnly } = current;
+  return { preset, rules: { ...rulesOf(savedPresetRules(preset, mode)), betting, chatPlayersOnly } };
+}
+
+/**
  * The preset cards of a setup page, with the rules behind them: which card is chosen, how far the rules have wandered from
  * it, how to go back or keep the changes, and the pages for making a preset of one's own. The local setup and the room
  * of an online game draw the same cards; only the drawing differs.
@@ -115,8 +125,7 @@ export class PresetCards {
   /** A new setup starts on the mode's first preset: chooses it, and gives its rules for the caller to put in place. */
   startRules(): RoomRules {
     const mode = this.host.mode();
-    const first = presetsForMode(mode)[0];
-    const rules = this.withTable(savedPresetRules(first, mode));
+    const { preset: first, rules } = startingRules(mode, this.host.rules());
     this.state.current = { id: first, mode, rules: rulesOf(rules) };
     return rules;
   }
