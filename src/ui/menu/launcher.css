@@ -46,6 +46,27 @@
 .launcher__tutorial-mobile,
 .launcher__settings-mobile { display: none; }
 
+/* The room a build keeps while the player browses the menu: an entry of the rail that opens the room again; a phone has no rail, so it has a pill under the wordmark. */
+.launcher__room { display: none; }
+.launcher__nav .item.launcher__room-nav { color: var(--p2); }
+.launcher__nav .item.launcher__room-nav .item__hint { color: var(--bone-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launcher__room .launcher__room-badge.item--card {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 14px 4px 8px;
+  border: 1px solid var(--menu-line);
+  border-radius: 99px;
+  aspect-ratio: auto;
+}
+.launcher__room-badge .item__icon { display: inline-flex; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; }
+.launcher__room-badge .item__title { font: 600 13px/1.2 var(--font-body); letter-spacing: 0; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+
 .launcher__head .stats-ticker {
   margin-top: clamp(18px, 2.4vh, 28px);
 }
@@ -1055,7 +1076,10 @@
     white-space: nowrap;
   }
   .launcher__tutorial-nav,
-  .launcher__settings-nav { display: none; }
+  .launcher__settings-nav,
+  .launcher__room-nav { display: none; }
+  .launcher__room { display: flex; margin-top: 10px; }
+  .launcher__room:not(:has(> :not([hidden]))) { display: none; }
   .launcher__stats-nav { display: none; }
   /* A bar chart, beside help and settings up by the wordmark. */
   .launcher__stats-button { position: relative; width: 40px; justify-content: center; overflow: hidden; padding: 0; font-size: 0; }

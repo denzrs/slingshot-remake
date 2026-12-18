@@ -89,6 +89,8 @@
 .room-deck__roster-head .lobby__note { color: var(--bone); font: 800 25px/1.2 var(--font-display); text-transform: uppercase; }
 /* Leaving sits left of the big action, where Back sits on every other page. */
 .menu-page--room .menu-page__actions > .lobby__button:last-child { order: -1; margin-right: 0; }
+/* "Menü" (a build that keeps the room while the player browses) stands left of "Raum verlassen", with it. */
+.menu-page--room .menu-page__actions > .lobby__button--menu { order: -1; }
 @media (max-width: 900px) {
   .menu-page .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

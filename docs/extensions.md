@@ -489,6 +489,44 @@ onlineItem(app, { kind: 'action', label: pick(TEXT.rooms), run: () => app.openLo
 
 Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` and `tests/extensions/lobby-filter.test.ts` are the tests.
 
+### The room the player is in
+
+A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read, and they are the same whether or not the build keeps the room while the player browses the menu (next section).
+
+```ts
+import { onlineRoom, onOnlineRoomChange } from '../api';
+
+const room = onlineRoom(); // { id, name, gameMode, host, players, maxPlayers, waiting, tournament, symbol, color } | null
+// in a section: draw again when the room changes
+const stop = onOnlineRoomChange(() => app.menu.refresh());
+```
+
+- `onlineRoom()` is `null` outside a room. Otherwise `id`, `name` and `gameMode` (an `AnyGameMode`) say which room; `host` is true for the one who hosts it (never for somebody in the stands); `players` counts the seats taken, people and CPUs, of `maxPlayers`; `waiting` is false while a game is on; `tournament` is true for the room of a tournament's match, which has its own way back; `symbol` and `color` are the room's look (what `roomSymbols` and `roomColors` of an extension add are possible values).
+- `onOnlineRoomChange(listener)` calls `listener` when what `onlineRoom()` would say is another: a room is entered or left, somebody joins or leaves, the host switches the game. A line in the chat or a new room list does not call it. It returns the function that stops the listening. A listener that throws is named on the console and the others are still called. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in it.
+- The room belongs to the game's one online session, which exists once the player has used online play. Without a session, and without a room, `onlineRoom()` is `null` and nothing is ever called.
+
+`tests/extensions/keep-room.test.ts` is the test.
+
+### Keeping the room while the player browses the menu
+
+By default the room view is the whole of the room: leaving it (Escape, or "Raum verlassen") leaves the room, and `app.toTitle()` ends the connection. A build that embeds the game, with several sections on its title screen, can let the player look around and come back, with a setting, as it sets `setEntryFilter`:
+
+```ts
+import { setKeepRoomInMenu } from '../api'; // or from ui/lobby/keep-room
+
+setKeepRoomInMenu(true); // before the game starts
+```
+
+It is off by default, and it is a setting of the build, not a field of an extension. While it is on:
+
+- the room view of a waiting room has a button "Menü" ("Menu") beside "Raum verlassen". It goes to the title screen and keeps the room and the connection. A guest who was ready is not ready any more (the same message as the ready button), because they left the room's page. Escape on the room view does the same. "Raum verlassen" leaves, as before;
+- the title screen shows the way back to the room. On a window wide enough for the rail it is an entry of the rail, "Im Raum" ("In a room") with the room's name under it, standing first of the small entries under the halves and the sections; on a phone, which has no rail, it is a small badge under the wordmark, "Im Raum · <room name>" ("In a room · <room name>") with the room's symbol and colour. Either opens the lobby on the room view, and either stands in the focus order of the title screen, so the keyboard and a gamepad reach it. It is drawn again when the room is entered, left or renamed;
+- `app.openLobby()` while the player is in a room opens the room view, whatever `entry` it is given;
+- `app.toTitle()` does not end the connection while the player is in such a room; otherwise it does as before;
+- a game the host starts begins wherever the player is in the menu, and a game that ends goes back to the room view, as it always did.
+
+A tournament's room keeps its own way back (the bracket): it has no "Menü" and no badge, and `app.toTitle()` ends the connection. A room whose game is on is not kept either. Nothing goes over the wire that was not there: the ready flag is the one the ready button sends, and the relay is not told that the player is on the title screen. `tests/extensions/keep-room.test.ts` and `tests/ui/title-sections.test.ts` are the tests.
+
 ### Secret state
 
 `mayShow` and `shipVisible` decide what a screen draws. The client still has the data: whoever looks in the network traffic or in the page's memory finds it. That is fine for Dark Matter and wrong for a mode in which something has to stay secret, such as where a ship hides. A mode that registers with `secret: true` can keep a part of its state for one seat, and take a secret answer from one seat, that the relay hands to the host alone.

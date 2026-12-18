@@ -66,6 +66,9 @@ export type { App, StartMatchOptions } from '../ui/screens';
 // `app.openLobby(entry, { mode })` opens the online lobby locked to one game mode (see "Online lobby of your own mode" in docs/extensions.md).
 export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
 export type { AnyGameMode } from '../sim/modes';
+// The room the player is in (`onlineRoom()`, read only) and when it changes, and the build's setting that keeps a waiting room while the player browses the title screen
+// (see "The room while browsing the menu" in docs/extensions.md).
+export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu, type OnlineRoom } from '../ui/lobby/keep-room';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).
 export type { RuleKey } from './types';
 export { openPlayers, type PlayersOptions, type TeamCount } from '../ui/screens/players';

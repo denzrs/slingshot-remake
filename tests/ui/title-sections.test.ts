@@ -7,6 +7,8 @@ import type { MenuItem, Screen } from '../../src/ui/menu/menu';
 import type { App } from '../../src/ui/screens';
 import { resetEntryFilter, setEntryFilter } from '../../src/ui/screens/launcher-entries';
 import { gameTitleScreen } from '../../src/ui/screens/title';
+import { bindOnlineRoom, resetOnlineRoom, setKeepRoomInMenu } from '../../src/ui/lobby/keep-room';
+import type { MultiplayerSession } from '../../src/net/multiplayer';
 import { FakeElement, installFakeDom, removeFakeDom } from '../fake-dom';
 
 vi.mock('../../src/ui/presets/quick-game', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/presets/quick-game')>()), prepareQuickGame: () => undefined }));
@@ -84,6 +86,33 @@ describe('the title screen with a section of two places', () => {
     expect(title.screen.focusItem).toBe(title.screen.items.findIndex((item) => item.section === 'ext:my-ext/local'));
     expect(title.screen.onEscape?.()).toBeUndefined();
     expect(title.selected()).toEqual(['Arena']);
+  });
+
+  it('has no room badge by default, and a header place for it that stays empty', () => {
+    const title = open([]);
+    expect(title.screen.items.some((item) => item.section === 'room')).toBe(false);
+  });
+
+  it('puts the room a build keeps in the header, with the buttons of the header in the focus order, and leaves it out for a tournament\'s room', () => {
+    const room = (tournament: boolean) => ({ id: 'abc', name: 'Ada\'s room', gameMode: 'classic', players: [], maxPlayers: 4, status: 'waiting', symbol: 'planet', color: 'teal', tournament });
+    const fake = (tournament: boolean) => ({ room: room(tournament), you: { playerId: 0, host: true }, subscribe: () => () => undefined }) as unknown as MultiplayerSession;
+    setKeepRoomInMenu(true);
+    bindOnlineRoom(fake(false));
+    const title = open([]);
+    const sections = title.screen.items.map((item) => item.section);
+    expect(labelOf(title.screen.items[sections.indexOf('room')])).toBe('In a room · Ada\'s room');
+    expect(sections.indexOf('room')).toBeGreaterThan(sections.indexOf('settings-mobile'));
+    // On a wide window it is an entry of the rail, first of the small ones, with the room's name under it.
+    const rail = title.screen.items.filter((item) => item.section === 'navigation').map((item) => ('className' in item ? String(item.className) : ''));
+    const entry = title.screen.items.find((item) => item.kind === 'action' && String(item.className).includes('launcher__room-nav'));
+    expect(entry).toMatchObject({ label: 'In a room', hint: 'Ada\'s room' });
+    expect(rail.findIndex((name) => name.includes('launcher__room-nav'))).toBe(rail.findIndex((name) => name.includes('launcher__entry--utility')));
+    expect((title.screen.build() as unknown as FakeElement).all('launcher__room')).toHaveLength(1);
+    bindOnlineRoom(fake(true));
+    const without = open([]).screen.items;
+    expect(without.some((item) => item.section === 'room')).toBe(false);
+    expect(without.find((item) => item.kind === 'action' && String(item.className).includes('launcher__room-nav'))?.hidden?.()).toBe(true);
+    resetOnlineRoom();
   });
 
   it('shows the switch with one button for each place, the first selected', () => {

@@ -8,6 +8,8 @@ import { quickHint } from '../presets/quick-game';
 import { statsAvailable, statsScreen } from '../stats/stats';
 import type { App } from './app';
 import { onlineItem } from './online';
+import { keepRoomInMenu } from '../lobby/keep-room';
+import { roomRailItem } from './room-badge';
 import { openSettings } from './settings';
 import { prepareModeScreen } from './setup';
 import { tutorialScreen } from './tutorial';
@@ -80,6 +82,8 @@ export interface LauncherEntry {
   slot: LauncherSlot;
   order: number;
   item(context: LauncherContext): MenuItem;
+  /** Whether the entry exists at all now (a setting of the build decides); an entry that does not is not in the lists the title screen reads. Left out: it does. */
+  available?(): boolean;
   panel?: LauncherPanel;
   /** For an entry of the rail: its kind (a `panel` makes it a section, else a page when left out). */
   rail?: RailKind;
@@ -131,6 +135,8 @@ export const LAUNCHER_ENTRIES: readonly LauncherEntry[] = [
   // The rail on the left.
   { id: 'local', slot: 'navigation', order: 10, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.local'), selected: () => c.section() === 'local', run: () => c.choose('local') }) },
   { id: 'online', slot: 'navigation', order: 20, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.online'), selected: () => c.section() === 'online', run: () => c.choose('online') }) },
+  // The room a build keeps while the player browses the menu (`setKeepRoomInMenu`): the way back, first of the small entries. Hidden without a room.
+  { id: 'room', slot: 'navigation', order: 5, rail: 'utility', available: keepRoomInMenu, item: (c) => roomRailItem(c.app) },
   { id: 'stats', slot: 'navigation', order: 30, rail: 'utility', item: (c) => statsItem(c.app, 'navigation', 'launcher__stats-nav') },
   { id: 'help', slot: 'navigation', order: 50, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__tutorial-nav', label: t('common.help'), run: () => c.app.menu.push(tutorialScreen(c.app)) }) },
   { id: 'settings', slot: 'navigation', order: 60, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__settings-nav', label: t('common.settings'), run: () => openSettings(c.app) }) },
@@ -174,7 +180,7 @@ export const railKind = (entry: LauncherEntry): RailKind => entry.rail ?? (entry
 /** The entries of one place: the game's and those of the extensions together, by their order. The utilities of the rail stand after the rest of it. */
 export function entriesOf(slot: LauncherSlot, extra: readonly LauncherEntry[]): LauncherEntry[] {
   const foot = (entry: LauncherEntry): number => (slot === 'navigation' && railKind(entry) === 'utility' ? 1 : 0);
-  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && filter(entry)).sort((a, b) => foot(a) - foot(b) || a.order - b.order);
+  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && (entry.available?.() ?? true) && filter(entry)).sort((a, b) => foot(a) - foot(b) || a.order - b.order);
 }
 
 /** The row of an entry; in the rail it carries the class of its kind (the look goes by kind, never by position) and the group heading it stands under. */
