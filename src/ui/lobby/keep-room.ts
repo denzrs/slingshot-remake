@@ -47,6 +47,9 @@ export function bindOnlineRoom(next: MultiplayerSession | null): void {
   unwatch = next ? next.subscribe(announceOnlineRoom) : null;
 }
 
+/** The session `onlineRoom()` reads, for the calls of this folder that act on the room. */
+export const boundSession = (): MultiplayerSession | null => session;
+
 /** The room the player is in, or null: read only. */
 export function onlineRoom(): OnlineRoom | null {
   const room = session?.room;
