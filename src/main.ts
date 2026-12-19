@@ -757,6 +757,9 @@ const app: App = {
   get extraEntries() {
     return extensions.entries();
   },
+  get headerParts() {
+    return extensions.headerParts();
+  },
   get extraSettingsRows() {
     return extensions.settingsRows();
   },

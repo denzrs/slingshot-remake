@@ -45,7 +45,7 @@ interface Live {
 }
 
 export type MenuItem =
-  | (Placed & { kind: 'action'; label: string; run: () => void; primary?: boolean; className?: string; /** A short word after the label of a rail entry, in the accent colour. */ badge?: string; /** For the rail: a small heading over the run of rows with this same text that stand next to each other. */ group?: string; /** Small second line under the label. */ hint?: string; /** A status line below the hint, refreshed with the rest of the menu. */ status?: () => string; /** Turn the status badge into a separate reset action. */ statusAction?: () => void; statusActionLabel?: string | (() => string); /** Whether the status counts as edits to the row, which light it up in gold; any status does by default. */ modified?: () => boolean; /** A second action beside the status badge, shown while `statusSecondaryVisible` holds. */ statusSecondary?: () => void; statusSecondaryLabel?: string; statusSecondaryVisible?: () => boolean; /** Makes the button a card: a drawing above its label and hint. */ icon?: () => Node; /** Short category above a card's title. */ tag?: string; /** A red badge on a card while `on` holds, which also turns the card's glow red: an anomaly is in play. */ flag?: { label: string; on: () => boolean }; /** Actions revealed inside a card on hover or keyboard focus. */ choices?: { label: string; run: () => void }[]; /** A persistent selection, independent of keyboard focus. */ selected?: () => boolean; /** Keeps conditional actions out of both sight and keyboard focus. */ hidden?: () => boolean; disabled?: boolean | (() => boolean) })
+  | (Placed & { kind: 'action'; label: string; run: () => void; primary?: boolean; className?: string; /** A short word after the label of a rail entry, in the accent colour; on a card (an `icon`) a small tag in its corner. */ badge?: string; /** The colour of a card's corner tag, from the game's palette; `'accent'` by default. */ badgeTone?: 'accent' | 'online' | 'muted'; /** The label as it is now: read again on every refresh of the menu (`label` is what it was when the row was built). */ liveLabel?: () => string; /** The badge as it is now ('' for none): read again on every refresh of the menu. */ liveBadge?: () => string; /** Attributes the row's element carries (`data-entry`, `data-kind`: the styling contract of the title screen). */ attrs?: Record<string, string>; /** For the rail: a small heading over the run of rows with this same text that stand next to each other. */ group?: string; /** Small second line under the label. */ hint?: string; /** A status line below the hint, refreshed with the rest of the menu. */ status?: () => string; /** Turn the status badge into a separate reset action. */ statusAction?: () => void; statusActionLabel?: string | (() => string); /** Whether the status counts as edits to the row, which light it up in gold; any status does by default. */ modified?: () => boolean; /** A second action beside the status badge, shown while `statusSecondaryVisible` holds. */ statusSecondary?: () => void; statusSecondaryLabel?: string; statusSecondaryVisible?: () => boolean; /** Makes the button a card: a drawing above its label and hint. */ icon?: () => Node; /** Short category above a card's title. */ tag?: string; /** A red badge on a card while `on` holds, which also turns the card's glow red: an anomaly is in play. */ flag?: { label: string; on: () => boolean }; /** Actions revealed inside a card on hover or keyboard focus. */ choices?: { label: string; run: () => void }[]; /** A persistent selection, independent of keyboard focus. */ selected?: () => boolean; /** Keeps conditional actions out of both sight and keyboard focus. */ hidden?: () => boolean; disabled?: boolean | (() => boolean) })
   | (Placed &
       Live & {
         /** Cycles through its options; the arrows at its sides go back and forth. */
@@ -397,6 +397,9 @@ export class Menu {
     const sourceCrossEnd = horizontal ? source.bottom : source.right;
     let best: HTMLElement | undefined;
     let bestScore = Number.POSITIVE_INFINITY;
+    // A row beside or over the focused one (it overlaps it on the cross axis) always wins over one that is not: a short card must not hand the
+    // focus down to a rail entry that happens to stand a little lower beside it.
+    let bestOverlaps = false;
 
     for (const candidate of this.focusables) {
       if (candidate === from || !this.isVisible(candidate)) continue;
@@ -411,9 +414,11 @@ export class Menu {
       const primaryGap = Math.abs(delta);
       // Overlapping rows on the cross axis win, then shorter movement wins.
       const score = primaryGap + crossGap * 2;
-      if (score < bestScore) {
+      const overlaps = crossGap === 0;
+      if ((overlaps && !bestOverlaps) || (overlaps === bestOverlaps && score < bestScore)) {
         best = candidate;
         bestScore = score;
+        bestOverlaps = overlaps;
       }
     }
 
@@ -447,6 +452,18 @@ export class Menu {
         const b = document.createElement(choiceCard ? 'div' : 'button');
         if (!choiceCard) (b as HTMLButtonElement).type = 'button';
         b.className = [item.primary ? 'item item--primary' : 'item', item.className].filter(Boolean).join(' ');
+        for (const [name, value] of Object.entries(item.attrs ?? {})) b.setAttribute(name, value);
+        /** Where the label is written, so a refresh can write it again (`liveLabel`), and the badge, if the row has one. */
+        let labelNode: { textContent: string | null } | null = null;
+        let badgeNode: HTMLElement | null = null;
+        const badgeText = (): string => item.liveBadge?.() ?? item.badge ?? '';
+        const hasBadge = !!item.badge || !!item.liveBadge;
+        const makeBadge = (corner: boolean): HTMLElement => {
+          badgeNode = Object.assign(document.createElement('span'), { className: corner ? 'item__badge item__badge--corner' : 'item__badge', textContent: badgeText() });
+          badgeNode.hidden = !badgeNode.textContent;
+          if (corner) badgeNode.dataset.tone = item.badgeTone ?? 'accent';
+          return badgeNode;
+        };
         if (choiceCard) {
           b.classList.add('item--choice-card');
           b.setAttribute('role', 'group');
@@ -460,6 +477,7 @@ export class Menu {
           const label = document.createElement('span');
           label.className = 'item__title';
           label.textContent = item.label;
+          labelNode = label;
           b.append(picture, label);
           if (item.hint) {
             const hint = document.createElement('span');
@@ -467,20 +485,34 @@ export class Menu {
             hint.textContent = item.hint;
             b.append(hint);
           }
+          // A card says "new" or "online only" in a small tag in its corner.
+          if (hasBadge) b.append(makeBadge(true));
         } else if (item.hint) {
           b.classList.add('item--hinted');
           const label = document.createElement('span');
           label.textContent = item.label;
+          labelNode = label;
           const hint = document.createElement('span');
           hint.className = 'item__hint';
           hint.textContent = item.hint;
           b.append(label, hint);
+          if (hasBadge) b.append(makeBadge(false));
         } else if (item.className?.includes('item--strip')) {
           // A strip is one line that gives way to its badge: the name needs a box of its own to be cut short.
-          b.append(Object.assign(document.createElement('span'), { className: 'item__title', textContent: item.label }));
+          const title = Object.assign(document.createElement('span'), { className: 'item__title', textContent: item.label });
+          labelNode = title;
+          b.append(title);
+          if (hasBadge) b.append(makeBadge(false));
         } else {
-          b.textContent = item.label;
-          if (item.badge) b.append(Object.assign(document.createElement('span'), { className: 'item__badge', textContent: item.badge }));
+          if (item.liveLabel) {
+            // A label that follows something is a box of its own, so a refresh can write it again.
+            const text = Object.assign(document.createElement('span'), { className: 'item__label', textContent: item.label });
+            labelNode = text;
+            b.append(text);
+          } else {
+            b.textContent = item.label;
+          }
+          if (hasBadge) b.append(makeBadge(false));
         }
         const isDisabled = (): boolean => typeof item.disabled === 'function' ? item.disabled() : !!item.disabled;
         const refresh = (): void => {
@@ -490,6 +522,17 @@ export class Menu {
         };
         refresh();
         this.actionRefresh.push(refresh);
+        // The words that follow something (a count of open rooms) are read again with every refresh of the menu.
+        if (item.liveLabel || item.liveBadge) {
+          this.actionRefresh.push(() => {
+            if (item.liveLabel && labelNode) labelNode.textContent = item.liveLabel();
+            if (badgeNode) {
+              const text = badgeText();
+              badgeNode.textContent = text;
+              badgeNode.hidden = !text;
+            }
+          });
+        }
         if (item.tag) b.prepend(Object.assign(document.createElement('span'), { className: 'item__tag', textContent: item.tag }));
         const flag = item.flag ? Object.assign(document.createElement('span'), { className: 'item__flag', textContent: item.flag.label, hidden: true }) : null;
         if (flag) b.prepend(flag);

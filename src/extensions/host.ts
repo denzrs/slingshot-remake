@@ -23,7 +23,8 @@ import { modeArtName, modeName } from '../ui/menu/mode-name';
 import { prepareModeScreen } from '../ui/screens/setup';
 import type { App } from '../ui/screens/app';
 import { registerHelpSection, registerKindHelp, type ResolvedBlock } from '../ui/screens/extension-help';
-import { EXTENSION_ORDER, type LauncherEntry, type PanelBody, type PanelPlace } from '../ui/screens/launcher-entries';
+import { EXTENSION_ORDER, type LauncherEntry, type PanelBlock, type PanelBody, type PanelPlace } from '../ui/screens/launcher-entries';
+import { HEADER_ORDER, type HeaderBody, type HeaderPart } from '../ui/screens/launcher-header';
 import type { SettingsRowEntry } from '../ui/screens/settings-rows';
 import { registerExtensionCosmetics } from './cosmetics';
 import { registerExtensionWorlds } from './worlds';
@@ -32,9 +33,9 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
-import { badgeText, elementOf, panelProblem, railTexts, stripProblems, sectionProblems } from './sections';
+import { badgeText, elementOf, headerProblems, panelProblem, railTexts, stripProblems, sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
-import type { Extension, ExtensionPanel, LocalText, MatchView, PlayerInfo } from './types';
+import type { Extension, ExtensionBlock, ExtensionPanel, LocalText, MatchView, PlayerInfo, SectionRow } from './types';
 
 export interface HostOptions {
   app: App;
@@ -264,12 +265,13 @@ export class ExtensionHost {
       const { page, mode } = extension;
       const label = localized(extension.title, lang);
       if (page) {
-        const { group, icon } = this.railTextsOf(extension, 'page', page);
+        const { group, icon, small } = this.railTextsOf(extension, 'page', page);
         entries.push({
           id: extension.id,
           slot: 'navigation',
           order: page.order ?? EXTENSION_ORDER.navigation,
           rail: 'page',
+          ...(small ? { small } : {}),
           ...(group ? { group: localized(group, lang) } : {}),
           ...(icon ? { icon: () => this.iconOf(extension, 'page', icon) } : {}),
           item: () => ({
@@ -284,13 +286,14 @@ export class ExtensionHost {
         const id = `ext:${extension.id}` as const;
         const title = localized(section.title, lang);
         const hidden = section.hidden ? () => this.guardedHidden(extension, `${extension.id}:section`, section.hidden!) : undefined;
-        const { group, description, badge, icon } = this.railTextsOf(extension, 'section', section);
+        const { group, description, badge, icon, small } = this.railTextsOf(extension, 'section', section);
         const groupText = group ? localized(group, lang) : undefined;
         entries.push({
           id,
           slot: 'navigation',
           order: section.order ?? EXTENSION_ORDER.section,
           rail: 'section',
+          ...(small ? { small } : {}),
           ...(groupText ? { group: groupText } : {}),
           ...(icon ? { icon: () => this.iconOf(extension, 'section', icon) } : {}),
           item: (context) => {
@@ -299,6 +302,8 @@ export class ExtensionHost {
             return {
               kind: 'action', section: 'navigation', label: title,
               ...(word ? { badge: word } : {}),
+              // Read again on every refresh of the menu, so a badge that counts something follows what it counts.
+              ...(badge ? { liveBadge: () => this.badgeOf(extension, badge, lang) ?? '' } : {}),
               ...(hidden ? { hidden } : {}),
               selected: () => context.section() === id,
               run: () => context.choose(id),
@@ -425,10 +430,15 @@ export class ExtensionHost {
       return section.places.map((place) => ({
         id: place.id,
         title: localized(place.title, lang),
-        items: () => this.sectionItems(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, 'items', place.items),
-        ...(typeof place.strips === 'function' ? { strips: () => this.sectionItems(extension, `${extension.id}:${place.id}:strips`, `its place "${place.id}"`, 'strips', place.strips!) } : {}),
+        ...(place.blocks
+          ? { items: () => [], blocks: this.sectionBlocks(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, place.blocks, lang) }
+          : {
+            items: () => this.sectionItems(extension, `${extension.id}:${place.id}`, `its place "${place.id}"`, 'items', place.items!),
+            ...(typeof place.strips === 'function' ? { strips: () => this.sectionItems(extension, `${extension.id}:${place.id}:strips`, `its place "${place.id}"`, 'strips', place.strips!) } : {}),
+          }),
       }));
     }
+    if (section.blocks) return [{ id: '', title: '', items: () => [], blocks: this.sectionBlocks(extension, extension.id, 'its section', section.blocks, lang) }];
     return [{
       id: '', title: '',
       items: () => this.sectionItems(extension, extension.id, 'its section', 'items', section.items!),
@@ -467,6 +477,15 @@ export class ExtensionHost {
     }
   }
 
+  /** The blocks of a section or place: the heading in the language now, and the cards built like any other (a block that throws stays empty and is named once). */
+  private sectionBlocks(extension: Extension, key: string, where: string, blocks: ExtensionBlock[], lang: string): PanelBlock[] {
+    return blocks.map((block, index) => ({
+      ...(block.title ? { title: localized(block.title, lang) } : {}),
+      layout: block.layout ?? 'cards',
+      items: () => this.sectionItems(extension, `${key}:block${index}`, `block ${index + 1} of ${where}`, 'items', block.items),
+    }));
+  }
+
   /** Names once on the console the `strips` of a section that were left out for not being well formed; the section and its cards stay. */
   private noteStripProblems(extension: Extension, section: NonNullable<Extension['section']>): void {
     const problems = stripProblems(section);
@@ -478,17 +497,96 @@ export class ExtensionHost {
   }
 
   /** The cards (or strips) of an extension's section or place; `items` that throws or returns no list leaves the area empty and is named once. */
-  private sectionItems(extension: Extension, key: string, where: string, what: 'items' | 'strips', items: (app: App) => MenuItem[]): MenuItem[] {
+  private sectionItems(extension: Extension, key: string, where: string, what: 'items' | 'strips', items: (app: App) => SectionRow[]): MenuItem[] {
     try {
       const rows: unknown = items(this.options.app);
       if (!Array.isArray(rows)) throw new TypeError(`section.${what} did not return a list`);
-      return rows as MenuItem[];
+      return (rows as SectionRow[]).map((row) => this.liveRow(extension, row));
     } catch (error) {
       if (!this.failedSections.has(key)) {
         this.failedSections.add(key);
         console.error(`Extension ${extension.id}: the ${what === 'items' ? 'cards' : 'strips'} of ${where} could not be built, the area stays empty:`, error);
       }
       return [];
+    }
+  }
+
+  /**
+   * A row of a section as the menu takes it: a `label` or `badge` that is a function is read now, and again on every refresh of the menu
+   * (`liveLabel`, `liveBadge`), where a function that throws keeps the text it gave last and is named once. A tone that is not one of the three is left out.
+   */
+  private liveRow(extension: Extension, row: SectionRow): MenuItem {
+    if (typeof row !== 'object' || row === null || row.kind !== 'action') return row as MenuItem;
+    const { label, badge, badgeTone } = row;
+    const reader = (what: string, read: () => unknown, first: string): (() => string) => {
+      let last = first;
+      return () => {
+        try {
+          const value = read();
+          if (typeof value === 'string') last = value;
+          else throw new TypeError(`the ${what} of a card did not return a text`);
+        } catch (error) {
+          const key = `${extension.id}:card-${what}`;
+          if (!this.failedSections.has(key)) {
+            this.failedSections.add(key);
+            report(extension, error);
+          }
+        }
+        return last;
+      };
+    };
+    const liveLabel = typeof label === 'function' ? reader('label', label, '') : null;
+    const liveBadge = typeof badge === 'function' ? reader('badge', badge, '') : null;
+    const { label: _label, badge: _badge, badgeTone: _tone, ...rest } = row;
+    return {
+      ...rest,
+      label: liveLabel ? liveLabel() : (label as string),
+      ...(liveLabel ? { liveLabel } : {}),
+      ...(liveBadge ? { badge: liveBadge(), liveBadge } : typeof badge === 'string' ? { badge } : {}),
+      ...(badgeTone === 'accent' || badgeTone === 'online' || badgeTone === 'muted' ? { badgeTone } : {}),
+    };
+  }
+
+  /** The parts of the header of the title screen the extensions give, in the order of the extensions (the title screen orders them by their `order`). */
+  headerParts(): HeaderPart[] {
+    const parts: HeaderPart[] = [];
+    for (const extension of this.on) {
+      if (!extension.header) continue;
+      const problems = headerProblems(extension);
+      if (problems.length) {
+        const key = `${extension.id}:header-problems`;
+        if (!this.failedSections.has(key)) {
+          this.failedSections.add(key);
+          console.error(`Extension ${extension.id}: the header part was left out. ${problems.join('; ')}.`);
+        }
+        continue;
+      }
+      const { part, order } = extension.header;
+      parts.push({ id: extension.id, order: order ?? HEADER_ORDER, build: () => this.headerBody(extension, part) });
+    }
+    return parts;
+  }
+
+  /** One part of the header, built; one that throws, or returns no element, leaves the header without it (named once). The hooks of what is built are guarded like those of a panel. */
+  private headerBody(extension: Extension, part: NonNullable<Extension['header']>['part']): HeaderBody | null {
+    const key = `${extension.id}:header-part`;
+    const fail = (error: unknown): null => {
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        report(extension, error);
+      }
+      return null;
+    };
+    try {
+      const built: unknown = part(this.options.app);
+      const { el, items, update, dispose } = (typeof built === 'object' && built !== null ? built : {}) as { el?: unknown; items?: unknown; update?: unknown; dispose?: unknown };
+      if (!elementOf(el)) return fail(new TypeError('header.part did not return { el } with an element'));
+      const hook = (fn: unknown) => (typeof fn === 'function' ? () => { try { (fn as () => void).call(built); } catch (error) { fail(error); } } : undefined);
+      const run = hook(update);
+      const stop = hook(dispose);
+      return { el: el as HTMLElement, items: Array.isArray(items) ? (items as MenuItem[]) : [], ...(run ? { update: run } : {}), ...(stop ? { dispose: stop } : {}) };
+    } catch (error) {
+      return fail(error);
     }
   }
 

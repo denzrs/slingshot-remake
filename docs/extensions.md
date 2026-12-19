@@ -126,6 +126,7 @@ A `page` adds an entry to the title screen's left rail that opens a page of the 
 | `group` | `{ de, en }`: a small heading over the run of entries of the rail that have this same text and stand next to each other (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). Without both languages the heading is left out, named once on the console, and the page stays. |
 | `icon()` | Returns an SVG element: the picture of the page's group on the tab bar of a phone, as `section.icon` is (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). A group that holds only pages is a tab of its own there; the first entry of a group that gives an icon names it. Not a function leaves only the icon out, named once on the console, and the page stays. |
 | `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
+| `size` | `'small'`: the entry is drawn in the small, quiet style of a utility, as `section.size` does (see [Shaping the title screen](#shaping-the-title-screen)). |
 
 **The crew panel.** `crewSection(app)` ([`crew-section.ts`](../src/ui/screens/crew-section.ts)) is the panel the game's own setup page shows under "Spieler": the heading, one coloured ship per seat (grouped by team when teams are in play), the line "1 Mensch · 3 CPUs" and the row "Mitspieler ändern", which opens the players page. The game's setup page is built from the same function, so the two cannot drift apart. It reads `app.settings` only and knows nothing about the mode of the page it stands in.
 
@@ -205,16 +206,18 @@ A section that has things to play on this device and things to play online can s
 | `icon()` | Returns an SVG element: the picture of the section's group on the tab bar of a phone (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). The first entry of a group that gives one names it. |
 | `badge()` | Returns `{ de, en }` or `null`: a short word in the mono font after the label of the entry, in the accent colour. Read each time the rail is built. |
 | `description` | `{ de, en }`: one sentence under the title of the section's head. |
-| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items`, `places` or `panel`, one of them. |
+| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items`, `places`, `panel` or `blocks`, one of them. The `label` and the `badge` of a row may be functions (see [Words that follow something](#words-that-follow-something)). |
 | `panel(app)` | Returns a part of the extension's own, `{ el, items, update?, dispose? }`, in the place of the cards (see [A panel in place of the cards](#a-panel-in-place-of-the-cards)). |
 | `strips(app)` | Returns a second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the left, side by side and filling the width (see [Strips under the cards](#strips-under-the-cards)). Called when `items` is. A section with `places` gives `strips` on each place instead, and a section with a `panel` gives none. |
+| `blocks` | A list of groups of cards, each under a small heading, instead of `items` (see [Groups of cards under headings](#groups-of-cards-under-headings)). |
 | `places` | A list of places, each with its own cards, instead of `items` (next part). |
+| `size` | `'small'`: the entry is drawn in the small, quiet style of a utility (see [Shaping the title screen](#shaping-the-title-screen)). It keeps the place and the behaviour of a section. |
 
 **How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local", or on the first half or section of the rail when a build has left "Local" out (see [When a build leaves a half out](#when-a-build-leaves-a-half-out)). The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
 
 **What it does not do.** The game's own modes stay in "Local" unless a section takes their cards with `launcherCards` (see below). A section is local to the device: nothing of it goes over the wire, the relay's manifest does not list it, and a room does not know it. A cards' `run` can open anything a page can, including the online lobby locked to a mode of yours (see [A lobby for your mode](#a-lobby-for-your-mode)).
 
-**Not well formed.** A section without a title in both languages, with both `items` and `places` or with neither, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. The same goes for `places` that are not a list or are empty, a place without an `id` or with one that another place has, a place without a title in both languages, and a place whose `items` is not a function. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
+**Not well formed.** A section without a title in both languages, with more than one of `items`, `places`, `panel` and `blocks` or with none of them, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. The same goes for `places` that are not a list or are empty, a place without an `id` or with one that another place has, a place without a title in both languages, and a place whose `items` is not a function (or that gives `items` and `blocks`). `blocks` that are not a list, are empty, or hold a block with a `title` that lacks a language, a `layout` that is neither `'cards'` nor `'strips'` or an `items` that is not a function leave the section out the same way. A `size` that is not `'small'` leaves only the size out. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
 
 **What `api.ts` gives it.** Besides the names of [Pages of your own](#pages-of-your-own): `modeArt(kind)` is the picture of one of the game's cards (`'classic'`, `'horizon'`, `'solar'`, `'quick'`, `'daily'`, `'rooms'`, `'create'`, `'code'`, `'tournament'`, …; `ModeArt` is the type of the names), and `prepareModeScreen(app, mode)` returns the game's setup page for a game mode, to push with `app.menu.push(...)`. `launcherCards(app, slot, ids?)` returns the game's own cards of one place of the title screen, to put among the cards of a section (`LauncherCardSlot` is the type of the names; with `ids`, only the entries of that place whose id is listed, in the order the place has them: `launcherCards(app, 'daily', ['daily'])` is the daily challenge alone, and an id the place does not have is ignored): `'modes'` (the three mode cards of "Local"), `'daily'` (the quick game and the daily challenge), `'online'` (find a room, open a room, join by code) and `'tournament'`. They are the entries the title screen itself builds, so a card does what the game's own does (the quick game picks a game and starts it, an online card asks for the online features first), and a build's `setEntryFilter` leaves out the same cards of them. Call it inside `items`, as for any card, and the cards are shown as long as the section, and the place of it, is open. `tests/extensions/section.test.ts` shows each part; [`section.ts`](examples/section.ts) and [`section-places.ts`](examples/section-places.ts) are the whole examples.
 
@@ -334,6 +337,103 @@ The panel is the section's whole content: the heading and the description stay (
 ### When a build leaves a half out
 
 `setEntryFilter((e) => e.id !== 'local' && e.id !== 'online')` takes the game's two halves out of the rail, and a section can then be what the title screen is about. The title screen opens on "Local" while it stands in the rail, otherwise on the first half or section of the rail (the sections whose entry is hidden at that moment do not count), with its entry selected, and Escape on the cards goes back to that same one: from the first section it stays where it is. A section that was chosen and is gone on the next visit falls back the same way.
+
+### Groups of cards under headings
+
+A section that has two kinds of cards (modes and challenges, say) gives `section.blocks` instead of `items` and `strips`: a list of blocks, each with a small heading and its cards. A place of a section gives `place.blocks` the same way.
+
+```ts
+section: {
+  title: { de: 'Arena', en: 'Arena' },
+  blocks: [
+    { title: { de: 'Modi', en: 'Modes' }, items: (app) => modeCards(app) },
+    { title: { de: 'Herausforderungen', en: 'Challenges' }, layout: 'strips', items: (app) => challenges(app) },
+  ],
+},
+```
+
+| Field of a block | |
+| --- | --- |
+| `title` | `{ de, en }`: the small heading over the block. Without it the block has none. |
+| `layout` | `'cards'` (the default): the cards are drawn as the game's mode cards are, filling their row evenly. `'strips'`: low cards with the picture on the left, as the quick game and the daily challenge are (see [Strips under the cards](#strips-under-the-cards)). |
+| `items(app)` | Returns the rows of the block, as `items` does for a section: called each time the title screen is built, the `section` of each row set by the title screen, a `hidden` of a row's own still applying. A throw leaves the block empty and is named once on the console. |
+
+**How it behaves.** The blocks stand one under the other in the order of the list. A block with no card in it is left out with its heading. The focus moves from block to block as it moves from the cards to the strips on the game's own halves: the arrows follow the layout, and the first block holds the cards that take the focus when the section opens. A section with `blocks` gives no `strips` (one on the section or the place is left out, with a message: give a block with the layout `'strips'`). Each block is an element with `data-part="block"` and `data-layout`, its heading `data-part="block-title"`, its cards `data-part="cards"` or `"strips"`.
+
+### Words that follow something
+
+The `label` and the `badge` of a card, a strip and a row of a block may be functions that return the text. They are read when the title screen is built and again on every `app.menu.refresh()`, so a badge that counts something ("3 open") follows it once the extension has said that it changed:
+
+```ts
+section: {
+  title: { de: 'Arena', en: 'Arena' },
+  // The rail entry's own badge is read again the same way.
+  badge: () => ({ de: `${open()} offen`, en: `${open()} open` }),
+  items: (app) => [
+    { kind: 'action', label: () => pick({ de: `Räume (${open()})`, en: `Rooms (${open()})` }), run: () => app.openLobby('rooms') },
+  ],
+},
+// somewhere the count changes:
+app.menu.refresh();
+```
+
+A function that throws, or returns something that is not a text, keeps the text it gave last and is named once on the console. The rail's `badge()` already returned `null` for none; for a card, an empty text shows no tag.
+
+**A tag on a card.** A card (an action with an `icon`) draws its `badge` as a small tag in a corner: `{ kind: 'action', label, hint, icon, badge: pick({ de: 'neu', en: 'new' }), run }`. `badgeTone` picks its colour from the game's palette: `'accent'` (the default), `'online'` or `'muted'`. A row without an `icon` draws the badge after its label, as the rail does.
+
+### Shaping the title screen
+
+**A part in the header.** `header` puts something beside the wordmark: a player's level, a status.
+
+```ts
+defineExtension({
+  id: 'my-ext',
+  title: { de: 'Mein Modus', en: 'My mode' },
+  description: { de: '…', en: '…' },
+  header: {
+    order: 10,
+    part: (app) => {
+      const el = h('span', null, '');
+      return {
+        el,
+        items: [{ kind: 'action', label: pick({ de: 'Stufe', en: 'Level' }), run: () => app.menu.push(levelPage(app)) }],
+        update: () => { el.textContent = pick({ de: `Stufe ${level()}`, en: `Level ${level()}` }); },
+      };
+    },
+  },
+});
+```
+
+`Extension.header` is `{ order?, part }`; the fields are `header.order` and `header.part(app)`.
+
+| Field of `header` | |
+| --- | --- |
+| `order` | A number, smaller first; 50 when left out. Parts with the same number keep the order of the extensions. A number that is not finite leaves the part out, with a message. |
+| `part(app)` | Builds the part each time the title screen is built (read texts with `pick(text)` here): `{ el, items?, update?, dispose? }`. `el` stands in the line of the wordmark, after it and before the game's own icons; `items` are rows of the menu that stand after `el` and join the title screen's keyboard and controller navigation; `update` runs on every `app.menu.refresh()`; `dispose` runs when the title screen is built again or left. A part that throws, or returns no `el`, leaves the header without it and is named once on the console. |
+
+The game's own room slot (see [Keeping the room while the player browses the menu](#keeping-the-room-while-the-player-browses-the-menu)) is a line of its own under the wordmark's, so the order of the parts is among the parts. On a phone the parts have the line under the wordmark to themselves: keep them short.
+
+**Statistics, help and settings in the header.** A build that embeds the game can say `setUtilityPlace('header')` (from `api.ts`, before the title screen is built). The three entries leave the rail and are the icons beside the wordmark on every width, as they are on a phone. The default is `'rail'`. A page of an extension can open the pages itself: `openStatistics(app)` (nothing opens in a build without a relay, which has no statistics), `openHelp(app)` and `openSettings(app)`.
+
+**Small entries.** `section.size` and `page.size` take `'small'`: the entry is drawn like statistics and help (small type, no capitals, a quiet colour). It keeps its kind: its place in the rail, its tab on a phone and what choosing it does.
+
+**What a stylesheet may go by.** The class names of the title screen are internal and may change. These are kept, and `TITLE_SCREEN_PARTS`, `TITLE_SCREEN_ATTRIBUTES`, `TITLE_SCREEN_KINDS` and `TITLE_SCREEN_PROPERTIES` in `api.ts` list them (`tests/ui/title-shape.test.ts` checks them against the screen).
+
+| Attribute | Where |
+| --- | --- |
+| `data-entry` | Every row of the rail, tab of a phone and card. The id of the extension (a section's rail entry and its cards carry the same one), or of the game's own entry (`local`, `online`, `stats`, `help`, `settings`, a mode such as `classic`). |
+| `data-kind` | The kind of the rail entry it stands for: `half`, `section`, `page` or `utility`. |
+| `data-size` | `small` on an entry whose extension asked for it. |
+| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room) and `foot`. |
+
+| Custom property | What it sets |
+| --- | --- |
+| `--entry-accent` | The accent colour of an entry: its selected row in the rail, its badge, the selected card. |
+| `--rail-size` | The type size of the rows of the rail. |
+| `--rail-row-height` | The least height of a row of the rail. |
+| `--card-radius` | The radius of a card's corners. |
+
+Set them on any of these elements, for example `[data-entry="my-ext"] { --entry-accent: #7fe3cf }` gives a section its own colour in the rail and on its cards, and `[data-part="rail"] { --rail-size: 22px }` sets every row of the rail. [`title-shape.ts`](examples/title-shape.ts) shows the header part, blocks, a tag and a live badge together.
 
 ## A single-player run of your own
 

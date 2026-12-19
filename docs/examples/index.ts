@@ -20,6 +20,7 @@ import secretPick from './secret-pick';
 import section from './section';
 import sectionPlaces from './section-places';
 import settingsRow from './settings-row';
+import titleShape from './title-shape';
 import world from './world';
 
-export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces, onlineRooms, onlinePage];
+export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces, onlineRooms, onlinePage, titleShape];

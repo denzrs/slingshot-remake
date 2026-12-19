@@ -13,6 +13,7 @@ import { roomRailItem } from './room-badge';
 import { openSettings } from './settings';
 import { prepareModeScreen } from './setup';
 import { tutorialScreen } from './tutorial';
+import { UTILITY_ENTRIES, utilityPlace } from './utilities';
 
 /** The halves of the title screen: the game's two, and a section of an extension (`ext:<extension id>`). */
 export type LauncherSection = 'local' | 'online' | `ext:${string}`;
@@ -48,14 +49,26 @@ export interface LauncherContext {
   quickWaiting(): boolean;
 }
 
+/** One group of cards of a place under a small heading (`ExtensionSection.blocks`). */
+export interface PanelBlock {
+  /** The heading over the block, if it has one. */
+  title?: string;
+  /** Cards laid out like the mode cards, or strips laid out like the quick game and tournament rows. */
+  layout: 'cards' | 'strips';
+  /** The cards of the block, built once for each build of the title screen; the title screen sets their `section`. */
+  items(): MenuItem[];
+}
+
 /** One place of a section: its title in the switch, and its cards. A section without places has one, with the id `''` and no title. */
 export interface PanelPlace {
   id: string;
   title: string;
-  /** The cards, built once for each build of the title screen; the title screen sets their `section`. */
+  /** The cards, built once for each build of the title screen; the title screen sets their `section`. Empty for a place with `blocks`. */
   items(): MenuItem[];
   /** The strips under the cards, laid out like the game's quick game and tournament rows; built once for each build of the title screen. */
   strips?(): MenuItem[];
+  /** Groups of cards, each under a small heading, in place of `items` and `strips`. */
+  blocks?: PanelBlock[];
 }
 
 /** A part of an extension's own that a section shows in place of cards: built once for each build of the title screen. */
@@ -102,6 +115,8 @@ export interface LauncherEntry {
   icon?: () => Node | null;
   /** For an entry of the rail: the small heading over the run of entries with the same text that stand next to each other. */
   group?: string;
+  /** For an entry of the rail: drawn in the small, quiet style of the utilities, though it keeps the place and the behaviour of its kind. */
+  small?: boolean;
 }
 
 /** Where the entries of an extension go: a section into the rail right after Online, a page after the sections (statistics, help and settings stand last), a mode after the game's own. */
@@ -191,16 +206,28 @@ export const railKind = (entry: LauncherEntry): RailKind => entry.rail ?? (entry
 /** The entries of one place: the game's and those of the extensions together, by their order. The utilities of the rail stand after the rest of it. */
 export function entriesOf(slot: LauncherSlot, extra: readonly LauncherEntry[]): LauncherEntry[] {
   const foot = (entry: LauncherEntry): number => (slot === 'navigation' && railKind(entry) === 'utility' ? 1 : 0);
-  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && (entry.available?.() ?? true) && filter(entry)).sort((a, b) => foot(a) - foot(b) || a.order - b.order);
+  // With the utilities in the header (`setUtilityPlace`) the game's own three have no entry in the rail.
+  const inRail = (entry: LauncherEntry): boolean => utilityPlace() === 'rail' || entry.slot !== 'navigation' || !UTILITY_ENTRIES.includes(entry.id) || !LAUNCHER_ENTRIES.includes(entry);
+  return [...LAUNCHER_ENTRIES, ...extra].filter((entry) => entry.slot === slot && (entry.available?.() ?? true) && inRail(entry) && filter(entry)).sort((a, b) => foot(a) - foot(b) || a.order - b.order);
 }
 
 /** The row of an entry; in the rail it carries the class of its kind (the look goes by kind, never by position) and the group heading it stands under. */
 function rowOf(entry: LauncherEntry, context: LauncherContext): MenuItem {
   const item = entry.item(context);
-  if (entry.slot !== 'navigation' || item.kind !== 'action') return item;
-  const className = [item.className, `launcher__entry--${railKind(entry)}`].filter(Boolean).join(' ');
-  return { ...item, className, ...(entry.group ? { group: entry.group } : {}) };
+  if (item.kind !== 'action') return item;
+  // The names a stylesheet can go by: the entry (an extension's id, or the game's own entry) and the kind of the rail entry it stands for.
+  const kind = entry.slot === 'navigation' ? railKind(entry) : 'half';
+  const attrs = { ...item.attrs, ...entryAttrs(entry.id, kind) };
+  if (entry.slot !== 'navigation') return { ...item, attrs };
+  const className = [item.className, `launcher__entry--${kind}`, ...(entry.small ? ['launcher__entry--small'] : [])].filter(Boolean).join(' ');
+  return { ...item, className, attrs: { ...attrs, ...(entry.small ? { 'data-size': 'small' } : {}) }, ...(entry.group ? { group: entry.group } : {}) };
 }
+
+/** The extension an entry id stands for (`ext:my-ext` is the section of `my-ext`), else the id itself. */
+export const entryName = (id: string): string => (id.startsWith('ext:') ? id.slice(4) : id);
+
+/** `data-entry` and `data-kind` of a row of the rail, a tab or a card: what a stylesheet goes by (see `TITLE_SCREEN_ATTRIBUTES`). */
+export const entryAttrs = (id: string, kind: RailKind): Record<string, string> => ({ 'data-entry': entryName(id), 'data-kind': kind });
 
 /** The rows of one place; with `ids`, only the entries of that place whose `id` is listed, in the order the place has them (an id the place does not have is ignored). */
 export const launcherItems = (slot: LauncherSlot, context: LauncherContext, extra: readonly LauncherEntry[], ids?: readonly string[]): MenuItem[] =>
