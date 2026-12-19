@@ -7,10 +7,14 @@
 export const TITLE_SCREEN_PARTS = {
   /** The whole title screen's frame (the header, the body and the foot). */
   launcher: 'the frame',
-  /** The header: the wordmark, the parts of the extensions, the phone's icons, the room and the ticker. */
+  /** The header: the wordmark, the parts of the extensions, the phone's icons, the room and (by default) the ticker. */
   header: 'the header',
   /** The line of the wordmark, the parts of the extensions and the icons. */
   brand: 'the brand line',
+  /** The wordmark; `--wordmark-size` sets its type size. */
+  wordmark: 'the wordmark',
+  /** The ticker of tips and facts, wherever it stands (`setTickerPlace`), and the one `titleTicker` builds. */
+  ticker: 'the ticker',
   /** The box that holds the parts of the extensions (only when there is one). */
   'header-parts': 'the parts of the extensions in the header',
   /** One part of an extension, which also carries `data-entry` (the extension's id). */
@@ -57,4 +61,5 @@ export const TITLE_SCREEN_PROPERTIES = {
   '--rail-size': 'the type size of the rows of the rail',
   '--rail-row-height': 'the least height of a row of the rail',
   '--card-radius': 'the radius of the corners of a card',
+  '--wordmark-size': 'the type size of the wordmark; unset, the game\'s own size for the window',
 } as const;

@@ -171,6 +171,20 @@ describe('the header part of an extension', () => {
     error.mockRestore();
   });
 
+  it('stands on a line of its own on a phone unless it asks for the icons, and names a value that is neither once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const phoneOf = (phone?: unknown): string | undefined => new ExtensionHost({ app, extensions: [part({ part: () => ({ el, ...(phone === undefined ? {} : { phone: phone as never }) }) })] }).headerParts()[0].build()?.phone;
+    expect(phoneOf()).toBe('line');
+    expect(phoneOf('line')).toBe('line');
+    expect(phoneOf('icons')).toBe('icons');
+    expect(error).not.toHaveBeenCalled();
+    const host = new ExtensionHost({ app, extensions: [part({ part: () => ({ el, phone: 'beside' as never }) })] });
+    expect(host.headerParts()[0].build()?.phone).toBe('line');
+    host.headerParts()[0].build();
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
   it('leaves a part with no element out', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const body = new ExtensionHost({ app, extensions: [part({ part: () => ({ el: 'x' as never }) })] }).headerParts()[0].build();

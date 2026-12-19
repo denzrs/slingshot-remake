@@ -76,13 +76,29 @@
 }
 .launcher__room-badge .item__hint { overflow: hidden; color: var(--bone-dim); font: 11px/1.2 var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
 
-.launcher__head .stats-ticker {
+.launcher__head > .stats-ticker {
   margin-top: clamp(18px, 2.4vh, 28px);
+}
+
+/* `setTickerPlace('brand')`: the ticker takes the room left in the wordmark's line, one line high, its label and arrows kept. */
+.launcher__brand > .stats-ticker {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  margin-inline: 12px 4px;
+}
+.launcher__brand > .stats-ticker .stats-ticker__fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launcher__brand > .stats-ticker .stats-ticker__marks { display: none; }
+
+/* `setTickerPlace('foot')`: over the foot, in the width of the frame. */
+.launcher > .stats-ticker {
+  flex: 0 0 auto;
+  margin-top: clamp(16px, 2.4vh, 28px);
 }
 
 .launcher .wordmark {
   grid-column: 1;
-  font-size: clamp(76px, min(10vw, 17vh), 144px);
+  font-size: var(--wordmark-size, clamp(76px, min(10vw, 17vh), 144px));
   line-height: 0.86;
 }
 
@@ -1068,8 +1084,8 @@
    * It shares the line with the stats and help icons and the settings button, still in words here (about 115px in German), and
    * takes what they and the side margins (about a tenth of the width) leave; it is about 4 times as wide as its font size.
    */
-  .launcher .wordmark { flex: 0 1 auto; min-width: 0; font-size: min(68px, calc((90vw - 220px) / 4.1)); white-space: nowrap; }
-  .launcher__brand:has(.launcher__stats-button[hidden]) .wordmark { font-size: min(68px, calc((90vw - 172px) / 4.1)); }
+  .launcher .wordmark { flex: 0 1 auto; min-width: 0; font-size: min(var(--wordmark-size, 68px), calc((90vw - 220px - var(--header-icons, 0) * 48px) / 4.1)); white-space: nowrap; }
+  .launcher__brand:has(.launcher__stats-button[hidden]) .wordmark { font-size: min(var(--wordmark-size, 68px), calc((90vw - 172px - var(--header-icons, 0) * 48px) / 4.1)); }
   .launcher__stats-mobile { margin-left: auto; }
   .launcher__stats-mobile,
   .launcher__tutorial-mobile,
@@ -1237,9 +1253,9 @@
 
 @media (max-width: 460px) {
   /* Three icon buttons share the line with it now, settings too: it takes what they leave. */
-  .launcher .wordmark { font-size: min(58px, calc((100vw - 184px) / 4.1)); }
+  .launcher .wordmark { font-size: min(var(--wordmark-size, 58px), calc((100vw - 184px - var(--header-icons, 0) * 48px) / 4.1)); }
   /* Without a relay there is no stats icon, and room for one more. */
-  .launcher__brand:has(.launcher__stats-button[hidden]) .wordmark { font-size: min(58px, calc((100vw - 136px) / 4.1)); }
+  .launcher__brand:has(.launcher__stats-button[hidden]) .wordmark { font-size: min(var(--wordmark-size, 58px), calc((100vw - 136px - var(--header-icons, 0) * 48px) / 4.1)); }
   .launcher__settings-button { position: relative; width: 40px; justify-content: center; overflow: hidden; padding: 0; font-size: 0; }
   .launcher__settings-button::after {
     position: absolute;
@@ -1265,7 +1281,7 @@
 @media (max-width: 520px) and (max-height: 960px) {
   .screen--title { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .launcher__head { margin-bottom: 14px; }
-  .launcher__head .stats-ticker { margin-top: 12px; }
+  .launcher__head > .stats-ticker { margin-top: 12px; }
   .launcher__body { gap: 12px; margin-bottom: 12px; }
   .launcher__section-head { margin-bottom: 8px; }
   .launcher__modes, .launcher__online { gap: 8px; }
@@ -1293,7 +1309,7 @@
   .screen--title > .launcher { flex: 0 0 auto; height: auto; margin-top: 0; }
   .launcher__body { flex: 0 0 auto; }
   .launcher__head { margin-bottom: 14px; }
-  .launcher .wordmark { font-size: 56px; }
+  .launcher .wordmark { font-size: var(--wordmark-size, 56px); }
   .launcher__nav { padding-top: 0; gap: 6px; }
   .launcher__nav .item { min-height: var(--rail-row-height, 44px); font-size: var(--rail-size, 22px); }
   .launcher__foot { min-height: 0; margin-top: 20px; padding-top: 12px; }
@@ -1421,4 +1437,13 @@
   /* A part beside the wordmark has the line to itself on a phone, under it. */
   .launcher__brand:has(.launcher__header-parts) { flex-wrap: wrap; }
   .launcher__header-parts { flex: 0 0 100%; order: 10; }
+  /*
+   * A part that asked for `phone: 'icons'` stays in the wordmark's line, before the icons: the box of the parts gives its parts to the line,
+   * the parts that stand on a line of their own take one each, and the first of the others pushes itself and the icons to the right.
+   */
+  .launcher__header-parts--icons { display: contents; }
+  .launcher__header-parts--icons > .launcher__header-part:not(.launcher__header-part--icons) { flex: 0 0 100%; order: 10; }
+  .launcher__header-part--icons { flex: 0 0 auto; }
+  .launcher__header-part--first-icon { margin-left: auto; }
+  .launcher__brand:has(.launcher__header-part--icons) .launcher__stats-mobile { margin-left: 0; }
 }

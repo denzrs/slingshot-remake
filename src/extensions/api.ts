@@ -116,6 +116,7 @@ export { prepareModeScreen } from '../ui/screens/setup';
 // The title screen an extension shapes (see "Shaping the title screen" in docs/extensions.md): the statistics, help and settings pages to open from a page of your own,
 // the build's setting that puts those three in the header, and the names a stylesheet may go by.
 export { openHelp, openSettings, openStatistics, setUtilityPlace, type UtilityPlace } from '../ui/screens/utilities';
+export { setTickerPlace, titleTicker, type TickerPlace, type TitleTicker } from '../ui/screens/title-ticker';
 export { TITLE_SCREEN_ATTRIBUTES, TITLE_SCREEN_KINDS, TITLE_SCREEN_PARTS, TITLE_SCREEN_PROPERTIES, type TitleScreenPart } from '../ui/screens/title-parts';
 // The game's own cards of the title screen, for a section to show beside its own (`launcherCards(app, 'modes')`; see "A section of the title screen" in docs/extensions.md).
 export { launcherCards } from '../ui/screens/launcher-cards';

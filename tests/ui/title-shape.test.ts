@@ -9,6 +9,7 @@ import type { App } from '../../src/ui/screens';
 import { resetEntryFilter } from '../../src/ui/screens/launcher-entries';
 import { TITLE_SCREEN_ATTRIBUTES, TITLE_SCREEN_KINDS, TITLE_SCREEN_PARTS, TITLE_SCREEN_PROPERTIES } from '../../src/ui/screens/title-parts';
 import { gameTitleScreen } from '../../src/ui/screens/title';
+import { resetTickerPlace, setTickerPlace } from '../../src/ui/screens/title-ticker';
 import { resetUtilityPlace, setUtilityPlace } from '../../src/ui/screens/utilities';
 import { FakeElement, installFakeDom, removeFakeDom } from '../fake-dom';
 
@@ -74,6 +75,7 @@ describe('the title screen an extension shapes', () => {
   afterEach(() => {
     resetEntryFilter();
     resetUtilityPlace();
+    resetTickerPlace();
     removeFakeDom();
   });
 
@@ -177,6 +179,124 @@ describe('the title screen an extension shapes', () => {
     expect(entry?.kind === 'action' && entry.className).toContain('launcher__entry--section');
     expect(entry?.kind === 'action' && entry.className).toContain('launcher__entry--small');
     expect(entry?.kind === 'action' && entry.attrs?.['data-size']).toBe('small');
+  });
+
+  describe('the ticker', () => {
+    const only = (root: FakeElement, part: string): FakeElement => {
+      const found = withPart(root, part);
+      expect(found, `data-part="${part}"`).toHaveLength(1);
+      return found[0];
+    };
+    /** A window of the phone's width (or not) that a test can change, with the listener the screen keeps for resizes. */
+    const windowOf = (phone: boolean) => {
+      const state = { phone, resize: () => undefined as void };
+      vi.stubGlobal('window', {
+        addEventListener: (type: string, listener: () => void) => { if (type === 'resize') state.resize = listener; },
+        removeEventListener: () => undefined,
+        matchMedia: (query: string) => ({ matches: query.includes('760') && state.phone }),
+      });
+      vi.stubGlobal('requestAnimationFrame', (run: () => void) => { run(); return 0; });
+      return state;
+    };
+
+    it('stands under the wordmark\'s line, in the header, as it always did', () => {
+      const { root } = open([shaped]);
+      expect(only(root, 'header').children).toContain(only(root, 'ticker'));
+      expect(withPart(root, 'brand')[0].children).not.toContain(only(root, 'ticker'));
+    });
+
+    it('stands in the wordmark\'s line, between the wordmark and the parts and icons, with \'brand\'', () => {
+      setTickerPlace('brand');
+      const { root } = open([shaped]);
+      const brand = only(root, 'brand');
+      const ticker = only(root, 'ticker');
+      expect(brand.children).toContain(ticker);
+      expect(only(root, 'header').children).not.toContain(ticker);
+      const at = (child: FakeElement | string): number => brand.children.indexOf(child);
+      expect(at(only(root, 'wordmark'))).toBeLessThan(at(ticker));
+      expect(at(ticker)).toBeLessThan(at(only(root, 'header-parts')));
+      expect(at(only(root, 'header-parts'))).toBeLessThan(brand.children.findIndex((child) => typeof child !== 'string' && child.className.includes('launcher__stats-mobile')));
+    });
+
+    it('stands in the header\'s own line on a phone with \'brand\', and goes back when the window is wide again', () => {
+      setTickerPlace('brand');
+      const win = windowOf(true);
+      const { root } = open([]);
+      const ticker = only(root, 'ticker');
+      expect(only(root, 'header').children).toContain(ticker);
+      expect(only(root, 'brand').children).not.toContain(ticker);
+      win.phone = false;
+      win.resize();
+      expect(only(root, 'brand').children).toContain(ticker);
+      expect(only(root, 'header').children).not.toContain(ticker);
+      win.phone = true;
+      win.resize();
+      expect(only(root, 'header').children).toContain(ticker);
+      expect(only(root, 'brand').children).not.toContain(ticker);
+    });
+
+    it('stands over the foot with \'foot\'', () => {
+      setTickerPlace('foot');
+      const { root } = open([]);
+      const ticker = only(root, 'ticker');
+      const launcher = only(root, 'launcher');
+      expect(launcher.children.indexOf(ticker)).toBe(launcher.children.indexOf(only(root, 'foot')) - 1);
+    });
+
+    it('is left out with \'none\'', () => {
+      setTickerPlace('none');
+      expect(withPart(open([shaped]).root, 'ticker')).toHaveLength(0);
+    });
+
+    it('refuses a place that is none of the four, and keeps the one it had', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      setTickerPlace('brand');
+      setTickerPlace('middle' as 'brand');
+      expect(error).toHaveBeenCalledTimes(1);
+      error.mockRestore();
+      const { root } = open([]);
+      expect(only(root, 'brand').children).toContain(only(root, 'ticker'));
+    });
+  });
+
+  describe('the wordmark and the header parts on a phone', () => {
+    const css = readFileSync(new URL('../../src/ui/menu/launcher.css', import.meta.url), 'utf8');
+    const ruleOf = (selector: string): string => css.match(new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+
+    it('names the wordmark, and sizes it by --wordmark-size over the game\'s own clamp', () => {
+      const { root } = open([]);
+      expect(withPart(root, 'wordmark')).toHaveLength(1);
+      expect(withPart(root, 'brand')[0].children).toContain(withPart(root, 'wordmark')[0]);
+      expect(ruleOf('.launcher .wordmark')).toContain('font-size: var(--wordmark-size, clamp(76px, min(10vw, 17vh), 144px))');
+    });
+
+    it('lets the property size the wordmark on a phone too, within the room the icons leave', () => {
+      const phone = css.slice(css.indexOf('@media (max-width: 760px) {\n  .screen--title > .launcher'));
+      expect(phone).toContain('font-size: min(var(--wordmark-size, 68px), calc((90vw - 220px - var(--header-icons, 0) * 48px) / 4.1))');
+    });
+
+    it('marks a part that asked to stay in the wordmark\'s line on a phone, and the room it takes', () => {
+      const ring = (id: string, phone?: 'line' | 'icons'): Extension => ({ id, title: both(id), description: both('x'), header: { part: () => ({ el: document.createElement('span'), ...(phone ? { phone } : {}) }) } });
+      const { root } = open([ring('beside', 'icons'), ring('plain'), ring('wide', 'icons')]);
+      const parts = withPart(root, 'header-part');
+      expect(parts.map((el) => [attrOf(el, 'data-entry'), el.className.includes('launcher__header-part--icons'), el.className.includes('launcher__header-part--first-icon')])).toEqual([
+        ['beside', true, true], ['plain', false, false], ['wide', true, false],
+      ]);
+      expect(withPart(root, 'header-parts')[0].className).toContain('launcher__header-parts--icons');
+      expect(attrOf(withPart(root, 'brand')[0], 'style')).toBe('--header-icons: 2');
+      // Without one, nothing about the phone's line changes.
+      const plain = open([ring('plain')]).root;
+      expect(withPart(plain, 'header-parts')[0].className).not.toContain('--icons');
+      expect(attrOf(withPart(plain, 'brand')[0], 'style')).toBeUndefined();
+    });
+
+    it('keeps the part beside the icons on a phone, and the others on a line of their own', () => {
+      const phone = css.slice(css.indexOf('/* A part beside the wordmark has the line to itself on a phone'));
+      expect(phone).toContain('.launcher__header-parts { flex: 0 0 100%; order: 10; }');
+      expect(phone).toContain('.launcher__header-parts--icons { display: contents; }');
+      expect(phone).toContain('.launcher__header-parts--icons > .launcher__header-part:not(.launcher__header-part--icons) { flex: 0 0 100%; order: 10; }');
+      expect(phone).toContain('.launcher__header-part--first-icon { margin-left: auto; }');
+    });
   });
 
   it('has each name of the contract on the screen or in the stylesheet', () => {

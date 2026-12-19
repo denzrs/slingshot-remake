@@ -579,12 +579,20 @@ export class ExtensionHost {
     };
     try {
       const built: unknown = part(this.options.app);
-      const { el, items, update, dispose } = (typeof built === 'object' && built !== null ? built : {}) as { el?: unknown; items?: unknown; update?: unknown; dispose?: unknown };
+      const { el, items, update, dispose, phone } = (typeof built === 'object' && built !== null ? built : {}) as { el?: unknown; items?: unknown; update?: unknown; dispose?: unknown; phone?: unknown };
       if (!elementOf(el)) return fail(new TypeError('header.part did not return { el } with an element'));
       const hook = (fn: unknown) => (typeof fn === 'function' ? () => { try { (fn as () => void).call(built); } catch (error) { fail(error); } } : undefined);
       const run = hook(update);
       const stop = hook(dispose);
-      return { el: el as HTMLElement, items: Array.isArray(items) ? (items as MenuItem[]) : [], ...(run ? { update: run } : {}), ...(stop ? { dispose: stop } : {}) };
+      // A value that is neither stands on its own line, as when it is left out (named once).
+      if (phone !== undefined && phone !== 'line' && phone !== 'icons') {
+        const phoneKey = `${extension.id}:header-phone`;
+        if (!this.failedSections.has(phoneKey)) {
+          this.failedSections.add(phoneKey);
+          console.error(`Extension ${extension.id}: header part phone must be 'line' or 'icons'; it stands on a line of its own.`);
+        }
+      }
+      return { el: el as HTMLElement, phone: phone === 'icons' ? 'icons' : 'line', items: Array.isArray(items) ? (items as MenuItem[]) : [], ...(run ? { update: run } : {}), ...(stop ? { dispose: stop } : {}) };
     } catch (error) {
       return fail(error);
     }
