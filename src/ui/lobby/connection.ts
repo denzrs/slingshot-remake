@@ -100,7 +100,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
   const connectButton = button(hosted ? t('multiplayer.retry') : t('multiplayer.connect'), true);
   connectButton.dataset.part = 'connect';
   const connectFields = h('div.lobby__fields', null, ...(configuredServer ? [] : [field(t('multiplayer.server'), serverAddress)]));
-  const connectView = h('section.lobby__card.lobby__card--narrow.lobby__connect', { 'data-part': 'connect-card' },
+  const connectView = h('section.lobby__card.lobby__card--narrow.lobby__connect.lobby-block', { 'data-part': 'connect-card' },
     h('h3.setup__title', null, t('multiplayer.connection')), connectFields, connectButton,
     h('div.lobby__connect-art', null, modeArt('classic'), h('p.note', null, t('shell.connectNote'))),
   );
@@ -254,7 +254,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
   const link = h('div.online-connection', { 'data-part': 'connection-state' },
     h('div.online-connection__status', null, h('span.online-connection__text', null, connectionLabel, connectionServer)), disconnectButton,
   );
-  const bar = h('div.online-identity', { 'data-part': 'connection-bar' }, profile, link);
+  const bar = h('div.online-identity.lobby-block', { 'data-part': 'connection-bar' }, profile, link);
   const connectSlot = h('div', null, connectView);
   /** True once the relay has answered while this page was open; the page opening on a live connection is not news. */
   let wasConnected: boolean | null = null;

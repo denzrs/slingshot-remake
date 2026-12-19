@@ -3,8 +3,12 @@ import { defaultRoomRules } from '../../src/data/roomRules';
 import { loadLobbyPrefs, saveLobbyPrefs } from '../../src/data/lobbyPrefs';
 import { setOnline } from '../../src/data/online';
 import { cloneSettings, DEFAULT_SETTINGS } from '../../src/data/settings';
+import { registeredRuleIds, unregisterRule } from '../../src/data/extraRules';
+import { ClassicMatch, unregisterGameMode } from '../../src/game';
+import { ExtensionHost } from '../../src/extensions/host';
+import { registeredGameModes } from '../../src/sim/modes';
 import {
-  codeJoinBlock, ONLINE_BLOCK_PARTS as BLOCK_PARTS, ONLINE_BLOCK_PROPERTIES as BLOCK_PROPERTIES, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock,
+  codeJoinBlock, connectOnline, defineExtension, ONLINE_BLOCK_PARTS as BLOCK_PARTS, ONLINE_BLOCK_PROPERTIES as BLOCK_PROPERTIES, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock,
 } from '../../src/extensions/api';
 import { DEFAULT_SERVER, MultiplayerSession, type Transport } from '../../src/net/multiplayer';
 import type { RoomInfo, ServerMessage } from '../../src/net/net';
@@ -246,5 +250,119 @@ describe('the names a page can rely on', () => {
   it('lists the custom properties with what they stand for', () => {
     expect(Object.keys(BLOCK_PROPERTIES).sort()).toEqual(['--lobby-code-color', '--lobby-gap', '--lobby-hint-color', '--lobby-radius', '--lobby-ready-color']);
     for (const meaning of Object.values(BLOCK_PROPERTIES)) expect(meaning.length).toBeGreaterThan(10);
+  });
+});
+
+describe('blocks in any container', () => {
+  it('draws the picture of the code field as the code-art part, and leaves it out on request', () => {
+    const withArt = codeJoinBlock(app);
+    expect(parts(withArt.el, 'code-art')).toHaveLength(1);
+    const alone = codeJoinBlock(app, { art: false });
+    expect(parts(alone.el, 'code-art')).toHaveLength(0);
+    expect(parts(alone.el, 'code-input')).toHaveLength(1);
+    withArt.dispose();
+    alone.dispose();
+  });
+
+  describe('a game without preset cards', () => {
+    let host: ExtensionHost;
+    beforeEach(() => {
+      const mode = {
+        id: 'arena', title: { de: 'Arena', en: 'Arena' }, hint: { de: 'Ein Spiel', en: 'A game' }, family: 'classic' as const, hidePresets: true,
+        create: (settings: never, options: never) => new ClassicMatch(settings, options),
+      };
+      host = new ExtensionHost({ app: {} as App, extensions: [defineExtension({ id: 'my-ext', title: { de: 'Beispiel', en: 'Example' }, description: { de: 'Beispiel', en: 'Example' }, gameModes: [mode] })] });
+      host.start();
+    });
+    afterEach(() => {
+      for (const id of registeredGameModes()) unregisterGameMode(id);
+      for (const id of registeredRuleIds()) unregisterRule(id);
+    });
+
+    it('draws the preset-cards part hidden and empty, so the column keeps no height for nothing', async () => {
+      await session.connect(DEFAULT_SERVER);
+      saveLobbyPrefs({ ...loadLobbyPrefs(DEFAULT_SERVER), gameMode: 'my-ext:arena' });
+      relay.say({ type: 'room_update', room: roomOf({ gameMode: 'my-ext:arena' as never, players: [player(0, 'Ben', true)] }), you: { playerId: 0, host: true } });
+      const briefing = roomBriefingBlock(app);
+      const cards = part(briefing.el, 'preset-cards');
+      expect(cards.hidden).toBe(true);
+      expect(cards.children).toHaveLength(0);
+      briefing.dispose();
+    });
+
+    it('still draws the cards for a game that has presets', async () => {
+      await session.connect(DEFAULT_SERVER);
+      relay.say({ type: 'room_update', room: roomOf({ players: [player(0, 'Ben', true)] }), you: { playerId: 0, host: true } });
+      const briefing = roomBriefingBlock(app);
+      const cards = part(briefing.el, 'preset-cards');
+      expect(cards.hidden).toBeFalsy();
+      expect(cards.children.length).toBeGreaterThan(0);
+      briefing.dispose();
+    });
+  });
+
+  describe('connectOnline', () => {
+    const remember = (autoConnect: boolean) => saveLobbyPrefs({ ...loadLobbyPrefs(DEFAULT_SERVER), autoConnect });
+
+    it('connects the way the lobby does on opening when the player was connected before', async () => {
+      remember(true);
+      const result = await connectOnline(app, { quiet: true });
+      expect(result).toEqual({ ok: true });
+      expect(session.connected).toBe(true);
+    });
+
+    it('does nothing for a quiet call when the player was not connected before', async () => {
+      remember(false);
+      const result = await connectOnline(app, { quiet: true });
+      expect(result).toEqual({ ok: false, reason: 'declined', message: '' });
+      expect(session.connected).toBe(false);
+    });
+
+    it('connects whenever it is called without quiet, and remembers it', async () => {
+      remember(false);
+      expect(await connectOnline(app)).toEqual({ ok: true });
+      expect(session.connected).toBe(true);
+      expect(loadLobbyPrefs(DEFAULT_SERVER).autoConnect).toBe(true);
+    });
+
+    it('does nothing more while connected or connecting', async () => {
+      remember(true);
+      const connect = vi.spyOn(session, 'connect');
+      const first = connectOnline(app, { quiet: true });
+      const second = connectOnline(app, { quiet: true });
+      expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }]);
+      expect(await connectOnline(app, { quiet: true })).toEqual({ ok: true });
+      expect(connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nobody when online is off and a quiet call is made', async () => {
+      setOnline(false);
+      remember(true);
+      const consent = vi.fn(async () => true);
+      setOnlineQuestions({ consent });
+      expect(await connectOnline(app, { quiet: true })).toEqual({ ok: false, reason: 'declined', message: '' });
+      expect(consent).not.toHaveBeenCalled();
+      expect(session.connected).toBe(false);
+    });
+
+    it('says why when the relay cannot be reached', async () => {
+      remember(true);
+      relay.connect = async () => { throw new Error('refused'); };
+      const result = await connectOnline(app, { quiet: true });
+      expect(result.ok).toBe(false);
+      expect(session.connected).toBe(false);
+      expect(loadLobbyPrefs(DEFAULT_SERVER).autoConnect).toBe(false);
+    });
+
+    it('lets the connection block of the page wait for it instead of showing its card', async () => {
+      remember(true);
+      const pending = connectOnline(app, { quiet: true });
+      const connection = onlineConnectionBlock(app);
+      expect(part(connection.el, 'connect-card').hidden).toBe(true);
+      await pending;
+      expect(session.connected).toBe(true);
+      expect(part(connection.el, 'connect-card').hidden).toBe(true);
+      connection.dispose();
+    });
   });
 });

@@ -820,10 +820,11 @@ kbd {
   text-align: center;
 }
 
-/* The parts an extension places on a page of its own (`onlineConnectionBlock` and the others). A part that is out of its state is hidden; the wrapper of
-   the connection part adds no box of its own. Their custom properties (`--lobby-gap`, `--lobby-radius`, `--lobby-ready-color`, `--lobby-code-color`,
-   `--lobby-hint-color`) are set on a part or above it; each has the lobby's own value as its default. */
-.lobby-block { display: contents; }
+/* The parts an extension places on a page of its own (`onlineConnectionBlock` and the others). Every part's root carries the class `lobby-block`, which
+   the looks of the parts are scoped to (menu-page/*.css). A part that is out of its state is hidden; the wrapper of the connection part adds no box of its
+   own. Their custom properties (`--lobby-gap`, `--lobby-radius`, `--lobby-ready-color`, `--lobby-code-color`, `--lobby-hint-color`) are set on a part or
+   above it; each has the lobby's own value as its default. */
+.lobby-block[data-part='connection'] { display: contents; }
 .lobby-block[hidden],
 [data-part][hidden] { display: none; }
 .briefing__games { display: flex; flex-wrap: wrap; gap: var(--lobby-gap, 8px); }

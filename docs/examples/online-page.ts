@@ -1,5 +1,5 @@
 import {
-  codeJoinBlock, defineExtension, onlineConnectionBlock, onlineRoom, onOnlineRoomChange, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock,
+  codeJoinBlock, connectOnline, defineExtension, onlineConnectionBlock, onlineRoom, onOnlineRoomChange, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock,
   roomSeatsBlock, setKeepRoomInMenu, setOnlineScreens, type App, type ExtensionPanel,
 } from '../../src/extensions/api';
 
@@ -11,6 +11,8 @@ const ID = 'example-online-page';
  * buttons) show only then, so the page does not have to switch between two screens. Each part is `{ el, items, update, dispose }`.
  */
 function onlinePanel(app: App): ExtensionPanel {
+  // What the lobby does on opening: connect by itself, quietly, when the player was connected last time.
+  void connectOnline(app, { quiet: true });
   const before = [onlineConnectionBlock(app), roomListBlock(app), codeJoinBlock(app), openRoomBlock(app)];
   // The room's parts show themselves while there is a room: head on top, the briefing and the seats side by side, the buttons under them.
   const head = roomHeadBlock(app);

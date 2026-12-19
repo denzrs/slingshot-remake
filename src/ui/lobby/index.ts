@@ -69,7 +69,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   let lastContentState: string | null = null;
   let createFromRooms = false;
 
-  const status = h('p.lobby__status', { role: 'status', 'aria-live': 'polite' });
+  const status = h('p.lobby__status.lobby-block', { role: 'status', 'aria-live': 'polite' });
 
   // The lobby is made of the parts an extension can place on a page of its own.
   const connectionPart = onlineConnectionBlock(app, { context });

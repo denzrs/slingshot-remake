@@ -280,10 +280,14 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     };
     cards.forEach(addCard);
     const own = (card: PresetCard) => card.kind === 'custom' || card.kind === 'new';
+    const ownChoices = choices.filter(({ card }) => own(card));
     createPresetCards.replaceChildren(
       ...choices.filter(({ card }) => !own(card)).map(({ shell }) => shell),
-      h('div.briefing__own', { 'data-own': String(cards.filter((card) => card.kind === 'custom').length) }, ...choices.filter(({ card }) => own(card)).map(({ shell }) => shell)),
+      ...(ownChoices.length ? [h('div.briefing__own', { 'data-own': String(cards.filter((card) => card.kind === 'custom').length) }, ...ownChoices.map(({ shell }) => shell))] : []),
     );
+    // A game without preset cards (and none of the player's own) leaves the area out, so the column does not keep the height of nothing.
+    createPresetCards.hidden = choices.length === 0;
+    carousel.navigation.classList.toggle('is-empty', choices.length === 0);
     paintCreatePresetState = () => {
       choices.forEach(({ card, element, shell, status, save, count, flag }) => {
         const modified = card.modified();
@@ -345,7 +349,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     createPowerups.update(); createAnomalies.update(); createTable.show(tableCuts);
   };
 
-  const createSetupMain = h('div.online-create__main', { 'data-part': 'briefing' },
+  const createSetupMain = h('div.online-create__main.lobby-block', { 'data-part': 'briefing' },
     h('section.briefing__presets', null,
       createPresetCards,
       carousel.navigation,
