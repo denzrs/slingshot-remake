@@ -120,7 +120,7 @@ describe('the blocks of a section', () => {
     expect(problems({ blocks: [{ layout: 'wide' as 'cards', items: () => [] }] })).toEqual(["section.blocks[0].layout must be 'cards' or 'strips'"]);
     expect(problems({ blocks: [{ items: 3 as never }] })).toEqual(['section.blocks[0].items must be a function that returns the cards']);
     expect(problems({ places: [{ id: 'a', title: both('A'), items: () => [], blocks: [{ items: () => [] }] }] })).toEqual(['section.places[0] has both items and blocks: give one of them']);
-    expect(problems({})).toEqual(['section needs items (a function that returns the cards), places (a list) or blocks (a list)']);
+    expect(problems({})).toEqual(['section needs items (a function that returns the cards), places (a list), blocks (a list) or panel (a function that returns a part of its own)']);
   });
 
   it('say that strips are not read beside blocks', () => {

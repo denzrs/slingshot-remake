@@ -74,7 +74,7 @@ describe('the fields of a section of the title screen', () => {
     return [...body.matchAll(/^ {2}(\w+)\??[(:]/gm)].map(([, name]) => name);
   };
   const EARLIER = ['title', 'order', 'group', 'badge', 'icon', 'description', 'hidden', 'items', 'strips', 'places'];
-  const ADDED = ['panel'];
+  const ADDED = ['panel', 'blocks', 'size'];
 
   it('are each classified, so a new one cannot be added without deciding', () => {
     expect(sectionFields().filter((field) => !EARLIER.includes(field) && !ADDED.includes(field)), 'new field(s) of ExtensionSection: list them in tests/extensions/seams.test.ts').toEqual([]);

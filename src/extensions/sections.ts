@@ -121,7 +121,10 @@ export function sectionProblems(extension: Extension): string[] {
   const problems: string[] = [];
   if (!bothLanguages(title)) problems.push('section.title needs both languages');
   const given = [items, places, panel, blocks].filter((value) => value !== undefined).length;
-  if (given > 1) problems.push(panel === undefined && blocks === undefined ? 'section has both items and places: give one of them' : 'section has more than one of items, places, panel and blocks: give one of them');
+  if (given > 1) {
+    const names = ['items', 'places', ...(panel !== undefined ? ['panel'] : []), ...(blocks !== undefined ? ['blocks'] : [])];
+    problems.push(panel === undefined && blocks === undefined ? 'section has both items and places: give one of them' : `section has more than one of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}: give one of them`);
+  }
   else if (given === 0) problems.push('section needs items (a function that returns the cards), places (a list), blocks (a list) or panel (a function that returns a part of its own)');
   else if (places !== undefined) problems.push(...placeProblems(places));
   else if (blocks !== undefined) problems.push(...blockProblems(blocks, 'section.blocks'));
