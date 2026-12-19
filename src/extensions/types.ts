@@ -316,6 +316,68 @@ export interface SettingsRow {
   item(app: App): MenuItem;
 }
 
+/** What `ExtensionHeader.part` returns: an element for the header, its rows, and what to do when the title screen refreshes or goes. */
+export interface ExtensionHeaderPart {
+  el: HTMLElement;
+  /** Rows the menu draws and navigates: they stand after `el` in the header and join the title screen's keyboard and controller navigation. Left out, there are none. */
+  items?: MenuItem[];
+  /** The title screen refreshed (`app.menu.refresh()`): draw again what is read from outside. */
+  update?(): void;
+  /** The title screen is left, or built again: stop what the part started. The next build makes a new part. */
+  dispose?(): void;
+}
+
+/** A place in the header of the title screen (`Extension.header`): drawn after the wordmark, in `order`. */
+export interface ExtensionHeader {
+  /** Smaller first (50 when left out); parts with the same number stand in the order of the extensions. A number that is not finite leaves the part out, with a message. The order is among the parts: the game's own room slot is a line of its own under the wordmark's. */
+  order?: number;
+  /** The part, built each time the title screen is built (so read texts with `pick(text)` here); a throw leaves the header without it and is named once on the console. */
+  part(app: App): ExtensionHeaderPart;
+}
+
+type ActionRow = Extract<MenuItem, { kind: 'action' }>;
+
+/**
+ * A card or row of a section (`items`, `strips`, `blocks`): a row of the menu, except that the `label` and the `badge` of an action may be
+ * functions that return the text. They are read when the title screen is built and again on every `app.menu.refresh()`, so a badge that counts
+ * something ("3 open") follows what it counts once the extension has called `refresh`. A card (an action with an `icon` and a `hint`) draws its
+ * `badge` as a small tag in a corner, in the colour `badgeTone` picks (`'accent'` when left out).
+ */
+export type SectionRow =
+  | Exclude<MenuItem, { kind: 'action' }>
+  | (Omit<ActionRow, 'label' | 'badge'> & { label: string | (() => string); badge?: string | (() => string) });
+
+/**
+ * One group of cards of a section or a place (`ExtensionSection.blocks`): a small heading and the cards under it, drawn as the game draws cards
+ * (`'cards'`) or its low strips (`'strips'`).
+ */
+export interface ExtensionBlock {
+  /** The heading over the block; without it the block has none. Needs both languages (else it is left out, with a message). */
+  title?: LocalText;
+  /** `'cards'` (the default) are drawn as the mode cards are, `'strips'` as the quick game and the daily challenge are. */
+  layout?: 'cards' | 'strips';
+  /** The cards, built each time the title screen is built, as `ExtensionSection.items` is. */
+  items(app: App): SectionRow[];
+}
+
+/**
+ * What `ExtensionSection.panel` returns: a part of the page of the extension's own, drawn in the content area where a section's cards stand.
+ * The parts of the lobby (`roomListBlock` and the others) have this shape, so one or several of them can be the panel.
+ */
+export interface ExtensionPanel {
+  /** The element, drawn under the heading of the section. */
+  el: HTMLElement;
+  /**
+   * Rows the menu draws and navigates (cards, buttons of the menu's own kinds), under `el`, with the focus moving into them from the rail and
+   * the other rows by the arrow keys. Empty for a panel whose buttons are its own: they take the focus by Tab and Enter, as any button does.
+   */
+  items: MenuItem[];
+  /** The title screen refreshed (`app.menu.refresh()`, a resize, a change of language): draw again what is read from outside. */
+  update?(): void;
+  /** The title screen is left, or built again: stop what the panel started. The next build makes a new panel. */
+  dispose?(): void;
+}
+
 /**
  * A section of the title screen (`Extension.section`): an entry in the rail that, when chosen, shows its own cards in the content
  * area, as "Local" and "Online" do.
@@ -359,9 +421,15 @@ export interface ExtensionSection {
   /**
    * The cards, built each time the title screen is built: read texts with `pick(text)` here, not once, so the screen follows a change
    * of language. Cards of kind `action` with an `icon` (`modeArt`) and a `hint` look like the game's own mode cards; the `section` of each is set by
-   * the title screen. A throw leaves the area empty and is named once on the console. Give `items` or `places`, not both.
+   * the title screen. A throw leaves the area empty and is named once on the console. Give `items`, `places` or `panel` or `blocks`, one of them.
    */
-  items?(app: App): MenuItem[];
+  items?(app: App): SectionRow[];
+  /**
+   * A part of the extension's own in the place of the cards: the content area shows `el`, and the `items` join the title screen's navigation.
+   * Built each time the title screen is built (so read texts with `pick(text)` here), and disposed with it. A throw leaves the area empty and is
+   * named once on the console. A section gives `items`, `places` or `panel`, one of them: `strips` are not read with a panel.
+   */
+  panel?(app: App): ExtensionPanel;
   /**
    * A second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the
    * left, side by side and filling the width (one takes the whole width, two take half each). Called when `items` is, with the same rules for
@@ -370,7 +438,18 @@ export interface ExtensionSection {
    * place; one here is left out then. Not a function leaves the strips out, named once on the console; one that throws, or returns anything but a list, leaves
    * the strip row empty and is named once.
    */
-  strips?(app: App): MenuItem[];
+  strips?(app: App): SectionRow[];
+  /**
+   * Several groups of cards, each under a small heading, in the place of `items` and `strips` (see `ExtensionBlock`). The focus moves from block
+   * to block as it moves from the cards to the strips. For a section with `places`, give `blocks` on a place instead. Not a list, or a block that is
+   * not well formed, is left out, with a message on the console.
+   */
+  blocks?: ExtensionBlock[];
+  /**
+   * `'small'` draws the entry in the small style of a page in the rail, for a section that is a door more than a place to play. It stands where
+   * `order` puts it and opens its cards as any section does. Left out, the entry is drawn as a section.
+   */
+  size?: 'small';
   /**
    * The cards in several places, with a switch in the head of the content area (the keys Q and E, and the arrows while the focus is on
    * the switch, move between them; the place the player left is remembered with the section). Needs at least one place, each with
@@ -385,10 +464,12 @@ export interface ExtensionSectionPlace {
   id: string;
   /** The text in the switch. */
   title: LocalText;
-  /** The cards of this place, built each time the title screen is built, as `ExtensionSection.items` is. */
-  items(app: App): MenuItem[];
+  /** The cards of this place, built each time the title screen is built, as `ExtensionSection.items` is. Give `items` or `blocks`, not both. */
+  items?(app: App): SectionRow[];
   /** The strips under the cards of this place, as `ExtensionSection.strips` has them. */
-  strips?(app: App): MenuItem[];
+  strips?(app: App): SectionRow[];
+  /** Groups of cards under small headings in place of `items` and `strips`, as `ExtensionSection.blocks` has them. */
+  blocks?: ExtensionBlock[];
 }
 
 export interface Extension {
@@ -426,7 +507,14 @@ export interface Extension {
      * refreshes, so keep it cheap and let it read what it needs; a throw is named on the console and counts as shown. Left out, the entry is always shown.
      */
     hidden?(): boolean;
+    /** `'small'` draws the entry in the small, quiet style of a utility (as `section.size` does), keeping the place and behaviour of a page. */
+    size?: 'small';
   };
+  /**
+   * A part of the extension's own in the header of the title screen, beside the wordmark (`ExtensionHeader`): a player's level, a status. Its rows
+   * join the title screen's navigation; local to the device.
+   */
+  header?: ExtensionHeader;
   /**
    * A section of the title screen next to "Local" and "Online": a rail entry that keeps the player on the title screen and fills its
    * content area with the cards of `items` while it is chosen. Local to the device, nothing of it reaches a room. A section that is not well

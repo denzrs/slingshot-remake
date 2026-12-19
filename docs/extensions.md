@@ -126,6 +126,7 @@ A `page` adds an entry to the title screen's left rail that opens a page of the 
 | `group` | `{ de, en }`: a small heading over the run of entries of the rail that have this same text and stand next to each other (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). Without both languages the heading is left out, named once on the console, and the page stays. |
 | `icon()` | Returns an SVG element: the picture of the page's group on the tab bar of a phone, as `section.icon` is (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). A group that holds only pages is a tab of its own there; the first entry of a group that gives an icon names it. Not a function leaves only the icon out, named once on the console, and the page stays. |
 | `hidden()` | Returns true while the entry is out of the rail, for example `() => !onlineAllowed()` while the game is offline. It is asked each time the title screen refreshes, so keep it cheap. A hook that throws is named once on the console and the entry stays. |
+| `size` | `'small'`: the entry is drawn in the small, quiet style of a utility, as `section.size` does (see [Shaping the title screen](#shaping-the-title-screen)). |
 
 **The crew panel.** `crewSection(app)` ([`crew-section.ts`](../src/ui/screens/crew-section.ts)) is the panel the game's own setup page shows under "Spieler": the heading, one coloured ship per seat (grouped by team when teams are in play), the line "1 Mensch · 3 CPUs" and the row "Mitspieler ändern", which opens the players page. The game's setup page is built from the same function, so the two cannot drift apart. It reads `app.settings` only and knows nothing about the mode of the page it stands in.
 
@@ -205,15 +206,18 @@ A section that has things to play on this device and things to play online can s
 | `icon()` | Returns an SVG element: the picture of the section's group on the tab bar of a phone (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). The first entry of a group that gives one names it. |
 | `badge()` | Returns `{ de, en }` or `null`: a short word in the mono font after the label of the entry, in the accent colour. Read each time the rail is built. |
 | `description` | `{ de, en }`: one sentence under the title of the section's head. |
-| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items` or `places`, not both. |
-| `strips(app)` | Returns a second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the left, side by side and filling the width (see [Strips under the cards](#strips-under-the-cards)). Called when `items` is. A section with `places` gives `strips` on each place instead. |
+| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items`, `places`, `panel` or `blocks`, one of them. The `label` and the `badge` of a row may be functions (see [Words that follow something](#words-that-follow-something)). |
+| `panel(app)` | Returns a part of the extension's own, `{ el, items, update?, dispose? }`, in the place of the cards (see [A panel in place of the cards](#a-panel-in-place-of-the-cards)). |
+| `strips(app)` | Returns a second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the left, side by side and filling the width (see [Strips under the cards](#strips-under-the-cards)). Called when `items` is. A section with `places` gives `strips` on each place instead, and a section with a `panel` gives none. |
+| `blocks` | A list of groups of cards, each under a small heading, instead of `items` (see [Groups of cards under headings](#groups-of-cards-under-headings)). |
 | `places` | A list of places, each with its own cards, instead of `items` (next part). |
+| `size` | `'small'`: the entry is drawn in the small, quiet style of a utility (see [Shaping the title screen](#shaping-the-title-screen)). It keeps the place and the behaviour of a section. |
 
 **How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local", or on the first half or section of the rail when a build has left "Local" out (see [When a build leaves a half out](#when-a-build-leaves-a-half-out)). The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
 
 **What it does not do.** The game's own modes stay in "Local" unless a section takes their cards with `launcherCards` (see below). A section is local to the device: nothing of it goes over the wire, the relay's manifest does not list it, and a room does not know it. A cards' `run` can open anything a page can, including the online lobby locked to a mode of yours (see [A lobby for your mode](#a-lobby-for-your-mode)).
 
-**Not well formed.** A section without a title in both languages, with both `items` and `places` or with neither, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. The same goes for `places` that are not a list or are empty, a place without an `id` or with one that another place has, a place without a title in both languages, and a place whose `items` is not a function. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
+**Not well formed.** A section without a title in both languages, with more than one of `items`, `places`, `panel` and `blocks` or with none of them, or with an `order` or `hidden` of the wrong kind, is left out and named once on the console; the extension stays, with whatever else it does. The same goes for `places` that are not a list or are empty, a place without an `id` or with one that another place has, a place without a title in both languages, and a place whose `items` is not a function (or that gives `items` and `blocks`). `blocks` that are not a list, are empty, or hold a block with a `title` that lacks a language, a `layout` that is neither `'cards'` nor `'strips'` or an `items` that is not a function leave the section out the same way. A `size` that is not `'small'` leaves only the size out. An `items` that throws, or returns something that is no list, leaves the area empty and is named once on the console; the section can still be chosen and left, and the rest of the title screen is as it was.
 
 **What `api.ts` gives it.** Besides the names of [Pages of your own](#pages-of-your-own): `modeArt(kind)` is the picture of one of the game's cards (`'classic'`, `'horizon'`, `'solar'`, `'quick'`, `'daily'`, `'rooms'`, `'create'`, `'code'`, `'tournament'`, …; `ModeArt` is the type of the names), and `prepareModeScreen(app, mode)` returns the game's setup page for a game mode, to push with `app.menu.push(...)`. `launcherCards(app, slot, ids?)` returns the game's own cards of one place of the title screen, to put among the cards of a section (`LauncherCardSlot` is the type of the names; with `ids`, only the entries of that place whose id is listed, in the order the place has them: `launcherCards(app, 'daily', ['daily'])` is the daily challenge alone, and an id the place does not have is ignored): `'modes'` (the three mode cards of "Local"), `'daily'` (the quick game and the daily challenge), `'online'` (find a room, open a room, join by code) and `'tournament'`. They are the entries the title screen itself builds, so a card does what the game's own does (the quick game picks a game and starts it, an online card asks for the online features first), and a build's `setEntryFilter` leaves out the same cards of them. Call it inside `items`, as for any card, and the cards are shown as long as the section, and the place of it, is open. `tests/extensions/section.test.ts` shows each part; [`section.ts`](examples/section.ts) and [`section-places.ts`](examples/section-places.ts) are the whole examples.
 
@@ -298,9 +302,138 @@ A section with `items` gives `strips` beside it; a section with `places` gives i
 
 **Not well formed.** A `strips` that is not a function is left out and named once on the console; the section and its cards stay. A `strips` that throws, or returns something that is no list, leaves the strip row empty and is named once.
 
+### A panel in place of the cards
+
+A section shows cards. A section that needs more (a list of rooms beside panels of its own, a form, the seats of a room) gives a `section.panel(app)` in place of `items` and `places`:
+
+```ts
+import { defineExtension, roomListBlock, type App } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Räume', en: 'Rooms' },
+  description: { de: 'Offene Räume.', en: 'Open rooms.' },
+  section: {
+    title: { de: 'Räume', en: 'Rooms' },
+    panel: (app: App) => {
+      const list = roomListBlock(app);
+      return { el: list.el, items: list.items, update: list.update, dispose: list.dispose };   // a part of the lobby has this shape
+    },
+  },
+});
+```
+
+`panel(app)` returns `{ el, items, update?, dispose? }`, the same shape as the lobby's parts ([the lobby's parts](#the-lobbys-parts)), so one part, or several in one element, are the panel:
+
+- `el` is drawn in the content area of the title screen, under the heading of the section, where the cards of another section stand. The extension owns what is inside; the title screen shows and hides the element with its section, and does not touch the element's own `hidden`.
+- `items` are rows of the menu (cards and the other kinds of rows), drawn under `el` and joining the title screen's keyboard and controller navigation: the arrows move into them from the rail and between them, left goes back to the rail. Leave it empty for a panel whose buttons are its own: they take the focus by Tab and Enter as any button does. Choosing the section moves the focus to the first row, or to the first button of `el` when there is no row.
+- `update()` runs each time the title screen refreshes (`app.menu.refresh()`, a resize, a change of language), so a panel reads what it shows from outside there. A panel that follows something by itself, as the lobby's parts follow the session, needs nothing here.
+- `dispose()` runs when the title screen is left or built again. The next build calls `panel(app)` again, so read texts with `pick(text)` inside it.
+
+The panel is the section's whole content: the heading and the description stay (they are the section's `title` and `description`), the cards, the strips and the switch of places are not drawn. A section gives one of `items`, `places` and `panel`: with more than one the section is left out, with a message on the console; `strips` next to a `panel` is left out and named once. A `panel` that is not a function, that throws, or returns something without an element `el` leaves the area empty and is named once; a throw in `update` or `dispose` is named once and the screen goes on.
+
+`tests/extensions/online-screens.test.ts` is the test; [`online-page.ts`](examples/online-page.ts) is a section whose panel is the whole of online play.
+
 ### When a build leaves a half out
 
 `setEntryFilter((e) => e.id !== 'local' && e.id !== 'online')` takes the game's two halves out of the rail, and a section can then be what the title screen is about. The title screen opens on "Local" while it stands in the rail, otherwise on the first half or section of the rail (the sections whose entry is hidden at that moment do not count), with its entry selected, and Escape on the cards goes back to that same one: from the first section it stays where it is. A section that was chosen and is gone on the next visit falls back the same way.
+
+### Groups of cards under headings
+
+A section that has two kinds of cards (modes and challenges, say) gives `section.blocks` instead of `items` and `strips`: a list of blocks, each with a small heading and its cards. A place of a section gives `place.blocks` the same way.
+
+```ts
+section: {
+  title: { de: 'Arena', en: 'Arena' },
+  blocks: [
+    { title: { de: 'Modi', en: 'Modes' }, items: (app) => modeCards(app) },
+    { title: { de: 'Herausforderungen', en: 'Challenges' }, layout: 'strips', items: (app) => challenges(app) },
+  ],
+},
+```
+
+| Field of a block | |
+| --- | --- |
+| `title` | `{ de, en }`: the small heading over the block. Without it the block has none. |
+| `layout` | `'cards'` (the default): the cards are drawn as the game's mode cards are, filling their row evenly. `'strips'`: low cards with the picture on the left, as the quick game and the daily challenge are (see [Strips under the cards](#strips-under-the-cards)). |
+| `items(app)` | Returns the rows of the block, as `items` does for a section: called each time the title screen is built, the `section` of each row set by the title screen, a `hidden` of a row's own still applying. A throw leaves the block empty and is named once on the console. |
+
+**How it behaves.** The blocks stand one under the other in the order of the list. A block with no card in it is left out with its heading. The focus moves from block to block as it moves from the cards to the strips on the game's own halves: the arrows follow the layout, and the first block holds the cards that take the focus when the section opens. A section with `blocks` gives no `strips` (one on the section or the place is left out, with a message: give a block with the layout `'strips'`). Each block is an element with `data-part="block"` and `data-layout`, its heading `data-part="block-title"`, its cards `data-part="cards"` or `"strips"`.
+
+### Words that follow something
+
+The `label` and the `badge` of a card, a strip and a row of a block may be functions that return the text. They are read when the title screen is built and again on every `app.menu.refresh()`, so a badge that counts something ("3 open") follows it once the extension has said that it changed:
+
+```ts
+section: {
+  title: { de: 'Arena', en: 'Arena' },
+  // The rail entry's own badge is read again the same way.
+  badge: () => ({ de: `${open()} offen`, en: `${open()} open` }),
+  items: (app) => [
+    { kind: 'action', label: () => pick({ de: `Räume (${open()})`, en: `Rooms (${open()})` }), run: () => app.openLobby('rooms') },
+  ],
+},
+// somewhere the count changes:
+app.menu.refresh();
+```
+
+A function that throws, or returns something that is not a text, keeps the text it gave last and is named once on the console. The rail's `badge()` already returned `null` for none; for a card, an empty text shows no tag.
+
+**A tag on a card.** A card (an action with an `icon`) draws its `badge` as a small tag in a corner: `{ kind: 'action', label, hint, icon, badge: pick({ de: 'neu', en: 'new' }), run }`. `badgeTone` picks its colour from the game's palette: `'accent'` (the default), `'online'` or `'muted'`. A row without an `icon` draws the badge after its label, as the rail does.
+
+### Shaping the title screen
+
+**A part in the header.** `header` puts something beside the wordmark: a player's level, a status.
+
+```ts
+defineExtension({
+  id: 'my-ext',
+  title: { de: 'Mein Modus', en: 'My mode' },
+  description: { de: '…', en: '…' },
+  header: {
+    order: 10,
+    part: (app) => {
+      const el = h('span', null, '');
+      return {
+        el,
+        items: [{ kind: 'action', label: pick({ de: 'Stufe', en: 'Level' }), run: () => app.menu.push(levelPage(app)) }],
+        update: () => { el.textContent = pick({ de: `Stufe ${level()}`, en: `Level ${level()}` }); },
+      };
+    },
+  },
+});
+```
+
+`Extension.header` is `{ order?, part }`; the fields are `header.order` and `header.part(app)`.
+
+| Field of `header` | |
+| --- | --- |
+| `order` | A number, smaller first; 50 when left out. Parts with the same number keep the order of the extensions. A number that is not finite leaves the part out, with a message. |
+| `part(app)` | Builds the part each time the title screen is built (read texts with `pick(text)` here): `{ el, items?, update?, dispose? }`. `el` stands in the line of the wordmark, after it and before the game's own icons; `items` are rows of the menu that stand after `el` and join the title screen's keyboard and controller navigation; `update` runs on every `app.menu.refresh()`; `dispose` runs when the title screen is built again or left. A part that throws, or returns no `el`, leaves the header without it and is named once on the console. |
+
+The game's own room slot (see [Keeping the room while the player browses the menu](#keeping-the-room-while-the-player-browses-the-menu)) is a line of its own under the wordmark's, so the order of the parts is among the parts. On a phone the parts have the line under the wordmark to themselves: keep them short.
+
+**Statistics, help and settings in the header.** A build that embeds the game can say `setUtilityPlace('header')` (from `api.ts`, before the title screen is built). The three entries leave the rail and are the icons beside the wordmark on every width, as they are on a phone. The default is `'rail'`. A page of an extension can open the pages itself: `openStatistics(app)` (nothing opens in a build without a relay, which has no statistics), `openHelp(app)` and `openSettings(app)`.
+
+**Small entries.** `section.size` and `page.size` take `'small'`: the entry is drawn like statistics and help (small type, no capitals, a quiet colour). It keeps its kind: its place in the rail, its tab on a phone and what choosing it does.
+
+**What a stylesheet may go by.** The class names of the title screen are internal and may change. These are kept, and `TITLE_SCREEN_PARTS`, `TITLE_SCREEN_ATTRIBUTES`, `TITLE_SCREEN_KINDS` and `TITLE_SCREEN_PROPERTIES` in `api.ts` list them (`tests/ui/title-shape.test.ts` checks them against the screen).
+
+| Attribute | Where |
+| --- | --- |
+| `data-entry` | Every row of the rail, tab of a phone and card. The id of the extension (a section's rail entry and its cards carry the same one), or of the game's own entry (`local`, `online`, `stats`, `help`, `settings`, a mode such as `classic`). |
+| `data-kind` | The kind of the rail entry it stands for: `half`, `section`, `page` or `utility`. |
+| `data-size` | `small` on an entry whose extension asked for it. |
+| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room) and `foot`. |
+
+| Custom property | What it sets |
+| --- | --- |
+| `--entry-accent` | The accent colour of an entry: its selected row in the rail, its badge, the selected card. |
+| `--rail-size` | The type size of the rows of the rail. |
+| `--rail-row-height` | The least height of a row of the rail. |
+| `--card-radius` | The radius of a card's corners. |
+
+Set them on any of these elements, for example `[data-entry="my-ext"] { --entry-accent: #7fe3cf }` gives a section its own colour in the rail and on its cards, and `[data-part="rail"] { --rail-size: 22px }` sets every row of the rail. [`title-shape.ts`](examples/title-shape.ts) shows the header part, blocks, a tag and a live badge together.
 
 ## A single-player run of your own
 
@@ -489,20 +622,173 @@ onlineItem(app, { kind: 'action', label: pick(TEXT.rooms), run: () => app.openLo
 
 Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` and `tests/extensions/lobby-filter.test.ts` are the tests.
 
+### The online state
+
+An extension can draw its own view of online play from three read-only views: the list of open rooms, the room the player is in with its seats, and the connection. All are plain data copied from what the game's one online session holds, in the shape the core's lobby draws it: no session object and no wire type, and nothing secret (no password, token or seat secret). Every call returns a new copy, so changing what you got changes nothing. They are the same whether or not the build keeps the room while the player browses the menu ([below](#keeping-the-room-while-the-player-browses-the-menu)).
+
+```ts
+import { onlineConnection, onlineRoom, onlineRooms, onlineRoomsStatus, onOnlineConnectionChange, onOnlineRoomChange, onOnlineRoomsChange, watchOnlineRooms } from '../api';
+
+const stop = watchOnlineRooms();              // asks the relay for the list while a page shows it; stop() when the page closes
+const stopListening = onOnlineRoomsChange(() => draw(onlineRooms(), onlineRoomsStatus()));
+const room = onlineRoom();                    // the room with its seats, or null
+room?.seats.forEach((seat) => seat.you && seat.ready);
+onlineConnection().state;                     // 'off' | 'connecting' | 'connected' | 'failed'
+```
+
+**The list of open rooms.** `onlineRooms()` is the list the lobby shows, in the order it shows it. A listing is `{ id, number, name, host, symbol, color, gameMode, mode, mayhem, players, cpus, maxPlayers, locked, status, spectators, joinable, watchable }`:
+
+- `host` is the host's name, `mode` is `'ffa'` or `'team'`, `mayhem` is the strength of the room's chaos (above 0 for a Mayhem room, played in `gameMode`), `locked` says the room asks for a password, `status` is `'waiting'` or `'playing'`, `spectators` counts the people in the stands.
+- `joinable` is true when a seat can be taken: the room waits, has a free seat (or one a CPU gives up), is not laid out for more ships than this build holds (`seatLimit()`), and plays a game mode this build has. `watchable` is true when the room is one this build can show and the stands have room.
+- `onlineRoomsStatus()` tells an empty list from one that is not here: `'idle'` (no connection, or the player is in a room), `'loading'`, `'loaded'`, `'failed'` (the relay said something instead of a list).
+- `onOnlineRoomsChange(listener)` calls `listener` when the list or its status changes.
+- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one. It does not connect: connecting is the player's, or what `joinOnlineRoom` and `createOnlineRoom` do first ([acting on the online state](#acting-on-the-online-state)).
+
+**The room.** `onlineRoom()` keeps the fields of the section below and adds:
+
+- `code` (what joins the room; it is `id`), `number`, `visibility` (`'public'` or `'private'`), `locked`, `mode` (`'ffa'` or `'team'`), `rules` (the host's rules for the game, a copy);
+- `seats`: everybody in the room in seat order, `{ id, name, avatar, color, team, ready, cpu, host, you }`. `cpu` is the CPU's level, or `null` for a person; `color` is the colour the lobby draws the seat in (its team's in a team game); `host` marks the host's seat and `you` the player's own;
+- `spectators`: the people in the stands, `{ id, name }`;
+- `you`: `{ host, spectator }`, who the player is here; somebody in the stands has no seat, so no seat has `you` set;
+- `table`: what of the host's choice the people here cannot play, as the lines the briefing shows (in the language in force, empty when nothing falls away; only while the room waits);
+- `can` and `startHint`: what the player may do here, and why the host cannot start yet ([acting on the online state](#acting-on-the-online-state)).
+
+**The connection.** `onlineConnection()` is `{ state, name, relay }`. `state` is `'off'` (not connected, and no attempt failed), `'connecting'` (an attempt, or a reconnect, is under way), `'connected'`, or `'failed'` (the last attempt did not work, until the next attempt or a disconnect). `name` is the player's online name, empty while there is none. `relay` is the address as the lobby's bar shows it (without `ws://`), empty while not connected and in a build that was given its relay. `onOnlineConnectionChange(listener)` calls `listener` when any of the three changes, a new name saved in the lobby included.
+
+Every `onOnline…Change` returns the function that stops the listening. A listener that throws is named on the console and the others are still called. A listener is only worked out for while there is one: the views cost nothing for a game without an extension that uses them. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in them. The online session exists once the player has used online play; without it the list is empty and idle, the room is `null`, and the connection is `off`.
+
+`tests/extensions/online-state.test.ts` is the test.
+
+### Acting on the online state
+
+The actions of the core's lobby are calls an extension can make: join a room, open one, and what is done inside a room. They take the path the lobby's own buttons take (the room view's buttons call the same functions, and the lobby's room form builds its request with the same code), so the two cannot drift apart, and they add what a page of an extension does not have around it: the consent to go online, the connection, the player's name and a room's password.
+
+```ts
+import { createOnlineRoom, joinOnlineRoom, setOnlineReady, startOnlineGame, leaveOnlineRoom } from '../api';
+
+const result = await joinOnlineRoom(app, { room: listing.id });   // or { code: 'K7QX' }
+if (!result.ok) showMessage(result.message);                        // already in the player's language
+await createOnlineRoom(app, { gameMode: 'classic' });               // the room form's defaults for the rest
+setOnlineReady(true);
+```
+
+**Joining and opening.** Both take the `app` of your page and resolve (they never reject) with an `OnlineResult`: `{ ok: true }` once the relay has put the player in the room, or `{ ok: false, reason, message }`. `message` is the text the lobby shows for it, in the language in force. `reason` is one of:
+
+| `reason` | When |
+| --- | --- |
+| `declined` | The player turned the consent to go online, the question about their name, or a room's password question down. Nothing was sent. |
+| `offline` | No connection to the relay came up, or it was lost while waiting for the answer (no answer in 15 seconds counts as lost). |
+| `password` | The room is locked and the password was missing, wrong, or tried too often. |
+| `full` | The room has no seat to take. |
+| `gone` | The room is gone, no longer takes players, or `room` and `code` were empty. |
+| `name` | The relay does not take the player's name, and the player did not take the free one it offered. |
+| `refused` | Anything else: the relay's other refusals, a game mode this build does not have, being in a room already. |
+
+- `joinOnlineRoom(app, { room?, code?, password?, spectate? })`: `room` is the id a listing has, `code` the code a player is told (it is the same thing; `room` wins). A password you give is sent as it is, and a wrong one ends as `password` without asking the player. Without one, the player is asked when the room turns out to be locked, and again, saying so, while they get it wrong. `spectate` watches from the stands; a game that is under way is watched whatever it says.
+- `createOnlineRoom(app, { gameMode?, rules?, name?, visibility?, password?, maxPlayers?, look? })`: what is left out is what the room form starts with, the player's remembered room settings. A `gameMode` that is not the remembered one starts on that mode's first preset unless `rules` says otherwise; `maxPlayers` is kept between two and what this build and the relay seat; the room is named after the player when there is no `name`. The player's remembered pick of a game in the lobby is not changed. A game mode this build does not have is `refused` before anything is sent.
+- Both start by asking for what is missing, over whatever page is shown, as the lobby's own dialogs do: online is turned on after a "yes" on the page that asks for it (`requireOnline`); a connection is made to the relay the lobby would use (the build's own, or the one the player last used); a name is asked for when there is none (and the player is offered a free one when the relay says theirs is taken, as in the lobby); a password when one is needed. What the player answers is remembered as in the lobby.
+- Being in a room already is `refused` without anything sent. Neither call shows the room: `app.openLobby()` does ([above](#a-lobby-for-your-mode)), once the result is `ok`.
+
+**Inside the room.** Each returns `false`, and sends nothing, when the player may not do it now, and `true` when it went out. They change the room, and the room's change reaches your listeners ([the online state](#the-online-state)); nothing is optimistic.
+
+| Call | What it does | Who may |
+| --- | --- | --- |
+| `setOnlineReady(ready)` | Gets ready, or not | A guest of a waiting room (`can.ready`) |
+| `startOnlineGame()` | Starts the game | The host, with a second person, everybody ready, and somebody in each team of a team game (`can.start`; `startHint` says what is missing) |
+| `leaveOnlineRoom()` | Leaves the room, still connected | Anybody in a room, the stands included |
+| `addOnlineCpu(level, team?)` | Puts a CPU in a free seat (`team` only in a team game) | The host of a waiting room (`can.cpus`) |
+| `setOnlineCpu(seatId, { level?, team? })` | Changes a CPU's level or team | As above, for a seat that is a CPU |
+| `removeOnlineCpu(seatId)` | Takes a CPU out | As above |
+| `setOnlineTeam(team)` | Moves the player to team 0 or 1 | A person in a waiting team game that is no tournament's (`can.team`) |
+| `setOnlineRoomMode(mode)` | Free for all (`'ffa'`) or teams (`'team'`) | The host of a waiting room that is no tournament's (`can.mode`) |
+| `setOnlineRoomRules(rules, gameMode?)` | Sets the rules, and the game when `gameMode` is given | As above (`can.rules`) |
+| `setOnlineRoomLook({ visibility?, symbol?, color? })` | Changes who may find the room, and its symbol and colour | As above (`can.look`) |
+
+`setOnlineRoomGame(mode)` ([below](#setting-the-rooms-game)) stays, and goes through `setOnlineRoomRules`. The rules the host sets are what the host's lobby shows from then on, as when they change them in the room, so the lobby's remembered pick follows them.
+
+**What the player may do.** `onlineRoom().can` is `{ ready, start, rules, cpus, team, mode, look, leave }`, the answer to "may I?" for each call above, the same table the room view uses to grey its controls. A page greys the same controls from it. Nothing is allowed while a game is on, and nothing but `leave` in the stands.
+
+`tests/extensions/online-actions.test.ts` is the test.
+
+### The lobby's parts
+
+The core's lobby is made of eight parts, and an extension can put any of them on a page of its own: a room list in a section, a room's seats beside a map. `lobbyScreen` is built from these same exports and nothing else, so the page you build looks and behaves as the lobby does, and a fix to a part reaches both.
+
+```ts
+import { roomActionsBlock, roomHeadBlock, roomSeatsBlock, type App } from '../api';
+
+function roomPage(app: App) {
+  const head = roomHeadBlock(app);
+  const seats = roomSeatsBlock(app);
+  const actions = roomActionsBlock(app, { onLeave: () => app.menu.back() });
+  const parts = [head, seats, actions];
+  return {
+    el: h('div', null, head.el, seats.el, actions.el),
+    items: parts.flatMap((part) => part.items),
+    dispose: () => parts.forEach((part) => part.dispose()),
+  };
+}
+```
+
+Every part is `(app, options?) => { el, items, update, dispose }`:
+
+- `el` is the part's element; put it anywhere. A part that has nothing to show in the state the session is in (the room's parts out of a room, the room list in one) sets `el.hidden` itself.
+- `items` are the rows the part adds to the page's keyboard and controller navigation. They are empty today, because the parts' buttons take the focus as any button does; spread them anyway, so a part that gets rows later needs no change on your page.
+- `update()` draws the part again. A part **follows the session by itself**, so a page calls it only when something the part reads from outside changed.
+- `dispose()` stops the part following the session and takes its dialogs away. Call it when the page closes. A page keeps no subscription of its own.
+
+Parts on one page share what they must: the player's name and the connection (so a name asked for once is not asked again), the game and rules of a room that is about to be opened, and the remembered settings. They agree with each other and with the lobby. Their dialogs (name, password, look, all the rules) open over whatever page is shown, as the lobby's do. A part that needs the relay's room list asks for it as `watchOnlineRooms()` does, for as long as it is placed.
+
+| Part | What it is | Options and extras |
+| --- | --- | --- |
+| `onlineConnectionBlock` | The connection card before there is a connection (relay address, the player's name) and the bar after it (name, symbol, relay, a way to disconnect), with the line the relay's notices go to | `message()` is the line's text |
+| `roomListBlock` | The open rooms, each with a button to join or watch, the password field of a locked room, and the chips by game mode | `filter` (a game mode id or `'all'`: shows the chips, starting on it), `onFilter(value)`, `chips`, `row(listing, el)` (add a badge or a line to a row; the join button stays), `empty` (an element in place of "no open rooms"), `onOpen` (shows the list's "open a room" button) |
+| `openRoomBlock` | The form for opening a room: look, name, visibility, password, seats | `gameMode` (the game the room plays; it starts on that game's first preset), `onCreated()`; `create` is the button, `dialogOpen()` and `closeDialog()` |
+| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `join` is the button; `notice()` is the relay's notice under the code |
+| `roomHeadBlock` | The room's symbol, code, the buttons that copy the code, the invite link and the password, and who may find it | `dialogOpen()` and `closeDialog()` for the look dialog |
+| `roomSeatsBlock` | The players: seats with name, readiness, CPU level and remove, teams, the free seats with "invite" and "+ CPU", and the stands | |
+| `roomBriefingBlock` | What the host plays: the game's presets, the quick rules and the link to all of them; a guest reads the same | `gameModes` (the games the host can pick from; one alone shows no choice), `picker` (default on); `begin()`, `startGame()`, `dialogOpen()`, `closeDialog()` |
+| `roomActionsBlock` | Ready, start, leave, the way back to the menu, the line that says why the game cannot start, and the place the room chat's button comes to | `onLeave()`; `ready`, `start`, `leave`, `toMenu` and `startHint` are the elements |
+
+The buttons call the same functions as the calls in [acting on the online state](#acting-on-the-online-state): the page does not need to wire anything, and a page that wants its own buttons uses the calls instead.
+
+**Styling.** Class names inside a part are internal. What a page can rely on is the `data-part` names, and these custom properties; set a property on a part or above it, and each has the lobby's own look as its default.
+
+| `data-part` of | Names (one element each, except where a part repeats) |
+| --- | --- |
+| `onlineConnectionBlock` | `connection`, `connection-bar`, `connection-state`, `connection-status`, `connect-card`, `connect`, `disconnect` |
+| `roomListBlock` | `room-list`, `room-chips`, `room-count`, `room-open`, `room-rows`, `room-row` (one per room, with `data-room`), `room-join`, `room-watch`, `room-empty` |
+| `openRoomBlock` | `open-room`, `open-capacity`, `open-create` |
+| `codeJoinBlock` | `code-join`, `code-input`, `code-password`, `code-join-button` |
+| `roomHeadBlock` | `room-head`, `room-symbol`, `room-code`, `room-copy-code`, `room-copy-invite`, `room-copy-password`, `room-lock`, `room-visibility` |
+| `roomSeatsBlock` | `room-seats`, `room-seats-list`, `room-count`, `room-mode`, `room-reset-teams`, `room-stands`, `room-watch-note`, `seat` (one per seat, with `data-seat`), `seat-name`, `seat-ready`, `seat-cpu-level`, `seat-remove`, `seat-empty`, `seat-invite`, `seat-add-cpu` |
+| `roomBriefingBlock` | `room-briefing`, `game-picker`, `briefing`, `preset-cards`, `quick-controls`, `rules-link` |
+| `roomActionsBlock` | `room-actions`, `chat-slot`, `start-hint`, `ready`, `start`, `leave`, `to-menu` |
+
+| Custom property | What it sets |
+| --- | --- |
+| `--lobby-gap` | The space between the pieces inside a part: the rows of a list, the seats |
+| `--lobby-radius` | The corner radius of the cards of a part: a room row, a seat |
+| `--lobby-ready-color` | The colour of "ready" on a seat |
+| `--lobby-code-color` | The colour of the room's code |
+| `--lobby-hint-color` | The colour of the line that says why the game cannot start |
+
+The names and the properties are exported as `ONLINE_BLOCK_PARTS` and `ONLINE_BLOCK_PROPERTIES`; `tests/extensions/online-blocks.test.ts` checks that each part draws each of its names (in a room with a guest and a CPU, as in the list) and draws no name that is not listed. The room's chat button finds `[data-part="chat-slot"]` the way it finds the lobby's own place for it.
+
 ### The room the player is in
 
-A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read, and they are the same whether or not the build keeps the room while the player browses the menu (next section).
+A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read.
 
 ```ts
 import { onlineRoom, onOnlineRoomChange } from '../api';
 
-const room = onlineRoom(); // { id, name, gameMode, host, players, maxPlayers, waiting, tournament, symbol, color } | null
+const room = onlineRoom(); // { id, name, gameMode, host, players, maxPlayers, waiting, tournament, symbol, color, seats, ... } | null
 // in a section: draw again when the room changes
 const stop = onOnlineRoomChange(() => app.menu.refresh());
 ```
 
-- `onlineRoom()` is `null` outside a room. Otherwise `id`, `name` and `gameMode` (an `AnyGameMode`) say which room; `host` is true for the one who hosts it (never for somebody in the stands); `players` counts the seats taken, people and CPUs, of `maxPlayers`; `waiting` is false while a game is on; `tournament` is true for the room of a tournament's match, which has its own way back; `symbol` and `color` are the room's look (what `roomSymbols` and `roomColors` of an extension add are possible values).
-- `onOnlineRoomChange(listener)` calls `listener` when what `onlineRoom()` would say is another: a room is entered or left, somebody joins or leaves, the host switches the game. A line in the chat or a new room list does not call it. It returns the function that stops the listening. A listener that throws is named on the console and the others are still called. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in it.
+- `onlineRoom()` is `null` outside a room. Otherwise `id`, `name` and `gameMode` (an `AnyGameMode`) say which room; `host` is true for the one who hosts it (never for somebody in the stands); `players` counts the seats taken, people and CPUs, of `maxPlayers`; `waiting` is false while a game is on; `tournament` is true for the room of a tournament's match, which has its own way back; `symbol` and `color` are the room's look (what `roomSymbols` and `roomColors` of an extension add are possible values). The seats and the rest are in [the online state](#the-online-state).
+- `onOnlineRoomChange(listener)` calls `listener` when what `onlineRoom()` would say is another: a room is entered or left, somebody joins, leaves or gets ready, the host switches the game or changes the rules. A line in the chat or a new room list does not call it. It returns the function that stops the listening. A listener that throws is named on the console and the others are still called. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in it.
 - The room belongs to the game's one online session, which exists once the player has used online play. Without a session, and without a room, `onlineRoom()` is `null` and nothing is ever called.
 
 `tests/extensions/keep-room.test.ts` is the test.
@@ -537,6 +823,8 @@ import { setKeepRoomInMenu } from '../api'; // or from ui/lobby/keep-room
 setKeepRoomInMenu(true); // before the game starts
 ```
 
+`setKeepRoomInMenu(on, { badge? })` takes where the way back stands: `badge: 'rail'` (the default) is the entry of the rail described below, `badge: 'header'` is a badge at the right of the title screen's header on a wide window as well, with the room's name and its game ("Im Raum · Ada's Raum", "Klassisch" under it) and the room's symbol and colour. The badge is left out on the page that shows the room (see [Screens of your own for online play](#screens-of-your-own-for-online-play)) and stands on every other page of the title screen; a phone has it under the wordmark either way, and the rail entry is not there in `'header'` mode.
+
 It is off by default, and it is a setting of the build, not a field of an extension. While it is on:
 
 - the room view of a waiting room has a button "Menü" ("Menu") beside "Raum verlassen". It goes to the title screen and keeps the room and the connection. A guest who was ready is not ready any more (the same message as the ready button), because they left the room's page. Escape on the room view does the same. "Raum verlassen" leaves, as before;
@@ -546,6 +834,36 @@ It is off by default, and it is a setting of the build, not a field of an extens
 - a game the host starts begins wherever the player is in the menu, and a game that ends goes back to the room view, as it always did.
 
 A tournament's room keeps its own way back (the bracket): it has no "Menü" and no badge, and `app.toTitle()` ends the connection. A room whose game is on is not kept either. Nothing goes over the wire that was not there: the ready flag is the one the ready button sends, and the relay is not told that the player is on the title screen. `tests/extensions/keep-room.test.ts` and `tests/ui/title-sections.test.ts` are the tests.
+
+### Screens of your own for online play
+
+Every way into online play opens the game's lobby, and every way into a room its room page. A build can show screens of its own in their place, as it can show a title screen of its own (`setTitleScreen`):
+
+```ts
+import { setOnlineScreens } from '../api';
+
+setOnlineScreens({
+  lobby: (app, entry, options) => myLobby(app, entry, options),   // entry: 'rooms' | 'create' | 'code'
+  room: (app) => ({ section: 'my-ext' }),                         // or a screen
+});
+```
+
+It is a setting of the build, not a field of an extension: call it before the game starts, as `setEntryFilter` is called (an extension that is the build's online page may call it in `start`). A screen left out stays the game's. Each function returns a `Screen` of the menu, or `{ section }`: the id of an extension, which shows the title screen on that extension's section, whose [panel](#a-panel-in-place-of-the-cards) draws the page. The lobby and the room can be two screens, or two names for one section that shows whichever the player is in (the lobby's parts hide themselves out of their state).
+
+What takes the given screens:
+
+| Way in | Opens |
+| --- | --- |
+| `app.openLobby()`, and `app.openLobby(entry, options)` for the cards of the Online half and any extension's card | `lobby(app, entry, options)`; without an `entry` it is `'rooms'`. With the player in a room it is `room(app)` instead, whatever the entry |
+| The way back to a kept room (`setKeepRoomInMenu`): the badge or the rail entry | `room(app)` |
+| An invite link in the address | `lobby(app, 'code')`, and the room is joined by the game (`joinOnlineRoom`, as the lobby does: a relay other than the player's own is not joined unasked); once the relay seats the player, `room(app)` |
+| A match that ends | `room(app)`, the room it was played in |
+| Leaving a room (`leaveOnlineRoom`) | `lobby(app, 'rooms')` |
+| The lobby opens on a relay the player used before | The game connects to it by itself, quietly, before it calls `lobby`, as the game's lobby does |
+
+A tournament's screens stay the game's: a room that is a tournament's never gets `room(app)`. `lobby` gets the `options` `openLobby` was given (`mode`, `filter`). Handing over the screens changes nothing for a build that does not call it.
+
+`tests/extensions/online-screens.test.ts` is the test; [`online-page.ts`](examples/online-page.ts) shows the whole: a section made of the lobby's parts that is the page for every way in, with the way back to a kept room in the header everywhere else.
 
 ### Secret state
 

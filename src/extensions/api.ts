@@ -11,7 +11,7 @@
 // What an extension is made of.
 export { defineExtension, defineWorldObject } from './registry';
 export { localized } from './text';
-export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo, SettingsRow } from './types';
+export type { Extension, ExtensionBlock, ExtensionHeader, ExtensionHeaderPart, ExtensionPanel, LocalText, MatchView, ObserverContext, PlayerInfo, SectionRow, SettingsRow } from './types';
 // A row for the settings page (`settingsRows`): the groups it can stand in, and a segmented row that keeps its value in your `extensionStore`.
 export { segmentedRow, type SegmentedRowOptions } from './settings-rows';
 export type { SettingsGroup } from '../ui/screens/settings-rows';
@@ -68,7 +68,31 @@ export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
 export type { AnyGameMode } from '../sim/modes';
 // The room the player is in (`onlineRoom()`, read only) and when it changes, and the build's setting that keeps a waiting room while the player browses the title screen
 // (see "The room while browsing the menu" in docs/extensions.md).
-export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu, type OnlineRoom } from '../ui/lobby/keep-room';
+export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu } from '../ui/lobby/keep-room';
+export type { RoomBadgePlace } from '../ui/lobby/keep-room';
+export { setOnlineScreens } from '../ui/lobby/online-screens';
+export type { OnlineScreenResult, OnlineScreens } from '../ui/lobby/online-screens';
+// The rest of the online state, read only, as plain data: the room with its seats, the list of open rooms, the connection (see "The online state" in docs/extensions.md).
+export {
+  onlineConnection, onlineRooms, onlineRoomsStatus, onOnlineConnectionChange, onOnlineRoomsChange, watchOnlineRooms,
+  type OnlineConnection, type OnlineRoom, type OnlineRoomListing, type OnlineRoomsStatus, type OnlineSeat,
+} from '../ui/lobby/online-state';
+export type { RoomRules } from '../data/roomRules';
+// The actions of the online lobby as calls: join a room, open one, and what is done inside it (see "Acting on the online state" in docs/extensions.md).
+export {
+  addOnlineCpu, createOnlineRoom, joinOnlineRoom, leaveOnlineRoom, removeOnlineCpu, setOnlineCpu, setOnlineReady, setOnlineRoomLook, setOnlineRoomMode, setOnlineRoomRules, setOnlineTeam, startOnlineGame,
+  type CreateOnlineRoomOptions, type JoinOnlineRoomOptions, type OnlineFailure, type OnlineResult,
+} from '../ui/lobby/online-actions';
+export type { OnlineCan } from '../ui/lobby/online-state';
+export {
+  codeJoinBlock, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock,
+  BLOCK_PARTS as ONLINE_BLOCK_PARTS, BLOCK_PROPERTIES as ONLINE_BLOCK_PROPERTIES,
+} from '../ui/lobby/blocks';
+export type {
+  Block as OnlineBlock, CodeJoinBlock, ConnectionBlock, OpenRoomBlock, OpenRoomBlockOptions, RoomActionsBlock, RoomActionsBlockOptions, RoomBriefingBlock,
+  RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
+} from '../ui/lobby/blocks';
+export type { Avatar } from '../data/avatars';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
 export { setOnlineRoomGame } from '../ui/lobby/room-game';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).
@@ -89,6 +113,10 @@ export { setLegalPages, type LegalPage, type LegalPages, type LegalText } from '
 // mode cards (`icon: () => modeArt('classic')`), and the setup page of a game mode (`run: () => app.menu.push(prepareModeScreen(app, 'classic'))`).
 export { modeArt, type ModeArt } from '../ui/menu/mode-icons';
 export { prepareModeScreen } from '../ui/screens/setup';
+// The title screen an extension shapes (see "Shaping the title screen" in docs/extensions.md): the statistics, help and settings pages to open from a page of your own,
+// the build's setting that puts those three in the header, and the names a stylesheet may go by.
+export { openHelp, openSettings, openStatistics, setUtilityPlace, type UtilityPlace } from '../ui/screens/utilities';
+export { TITLE_SCREEN_ATTRIBUTES, TITLE_SCREEN_KINDS, TITLE_SCREEN_PARTS, TITLE_SCREEN_PROPERTIES, type TitleScreenPart } from '../ui/screens/title-parts';
 // The game's own cards of the title screen, for a section to show beside its own (`launcherCards(app, 'modes')`; see "A section of the title screen" in docs/extensions.md).
 export { launcherCards } from '../ui/screens/launcher-cards';
 export type { LauncherCardSlot } from '../ui/screens/launcher-entries';

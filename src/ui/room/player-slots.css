@@ -20,7 +20,7 @@
   min-height: 206px;
   padding: 13px;
   border: 1px solid color-mix(in srgb, var(--slot-tone) 56%, #21344d);
-  border-radius: 4px;
+  border-radius: var(--lobby-radius, 4px);
   background: linear-gradient(145deg, color-mix(in srgb, var(--slot-tone) 8%, #0d2036), #081426 75%);
   box-shadow: inset 3px 0 var(--slot-tone), inset 0 0 22px color-mix(in srgb, var(--slot-tone) 4%, transparent);
   font-size: 12px;

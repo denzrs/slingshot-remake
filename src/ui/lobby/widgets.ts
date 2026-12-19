@@ -148,3 +148,15 @@ export const field = (label: string, input: HTMLElement) => h('label.lobby__fiel
 
 /** One of the pips that show how full a room is. */
 export const pips = (taken: number, total: number) => h('span.pips.pips--room', { role: 'img', 'aria-label': `${taken}/${total}` }, ...Array.from({ length: total }, (_, i) => h(i < taken ? 'span.pip.pip--on' : 'span.pip', null)));
+
+/** A line under the field it is about; empty and hidden until there is something to say. */
+export function fieldError(): HTMLElement {
+  const el = h('p.lobby__field-error', { role: 'alert' });
+  el.hidden = true;
+  return el;
+}
+
+export function showFieldError(el: HTMLElement, message: string | null): void {
+  el.textContent = message ?? '';
+  el.hidden = !message;
+}

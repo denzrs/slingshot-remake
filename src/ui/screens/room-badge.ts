@@ -1,6 +1,7 @@
 import { t } from '../../platform/i18n';
 import type { MenuItem } from '../menu/menu';
-import { keepRoomInMenu, onlineRoom } from '../lobby/keep-room';
+import { modeName } from '../menu/mode-name';
+import { keepRoomBadge, keepRoomInMenu, onlineRoom } from '../lobby/keep-room';
 import { roomIcon } from '../room/roomLook';
 import type { App } from './app';
 
@@ -16,23 +17,27 @@ export function badgeRoom() {
 /** A key that changes when the badge looks different: the title screen is built again for it. */
 export const badgeKey = (): string => {
   const room = badgeRoom();
-  return room ? `${room.id}|${room.name}|${room.symbol}|${room.color}` : '';
+  return room ? `${room.id}|${room.name}|${room.symbol}|${room.color}|${room.gameMode}` : '';
 };
 
 /**
  * The small badge in the header of the title screen, "Im Raum · <room name>" with the room's symbol and colour, which opens the lobby on the
  * room view. It stands in the focus order of the header, with the level and settings buttons. Null when there is no room to come back to.
  */
-export function roomBadge(app: App): MenuItem | null {
+export function roomBadge(app: App, onRoomPage: () => boolean = () => false): MenuItem | null {
   const room = badgeRoom();
   if (!room) return null;
+  const header = keepRoomBadge() === 'header';
   return {
     kind: 'action',
     section: 'room',
     className: 'launcher__room-badge',
     label: t('launcher.inRoom', { name: room.name }),
+    // A badge in the header names the game as well as the room.
+    ...(header ? { hint: modeName(room.gameMode) } : {}),
     icon: () => roomIcon(room.symbol, room.color),
-    hidden: () => !badgeRoom(),
+    // The page that shows the room has no way back to it.
+    hidden: () => !badgeRoom() || (header && onRoomPage()),
     run: () => app.openLobby(),
   };
 }

@@ -243,7 +243,7 @@
 .lobby__rooms,
 .lobby__players {
   display: grid;
-  gap: 8px;
+  gap: var(--lobby-gap, 8px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -256,7 +256,7 @@
   align-items: center;
   padding: 11px 12px;
   border: 1px solid rgb(91 125 179 / 0.28);
-  border-radius: 3px;
+  border-radius: var(--lobby-radius, 3px);
   background: rgb(19 39 70 / 0.4);
   transition: border-color 140ms, background 140ms;
 }
@@ -398,7 +398,7 @@
 }
 
 .lobby__ready--on {
-  color: var(--p2);
+  color: var(--lobby-ready-color, var(--p2));
   text-shadow: 0 0 10px rgb(111 227 200 / 0.5);
 }
 
@@ -520,7 +520,7 @@
 }
 
 .lobby__code-value {
-  color: var(--bone);
+  color: var(--lobby-code-color, var(--bone));
   font: 600 13px var(--font-mono);
   letter-spacing: 0.08em;
   user-select: all;
@@ -819,3 +819,11 @@ kbd {
   color: var(--bone);
   text-align: center;
 }
+
+/* The parts an extension places on a page of its own (`onlineConnectionBlock` and the others). A part that is out of its state is hidden; the wrapper of
+   the connection part adds no box of its own. Their custom properties (`--lobby-gap`, `--lobby-radius`, `--lobby-ready-color`, `--lobby-code-color`,
+   `--lobby-hint-color`) are set on a part or above it; each has the lobby's own value as its default. */
+.lobby-block { display: contents; }
+.lobby-block[hidden],
+[data-part][hidden] { display: none; }
+.briefing__games { display: flex; flex-wrap: wrap; gap: var(--lobby-gap, 8px); }

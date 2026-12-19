@@ -1,4 +1,6 @@
 import { DEFAULT_SEATS } from '../../sim/config';
+import { baseMode, type AnyGameMode } from '../../sim/modes';
+import { startingRules } from '../presets/preset-cards';
 import { t } from '../../platform/i18n';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
@@ -22,6 +24,8 @@ export interface OpenRoomContext {
   copyText(text: string, what: string, target: HTMLElement): Promise<void>;
   /** The room was asked for with this password, which the host will want to share. */
   onCreated(password: string): void;
+  /** The game the room plays, in place of the lobby's remembered pick: it then starts on that game's first preset, as a game picked in the pager does. */
+  gameMode?: AnyGameMode;
 }
 
 export interface OpenRoom {
@@ -41,14 +45,14 @@ export function createRoomOptions(prefs: LobbyPrefs, name: string, roomName: str
 }
 
 /** The form to open a room with: a name and a symbol, who may come in, and how many. The game is the host's to pick once the room stands. */
-export function createOpenRoom({ app, session, prefs, save, playerName, withName, copyText, onCreated }: OpenRoomContext): OpenRoom {
+export function createOpenRoom({ app, session, prefs, save, playerName, withName, copyText, onCreated, gameMode }: OpenRoomContext): OpenRoom {
   const sound = app.menu.sound;
   const password = passwordInput();
   const roomName = textInput('', { maxLength: 40, autocomplete: 'off', placeholder: t('multiplayer.roomNamePlaceholder', { name: playerName.value.trim() || t('multiplayer.host') }) });
   playerName.addEventListener('input', () => (roomName.placeholder = t('multiplayer.roomNamePlaceholder', { name: playerName.value.trim() || t('multiplayer.host') })));
   const env: Env = { sound, changed: () => {} };
   /** The slider for how many seats, as long as this build and the relay allow; the relay says so with its room list, so it is drawn again when that changes. */
-  const capacity = h('div.online-create__capacity', null);
+  const capacity = h('div.online-create__capacity', { 'data-part': 'open-capacity' });
   let offered = 0;
   const drawCapacity = (): void => {
     const limit = session.seatLimit;
@@ -85,8 +89,9 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
   lookButton.addEventListener('click', () => dialog.open(lookButton));
   paintLookButton();
   const createButton = button(t('multiplayer.create'), true);
+  createButton.dataset.part = 'open-create';
   roomName.setAttribute('aria-label', t('multiplayer.roomName'));
-  const el = h('section.online-create', null,
+  const el = h('section.online-create', { 'data-part': 'open-room' },
     h('div.lobby__field', null, h('span', null, t('multiplayer.roomSymbolName')), h('div.online-create__name', null, lookButton, roomName)),
     visibility.el,
     field(t('multiplayer.passwordOptional'), secretField(password, (copy) => void copyText(password.value, t('multiplayer.passwordCopied'), copy))),
@@ -96,7 +101,8 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
   createButton.addEventListener('click', () => {
     withName((name) => {
       // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
-      session.createRoom(createRoomOptions(prefs, name, roomName.value.trim() || roomName.placeholder, password.value, session.seatLimit));
+      const form = gameMode && gameMode !== prefs.gameMode ? { ...prefs, gameMode, rules: startingRules(baseMode(gameMode), prefs.rules).rules } : prefs;
+      session.createRoom(createRoomOptions(form, name, roomName.value.trim() || roomName.placeholder, password.value, session.seatLimit));
       onCreated(password.value);
       password.value = '';
     });

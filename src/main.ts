@@ -57,6 +57,8 @@ import { allowOnlineForVisit, keepOnlineForReturningPlayer, onlineAllowed, onlin
 import { requireOnline } from './ui/screens/online';
 import { lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
 import { bindOnlineRoom, canKeepRoom, onOnlineRoomChange } from './ui/lobby/keep-room';
+import { createOnlineRoute } from './ui/lobby/online-route';
+import { setOnlineSessionFactory } from './ui/lobby/online-state';
 import { badgeKey } from './ui/screens/room-badge';
 import { keepTournamentTicker, tournamentMenuHint, tournamentScreen, watchMatchCalls } from './ui/tournament';
 import { fromNavigator, Gamepads, pressMenuKey } from './ui/gamepad/gamepad';
@@ -399,6 +401,19 @@ wire(attract);
 let session: MultiplayerSession | null = null;
 /** What the online lobby was last opened with: a lobby locked to a game mode is the one a match ends in. */
 let lobbyOptions: LobbyOptions | undefined;
+/** What an extension's `joinOnlineRoom` needs before the player has used online play: the session, made on first use. */
+setOnlineSessionFactory(() => multiplayer());
+/** Every way into the lobby and into a room, which a build's own screens (`setOnlineScreens`) can take over. */
+const onlineRoute = createOnlineRoute({
+  get app() { return app; },
+  menu: { open: (screen) => menu.open(screen), push: (screen) => menu.push(screen) },
+  session: () => multiplayer(),
+  options: () => lobbyOptions,
+  lobby: lobbyScreen,
+  title: () => titleScreen(app),
+  onTitle: () => { screen = 'title'; },
+});
+
 function multiplayer(): MultiplayerSession {
   if (session) return session;
   session = new MultiplayerSession({
@@ -423,15 +438,16 @@ function multiplayer(): MultiplayerSession {
         menu.open(() => page);
         return;
       }
-      const lobby = lobbyScreen(app, multiplayer(), undefined, lobbyOptions);
-      menu.open(() => lobby);
+      // The room the match came from: the build's own page for it, else the lobby (which shows the room).
+      onlineRoute.show(undefined, 'open');
     },
   });
   bindOnlineRoom(session);
   watchMatchCalls(session, menu.sound);
   keepTournamentTicker(session);
   const panel = new ChatPanel(document.querySelector<HTMLElement>('#chat')!, session, () => {
-    if (overlay.querySelector('.menu-page--room')) return { kind: 'lobby' };
+    // The lobby's room page, or a page of an extension that places the room's buttons (their block has the chat's place).
+    if (overlay.querySelector('.menu-page--room, [data-part="chat-slot"]')) return { kind: 'lobby' };
     if (screen === 'play' && session?.match && session.match === match && overlay.querySelector('.menu-page--results')) return { kind: 'results' };
     const matchMenu = overlay.querySelector('.menu-page--pause');
     if (screen === 'play' && session?.match && session.match === match && (!menu.isOpen || matchMenu)) return { kind: 'game' };
@@ -636,10 +652,7 @@ const app: App = {
     // Whatever opens the lobby next decides again; the lock follows the player to the room list a match ends in.
     // The lobby writes the chip a visit has chosen into its options, so the visit has a copy of its own.
     lobbyOptions = options && { ...options };
-    const lobby = lobbyScreen(app, multiplayer(), entry, lobbyOptions);
-    // A locked or filtered lobby belongs to the page that opened it, so Back comes back there.
-    if (entry || options?.mode || options?.filter) menu.push(() => lobby);
-    else menu.open(() => lobby);
+    onlineRoute.open(entry, lobbyOptions);
   },
   backToLobby() {
     session?.endGame();
@@ -655,8 +668,7 @@ const app: App = {
       menu.open(() => page);
       return;
     }
-    const lobby = lobbyScreen(app, multiplayer(), 'rooms', lobbyOptions);
-    menu.open(() => lobby);
+    onlineRoute.show('rooms', 'open');
   },
   resume() {
     voteMenuOpen = false;
@@ -744,6 +756,9 @@ const app: App = {
   },
   get extraEntries() {
     return extensions.entries();
+  },
+  get headerParts() {
+    return extensions.headerParts();
   },
   get extraSettingsRows() {
     return extensions.settingsRows();

@@ -71,7 +71,8 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | A kind of planet or sun | `planetStyles`, `sunKinds` | [`world.ts`](examples/world.ts) | [Planet styles and sun kinds](extensions.md#planet-styles-and-sun-kinds) |
 | A personality for a CPU seat | `cpuLevels` | [`cpu-level.ts`](examples/cpu-level.ts) | [CPU levels of your own](extensions.md#cpu-levels-of-your-own) |
 | A setting on the settings page | `settingsRows` | [`settings-row.ts`](examples/settings-row.ts) | [A setting of your own](extensions.md#a-setting-of-your-own) |
-| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them, and optionally strips under the cards, a group heading, a badge, a description and a phone's tab bar (also for a group of pages) | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen) |
+| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them, and optionally strips under the cards, a group heading, a badge, a description and a phone's tab bar (also for a group of pages); or with a `section.panel` of your own in place of the cards | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts), [`online-page.ts`](examples/online-page.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen), [a panel in place of the cards](extensions.md#a-panel-in-place-of-the-cards) |
+| The shape of the title screen: a part in the header beside the wordmark (`header` with `header.order` and `header.part(app)`), groups of cards under small headings (`section.blocks`, and `place.blocks` on a place of a section), a tag in the corner of a card, a label or badge that follows a count, a small entry (`section.size`, `page.size`), the utilities as icons in the header (`setUtilityPlace`), and the names a stylesheet may go by | `header`, `section.blocks`, `section.size`, `page.size` | [`title-shape.ts`](examples/title-shape.ts) | [Shaping the title screen](extensions.md#shaping-the-title-screen) |
 | A language | `languages` | [`language.ts`](examples/language.ts) | [Languages of your own](extensions.md#languages-of-your-own) |
 | A chapter of the help | `helpPages` | [`help.ts`](examples/help.ts) | [Help and tutorial pages](extensions.md#help-and-tutorial-pages) |
 | Things in the world (a mirror, a wall, a portal) | `worldObjects` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Things in the world](extensions.md#things-in-the-world) |
@@ -83,6 +84,8 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | A page that picks rules, shows the crew and starts a match of your own, with a name for the pause page | `page` | [`match-setup`](../src/extensions/bundled/match-setup.ts) | [Pages of your own](extensions.md#pages-of-your-own) |
 
 One extension can use several fields: one id, one file. The examples in `src/extensions/bundled/` (development only) are larger versions of these, with effects, help scenes and a proven map.
+
+**Shaping the title screen.** A section can be more than a row of cards. `section.blocks` (and `place.blocks`) put the cards in groups under small headings, each group as cards or as low strips; a card with an `icon` draws its `badge` as a tag in a corner, and its `label` and `badge` may be functions that `app.menu.refresh()` reads again. `header` adds a part beside the wordmark whose buttons join the keyboard and controller navigation. `section.size` and `page.size` draw an entry small. A build that embeds the game can put statistics, help and settings in the header with `setUtilityPlace('header')`, and a page of yours opens them with `openStatistics`, `openHelp` and `openSettings`. A stylesheet goes by `data-entry`, `data-kind` and `data-part` and the custom properties `--entry-accent`, `--rail-size`, `--rail-row-height` and `--card-radius`, never by the class names, which may change. [`title-shape.ts`](examples/title-shape.ts) puts the parts together; the [reference](extensions.md#shaping-the-title-screen) lists every name.
 
 ### A mechanic is a pure function
 
@@ -126,6 +129,87 @@ At a table:
 - **Looks**, **languages** and **settings rows** are choices of one device and never cross the wire.
 
 A match started through a `mode` card stays on the device. For rooms use `gameModes`.
+
+### Reading and acting on the online state
+
+A section can draw its own view of online play: [`online-rooms.ts`](examples/online-rooms.ts) lists the rooms that are open, joins one, opens one and marks the one the player is in. The views (`onlineRooms()`, `onlineRoom()` with its seats, `onlineConnection()`) are plain data with change events, and `watchOnlineRooms()` asks the relay for the list while a page shows it. `joinOnlineRoom` and `createOnlineRoom` do what the lobby's buttons do, ask the player for what is missing, and say how they ended:
+
+```ts
+import { defineExtension, joinOnlineRoom, onlineRooms, onOnlineRoomsChange, watchOnlineRooms } from '../api';
+
+let stop = (): void => {};
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Offene Räume', en: 'Open rooms' },
+  description: { de: 'Listet offene Räume.', en: 'Lists open rooms.' },
+  start: (app) => void onOnlineRoomsChange(() => app.menu.rebuild()),
+  section: {
+    title: { de: 'Räume', en: 'Rooms' },
+    items: (app) => {
+      stop();
+      stop = watchOnlineRooms();   // asked for while the section is built, until the next build
+      return onlineRooms().map((room) => ({
+        kind: 'action', label: room.name, hint: `${room.players}/${room.maxPlayers}`, disabled: !room.joinable,
+        run: async () => {
+          const result = await joinOnlineRoom(app, { room: room.id });   // asks for a name or a password if it must
+          if (result.ok) app.openLobby();                                // the room, in the game's own lobby
+          else if (result.reason !== 'declined') console.warn(result.message);
+        },
+      }));
+    },
+  },
+});
+```
+
+Reference: [the online state](extensions.md#the-online-state), [acting on it](extensions.md#acting-on-the-online-state).
+
+### Building a room page from the lobby's parts
+
+The game's lobby is made of eight parts, exported for any page: `onlineConnectionBlock`, `roomListBlock`, `openRoomBlock`, `codeJoinBlock`, `roomHeadBlock`, `roomSeatsBlock`, `roomBriefingBlock` and `roomActionsBlock`. Each is `(app, options?) => { el, items, update, dispose }` and follows the session by itself, so a page puts the `el`s where it wants them, spreads the `items` into its navigation and disposes the parts when it closes. A room page that shows the seats and the buttons and nothing else:
+
+```ts
+import { roomActionsBlock, roomSeatsBlock, type App } from '../api';
+
+export function seatsPage(app: App) {
+  const seats = roomSeatsBlock(app);
+  const actions = roomActionsBlock(app, { onLeave: () => app.menu.back() });
+  const el = document.createElement('div');
+  el.append(seats.el, actions.el);
+  return { el, items: [...seats.items, ...actions.items], dispose: () => { seats.dispose(); actions.dispose(); } };
+}
+```
+
+A page restyles a part through its `data-part` names and the `--lobby-*` custom properties ([the list](extensions.md#the-lobbys-parts)).
+
+### Online play as a page of your own
+
+A section can show a `panel` of its own in place of cards: `section.panel(app)` returns `{ el, items, update?, dispose? }`, the shape of the lobby's parts, so a section can be made of them. A build can also send every way into the lobby and into a room to such a page, and keep the way back to a waiting room in the header of the title screen:
+
+```ts
+import { defineExtension, roomActionsBlock, roomListBlock, roomSeatsBlock, setKeepRoomInMenu, setOnlineScreens } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Online', en: 'Online' },
+  description: { de: 'Online spielen auf einer Seite.', en: 'Online play on one page.' },
+  start() {
+    setKeepRoomInMenu(true, { badge: 'header' });                       // the way back stands in the header
+    setOnlineScreens({ lobby: () => ({ section: 'my-ext' }), room: () => ({ section: 'my-ext' }) });
+  },
+  section: {
+    title: { de: 'Online', en: 'Online' },
+    panel: (app) => {
+      const parts = [roomListBlock(app), roomSeatsBlock(app), roomActionsBlock(app)];
+      const el = document.createElement('div');
+      el.append(...parts.map((part) => part.el));
+      return { el, items: parts.flatMap((part) => part.items), dispose: () => parts.forEach((part) => part.dispose()) };
+    },
+  },
+});
+```
+
+[`online-page.ts`](examples/online-page.ts) is the whole example. Reference: [a panel in place of the cards](extensions.md#a-panel-in-place-of-the-cards), [screens of your own for online play](extensions.md#screens-of-your-own-for-online-play), [keeping the room while the player browses](extensions.md#keeping-the-room-while-the-player-browses-the-menu).
+
 
 ## From outside the game's folders
 

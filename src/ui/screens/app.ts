@@ -7,6 +7,7 @@ import type { LobbyEntry, LobbyOptions } from '../lobby';
 import type { Menu } from '../menu/menu';
 import type { Pwa } from '../../platform/pwa';
 import type { LauncherEntry } from './launcher-entries';
+import type { HeaderPart } from './launcher-header';
 import type { SettingsRowEntry } from './settings-rows';
 
 /** What a page tells the game about a match it starts with `App.startMatch`. */
@@ -25,6 +26,8 @@ export interface App {
   menu: Menu;
   /** The entries the extensions in this build add to the title screen, beside the game's own (`LAUNCHER_ENTRIES`). */
   readonly extraEntries: readonly LauncherEntry[];
+  /** The parts the extensions in this build add to the header of the title screen (`Extension.header`); a build without extensions may leave it out. */
+  readonly headerParts?: readonly HeaderPart[];
   /** The rows the extensions in this build add to the settings page, each in a group of its own (`withExtraRows`). */
   readonly extraSettingsRows: readonly SettingsRowEntry[];
   /** The installed-app side of the game: the browser's install offer and a waiting new version. */

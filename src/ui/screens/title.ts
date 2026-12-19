@@ -9,11 +9,15 @@ import { prepareQuickGame } from '../presets/quick-game';
 import { tutorialScreen } from './tutorial';
 import { cap, hintText } from '../../platform/input-device';
 import { CARDS_PER_ROW, cardSpans, compactRail, GRID_COLUMNS, placeSpans, stripSpans } from './launcher-layout';
-import { entriesOf, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { entriesOf, entryAttrs, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
+import { orderedParts } from './launcher-header';
+import { utilityPlace } from './utilities';
 import { entryShown, railTabs, type RailTab, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
 import { roomBadge } from './room-badge';
-import { firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionCards, sectionPanels, sectionPath, sectionStrips, sectionToOpen, stripArea } from './launcher-sections';
+import { keepRoomBadge, keepRoomInMenu } from '../lobby/keep-room';
+import { isOnlineSection } from '../lobby/online-screens';
+import { blockArea, firstCards, homeSection, placeAfter, placeArea, placeStep, placeSwitch, placeToOpen, railPlace, sectionBlocks, sectionCards, sectionPanels, sectionPath, sectionStrips, sectionToOpen, stripArea } from './launcher-sections';
 
 /** The width up to which the title screen is a phone's: what `launcher.css` calls its phone layout. */
 const PHONE_WIDTH = '(max-width: 760px)';
@@ -24,6 +28,15 @@ let launcherSection: LauncherSection = 'local';
 const launcherPlaces = new Map<LauncherSection, string>();
 /** The tab of a group of pages that is open on a phone (a group with more than one page: its row stays after a page is closed), if any. */
 let launcherPageTab: string | null = null;
+
+/**
+ * Opens the title screen on the section of an extension the next time it is built (`ext:<extension id>`); one that is gone, or hidden, is left
+ * for the screen's usual fallback. For the screens of a build that show the lobby or the room as a page of the title screen.
+ */
+export function showTitleSection(section: `ext:${string}`): void {
+  launcherSection = section;
+  launcherPageTab = null;
+}
 
 export type TitleScreenFactory = (app: App) => Screen;
 
@@ -62,13 +75,37 @@ export function gameTitleScreen(app: App): Screen {
   // Each place of a section has an area of its own, so that the cards of a place fill their rows by themselves.
   const panels = sections.map((own) => ({
     ...own,
-    wraps: own.panel.places.map((place) => ({
-      place,
-      wrap: h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': placeArea(own.id, place.id), role: 'group', 'aria-label': own.panel.title }),
-      // The strips of a place stand in a row of their own under its cards, drawn as the quick game and the daily challenge are.
-      strips: h('div.items.launcher__daily.launcher__strips', { 'data-section': stripArea(own.id, place.id) }),
-    })),
+    // A section with a part of its own (`section.panel`) shows its element above the one area its rows stand in.
+    bodyHost: own.body ? h('div.launcher__panel-body', { 'data-part': 'panel', 'data-panel': own.id }, own.body.el) : null,
+    wraps: own.panel.places.map((place) => {
+      // A place of blocks is one box of block sections, each with a heading of its own and the cards of the block under it.
+      const blocks = (place.blocks ?? []).map((block, index) => {
+        const area = blockArea(own.id, place.id, index);
+        const cards = block.layout === 'strips'
+          ? h('div.items.launcher__daily.launcher__strips', { 'data-section': area, 'data-part': 'strips' })
+          : h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': area, role: 'group', 'aria-label': block.title ?? own.panel.title, 'data-part': 'cards' });
+        const section = h('section.launcher__block', { 'data-part': 'block', 'data-layout': block.layout, ...(block.title ? { 'aria-label': block.title } : {}) },
+          ...(block.title ? [h('h3.launcher__block-title', { 'data-part': 'block-title' }, block.title)] : []),
+          cards,
+        );
+        return { block, section, cards };
+      });
+      return {
+        place,
+        blocks,
+        wrap: place.blocks
+          ? h('div.launcher__blocks', { 'data-part': 'blocks' }, ...blocks.map((b) => b.section))
+          : h('div.items.items--row.launcher__modes.launcher__panel', { 'data-section': placeArea(own.id, place.id), role: 'group', 'aria-label': own.panel.title, 'data-part': 'cards' }),
+        // The strips of a place stand in a row of their own under its cards, drawn as the quick game and the daily challenge are.
+        strips: place.blocks ? null : h('div.items.launcher__daily.launcher__strips', { 'data-section': stripArea(own.id, place.id), 'data-part': 'strips' }),
+      };
+    }),
   }));
+  // The parts extensions put in the header, built once for this build of the screen, in their order; one that could not be built is left out.
+  const headerBodies = orderedParts(app.headerParts ?? []).flatMap((part) => {
+    const body = part.build();
+    return body ? [Object.assign(body, { id: part.id })] : [];
+  });
   // A section that is gone (an extension off, its entry out of the rail or hidden) is not shown on the next visit; the title screen opens on the
   // first half or section of the rail then ("Local" while it stands there).
   launcherSection = sectionToOpen(launcherSection, rail);
@@ -81,8 +118,8 @@ export function gameTitleScreen(app: App): Screen {
     h('span.launcher__places-key', { 'aria-hidden': 'true' }, `(${cap('E')}) ›`),
   );
   placesBar.hidden = true;
-  const content = h('div.launcher__content', null,
-    h('div.launcher__section-head', null,
+  const content = h('div.launcher__content', { 'data-part': 'content' },
+    h('div.launcher__section-head', { 'data-part': 'content-head' },
       sectionPathLine,
       h('div.launcher__section-line', null, sectionTitle, placesBar),
       sectionDescription,
@@ -91,7 +128,7 @@ export function gameTitleScreen(app: App): Screen {
     dailyWrap,
     onlineWrap,
     tournamentWrap,
-    ...panels.flatMap((p) => p.wraps.flatMap((w) => [w.wrap, w.strips])),
+    ...panels.flatMap((p) => [...(p.bodyHost ? [p.bodyHost] : []), ...p.wraps.flatMap((w) => (w.strips ? [w.wrap, w.strips] : [w.wrap]))]),
   );
   /** The place of a section that is open (or would be): the one the player left it on, else its first. */
   const placeOf = (section: LauncherSection): string => placeToOpen(launcherPlaces.get(section), panels.find((p) => p.id === section)?.panel.places ?? []);
@@ -112,13 +149,21 @@ export function gameTitleScreen(app: App): Screen {
       ...panels.flatMap((p) => p.wraps.flatMap((w) => {
         const open = section === p.id && w.place.id === place;
         // A row of strips with no strip in it is not shown, so that it leaves no gap under the cards.
-        return [[w.wrap, open] as const, [w.strips, open && w.strips.children.length > 0] as const];
+        return [
+          [w.wrap, open] as const,
+          ...(w.strips ? [[w.strips, open && w.strips.children.length > 0] as const] : []),
+          ...w.blocks.map((b) => [b.cards, open] as const),
+        ];
       })),
     ];
     for (const [wrap, visible] of areas) {
       wrap.hidden = !visible;
       for (const item of wrap.children) (item as HTMLElement).hidden = !visible;
     }
+    // The element of a panel is the extension's own: only its host is shown or hidden, what is inside is left as the extension has it.
+    for (const p of panels) if (p.bodyHost) p.bodyHost.hidden = section !== p.id;
+    // A block with no card in it is not shown either, with its heading.
+    for (const p of panels) for (const w of p.wraps) for (const b of w.blocks) b.section.hidden = !(section === p.id && w.place.id === place && b.cards.children.length > 0);
   };
   /** The cards fill their rows evenly however many there are; a second row also gets smaller pictures. */
   const layoutCards = (wrap: HTMLElement, spansOf: (count: number) => number[] = cardSpans): boolean => {
@@ -138,9 +183,17 @@ export function gameTitleScreen(app: App): Screen {
     stripSpans(wrap.children.length).forEach((span, i) => (wrap.children[i] as HTMLElement).style.setProperty('--span', String(span)));
   };
   const update = (): void => {
-    for (const p of panels) for (const w of p.wraps) layoutStrips(w.strips);
+    for (const p of panels) p.body?.update?.();
+    for (const p of panels) for (const w of p.wraps) {
+      if (w.strips) layoutStrips(w.strips);
+      for (const b of w.blocks) if (b.block.layout === 'strips') layoutStrips(b.cards);
+    }
     // The places of a section lay one or two cards half a row wide each; the game's own halves keep a third.
-    const dense = [layoutCards(modesWrap), ...panels.flatMap((p) => p.wraps.map((w) => layoutCards(w.wrap, placeSpans)))].some(Boolean);
+    const dense = [
+      layoutCards(modesWrap),
+      ...panels.flatMap((p) => p.wraps.flatMap((w) => (w.place.blocks ? w.blocks.filter((b) => b.block.layout === 'cards').map((b) => layoutCards(b.cards, placeSpans)) : [layoutCards(w.wrap, placeSpans)]))),
+    ].some(Boolean);
+    for (const body of headerBodies) body.update?.();
     modesWrap.closest('.launcher')?.classList.toggle('launcher--tall', dense);
     // Measure every section at the current width and reserve the tallest. This keeps the
     // footer anchored even on short viewports where the content itself cannot fill the shell.
@@ -168,7 +221,12 @@ export function gameTitleScreen(app: App): Screen {
     launcherPageTab = null;
     app.menu.refresh();
     // Without scrolling: the screen stays where it is, so the wordmark does not leave the window on every choice.
-    if (focusCards) app.menu.focusSection(firstCards(section, placeOf(section)), { preventScroll: true });
+    if (focusCards) {
+      app.menu.focusSection(firstCards(section, placeOf(section)), { preventScroll: true });
+      // A panel without rows of the menu's own: the focus goes to the first button of its element.
+      const own = panels.find((p) => p.id === section);
+      if (own?.bodyHost && !own.body?.items.length) own.bodyHost.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select, [tabindex="0"]')?.focus({ preventScroll: true });
+    }
   };
   /** Moves a section to one of its places; the focus goes to that place's button in the switch, so the keys go on working from there. */
   const choosePlace = (section: LauncherSection, place: string, direction?: 'next' | 'previous'): void => {
@@ -230,6 +288,7 @@ export function gameTitleScreen(app: App): Screen {
     const picture = tab.icon?.() ?? null;
     return {
       kind: 'action', section: 'tabs', className: 'launcher__tab', label: tab.title,
+      attrs: entryAttrs(tab.target, tabEntries.find((entry) => entry.id === tab.target)?.kind ?? 'section'),
       ...(picture ? { icon: () => picture } : {}),
       selected: () => tab.entries.includes(openEntry()),
       hidden: () => !grouped(),
@@ -246,7 +305,9 @@ export function gameTitleScreen(app: App): Screen {
       },
     };
   });
-  const badge = roomBadge(app);
+  // The page of a build's own that shows the room has no badge to come back to it (`setKeepRoomInMenu(true, { badge: 'header' })`).
+  const badge = roomBadge(app, () => launcherSection.startsWith('ext:') && isOnlineSection(launcherSection.slice(4)));
+  const roomInHeader = keepRoomInMenu() && keepRoomBadge() === 'header';
   const items: MenuItem[] = [
     ...tabItems,
     ...railItems,
@@ -256,12 +317,16 @@ export function gameTitleScreen(app: App): Screen {
     { kind: 'action', section: 'settings-mobile', className: 'launcher__settings-button', label: t('common.settings'), run: () => openSettings(app) },
     // The room a build keeps while the player browses (`setKeepRoomInMenu`): the way back to it.
     ...(badge ? [badge] : []),
+    // The rows of the parts in the header, after the room, so the focus reaches them with the other buttons of the header.
+    ...headerBodies.flatMap((body) => body.items.map((item): MenuItem => ({ ...item, section: `header:${body.id}` }))),
     ...entries('modes'),
     ...entries('daily'),
     ...entries('online'),
     ...entries('tournament'),
     // The cards of each section of an extension; each is shown only while its section is open, and an extension's own `hidden` still applies.
     ...sectionCards(sections, () => launcherSection, (section) => launcherPlaces.get(section)),
+    // The cards of the blocks, each block in the area of its own.
+    ...sectionBlocks(sections, () => launcherSection, (section) => launcherPlaces.get(section)),
     // The strips under them, in a row of their own for each place.
     ...sectionStrips(sections, () => launcherSection, (section) => launcherPlaces.get(section)),
     // The switch between the places of a section, in the head of the content area.
@@ -272,22 +337,28 @@ export function gameTitleScreen(app: App): Screen {
     build: () => h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
       // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
       ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
-      h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}`, null,
-        h('header.launcher__head', null,
-          h('div.launcher__brand', null,
+      h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}${roomInHeader ? '.launcher--room-header' : ''}${utilityPlace() === 'header' ? '.launcher--utility-header' : ''}`, { 'data-part': 'launcher' },
+        h('header.launcher__head', { 'data-part': 'header' },
+          h('div.launcher__brand', { 'data-part': 'brand' },
             h('h1.wordmark', { id: 'wordmark' }, 'Slingshot'),
+            ...(headerBodies.length ? [h('div.launcher__header-parts', { 'data-part': 'header-parts' },
+              ...headerBodies.map((body) => h('div.launcher__header-part', { 'data-part': 'header-part', 'data-entry': body.id },
+                body.el,
+                ...(body.items.length ? [h('div.items.launcher__header-items', { 'data-section': `header:${body.id}` })] : []),
+              )),
+            )] : []),
             h('div.launcher__stats-mobile', { 'data-section': 'stats-mobile' }),
             h('div.launcher__tutorial-mobile', { 'data-section': 'tutorial-mobile' }),
             h('div.launcher__settings-mobile', { 'data-section': 'settings-mobile' }),
           ),
-          h('div.items.launcher__room', { 'data-section': 'room' }),
+          h('div.items.launcher__room', { 'data-section': 'room', 'data-part': 'room-badge' }),
           menuTicker(app.settings.statsTicker),
         ),
         h('div.launcher__body', null,
-          h('nav.launcher__nav.items', { 'data-section': 'navigation', 'aria-label': t('title.menuLabel') }),
+          h('nav.launcher__nav.items', { 'data-section': 'navigation', 'data-part': 'rail', 'aria-label': t('title.menuLabel') }),
           content,
         ),
-        h('footer.launcher__foot', null,
+        h('footer.launcher__foot', { 'data-part': 'foot' },
           h('p.keys', null, hintText('launcher.keys')),
           h('div.items.launcher__language', { 'data-section': 'language' }),
           h('div.title-foot', null,
@@ -310,7 +381,9 @@ export function gameTitleScreen(app: App): Screen {
     dispose: () => {
       window.removeEventListener('resize', onResize);
       document.removeEventListener('keydown', onPlaceKey, true);
+      for (const body of headerBodies) body.dispose?.();
       cancelAnimationFrame(resizeFrame);
+      for (const p of panels) p.body?.dispose?.();
     },
     onEscape: () => {
       if (launcherSection !== home || pageTab()) chooseSection(home);

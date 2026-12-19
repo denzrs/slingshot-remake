@@ -102,6 +102,8 @@ export class MultiplayerSession {
   connected = false;
   /** A connection attempt is under way. */
   connecting = false;
+  /** The last attempt to connect failed, and nothing has connected or disconnected since. */
+  connectFailed = false;
   rooms: LobbyRoom[] = [];
   /** The first lobby update after connecting has arrived. An empty list before this is still loading. */
   roomListLoaded = false;
@@ -215,6 +217,7 @@ export class MultiplayerSession {
 
   async connect(address: string): Promise<void> {
     this.connecting = true;
+    this.connectFailed = false;
     this.keptTournamentToken = null;
     this.roomListLoaded = false;
     this.relaySeats = DEFAULT_SEATS;
@@ -223,6 +226,11 @@ export class MultiplayerSession {
     try {
       this.client.setAddress(address);
       await this.client.connect();
+    } catch (error) {
+      this.connectFailed = true;
+      this.connecting = false;
+      this.emit();
+      throw error;
     } finally {
       this.connecting = false;
     }
@@ -438,6 +446,7 @@ export class MultiplayerSession {
     this.forgetSeat();
     this.client.close();
     this.connected = false;
+    this.connectFailed = false;
     // The token stays: the tournament goes on without this browser, which can come back to it.
     this.tournament = null;
     this.room = null;

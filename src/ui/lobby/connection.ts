@@ -69,6 +69,16 @@ export interface Connection {
   connect(silent: boolean): Promise<void>;
 }
 
+/** What the player is told about a connection that did not come up. */
+export function connectErrorText(error: unknown): string {
+  if (!(error instanceof ConnectError)) return error instanceof Error ? error.message : String(error);
+  const params = { server: error.url };
+  if (error.reason === 'timeout') return t('multiplayer.connectTimeout', params);
+  if (error.reason === 'closed') return t('multiplayer.connectClosed', params);
+  if (error.reason === 'offline') return t('multiplayer.connectOffline');
+  return t('multiplayer.connectUnreachable', params);
+}
+
 /** The player's identity and the connection to the relay: the card to connect with, the bar once connected, the name and symbol. */
 export function createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render, leave }: ConnectionContext): Connection {
   const sound = app.menu.sound;
@@ -88,8 +98,9 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
   /** The name belongs to the connection card until there is a connection, and to the bar after it (in the hosted build: always the bar). */
   const nameField = h('div', null, field(t('multiplayer.name'), playerName), joinNameError);
   const connectButton = button(hosted ? t('multiplayer.retry') : t('multiplayer.connect'), true);
+  connectButton.dataset.part = 'connect';
   const connectFields = h('div.lobby__fields', null, ...(configuredServer ? [] : [field(t('multiplayer.server'), serverAddress)]));
-  const connectView = h('section.lobby__card.lobby__card--narrow.lobby__connect', null,
+  const connectView = h('section.lobby__card.lobby__card--narrow.lobby__connect', { 'data-part': 'connect-card' },
     h('h3.setup__title', null, t('multiplayer.connection')), connectFields, connectButton,
     h('div.lobby__connect-art', null, modeArt('classic'), h('p.note', null, t('shell.connectNote'))),
   );
@@ -108,6 +119,7 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
   });
   const avatarRow = h('div.online-profile__symbol', null, h('span.online-profile__caption', null, t('multiplayer.yourSymbol')), avatarBar.el);
   const disconnectButton = button(t('multiplayer.disconnect'));
+  disconnectButton.dataset.part = 'disconnect';
   // Nothing to disconnect from before a connection, and the hosted build is connected as of now (render keeps this up to date).
   disconnectButton.hidden = true;
   const saveProfile = button(t('flow.profileDone'), true);
@@ -239,10 +251,10 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
   });
   const connectionLabel = h('span.online-connection__state', null);
   const connectionServer = h('span.online-connection__server', null);
-  const link = h('div.online-connection', null,
+  const link = h('div.online-connection', { 'data-part': 'connection-state' },
     h('div.online-connection__status', null, h('span.online-connection__text', null, connectionLabel, connectionServer)), disconnectButton,
   );
-  const bar = h('div.online-identity', null, profile, link);
+  const bar = h('div.online-identity', { 'data-part': 'connection-bar' }, profile, link);
   const connectSlot = h('div', null, connectView);
   /** True once the relay has answered while this page was open; the page opening on a live connection is not news. */
   let wasConnected: boolean | null = null;
@@ -260,15 +272,6 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       lobby.classList.remove('lobby--linked');
       link.classList.remove('is-linked', 'is-dropped');
     }, 1400);
-  };
-
-  const connectErrorText = (error: unknown): string => {
-    if (!(error instanceof ConnectError)) return error instanceof Error ? error.message : String(error);
-    const params = { server: error.url };
-    if (error.reason === 'timeout') return t('multiplayer.connectTimeout', params);
-    if (error.reason === 'closed') return t('multiplayer.connectClosed', params);
-    if (error.reason === 'offline') return t('multiplayer.connectOffline');
-    return t('multiplayer.connectUnreachable', params);
   };
 
   const state = { message: null as string | null, failed: false, quiet: false };
