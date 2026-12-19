@@ -7,7 +7,10 @@ import { DEFAULT_SERVER, type MultiplayerSession } from '../../net/multiplayer';
 import type { NetworkCpuLevel, RoomMode } from '../../net/net';
 import { GALLERY, seatLimit } from '../../sim/config';
 import { isAnyGameMode, type AnyGameMode } from '../../sim/modes';
+import { roomCan, startHints, type OnlineCan } from './room-actions';
 import { tableNotes } from './table-note';
+
+export type { OnlineCan };
 
 /**
  * The online state as an extension reads it: plain data, copied from what the session holds at the moment of the call. Nothing in it is the
@@ -67,6 +70,10 @@ export interface OnlineRoom {
   you: { host: boolean; spectator: boolean };
   /** What of the host's choice the people here cannot play, in the lines the briefing shows (in the language in force); empty when nothing falls away. */
   table: string[];
+  /** What the player may do here now, as the room view greys its controls: an action that is not allowed does nothing and says `false`. */
+  can: OnlineCan;
+  /** Why the host cannot start yet, as the lines beside the start button (in the language in force); empty when nothing is in the way. */
+  startHint: string[];
 }
 
 /** One room of the list of open rooms. */
@@ -164,6 +171,8 @@ export function describeRoom(from: MultiplayerSession | null = session): OnlineR
     spectators: (room.spectators ?? []).map((person) => ({ id: person.id, name: person.name })),
     you: { host: from.you.host && !spectator, spectator },
     table: room.status === 'waiting' ? tableNotes(room.table) : [],
+    can: roomCan(from),
+    startHint: room.status === 'waiting' ? startHints(from) : [],
   };
 }
 
@@ -320,6 +329,16 @@ export function bindOnlineState(next: MultiplayerSession | null): void {
 /** The session the views read, for the calls of this folder that act on the room. */
 export const onlineSession = (): MultiplayerSession | null => session;
 
+let factory: (() => MultiplayerSession) | null = null;
+
+/** How the game makes its session on first use (`main.ts` says): an intent that joins or opens a room needs one before the player has used online play. */
+export function setOnlineSessionFactory(make: (() => MultiplayerSession) | null): void {
+  factory = make;
+}
+
+/** The session, made when there is none yet and the game said how; null when neither. */
+export const ensureOnlineSession = (): MultiplayerSession | null => session ?? factory?.() ?? null;
+
 /** Forgets the session, the listeners and the watchers (for tests). */
 export function resetOnlineState(): void {
   unwatchSession?.();
@@ -329,6 +348,7 @@ export function resetOnlineState(): void {
   shownRoom = shownRooms = shownConnection = '';
   watchers = 0;
   listAsked = false;
+  factory = null;
   roomListeners.clear();
   roomsListeners.clear();
   connectionListeners.clear();

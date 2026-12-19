@@ -57,6 +57,7 @@ import { allowOnlineForVisit, keepOnlineForReturningPlayer, onlineAllowed, onlin
 import { requireOnline } from './ui/screens/online';
 import { lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
 import { bindOnlineRoom, canKeepRoom, onOnlineRoomChange } from './ui/lobby/keep-room';
+import { setOnlineSessionFactory } from './ui/lobby/online-state';
 import { badgeKey } from './ui/screens/room-badge';
 import { keepTournamentTicker, tournamentMenuHint, tournamentScreen, watchMatchCalls } from './ui/tournament';
 import { fromNavigator, Gamepads, pressMenuKey } from './ui/gamepad/gamepad';
@@ -399,6 +400,8 @@ wire(attract);
 let session: MultiplayerSession | null = null;
 /** What the online lobby was last opened with: a lobby locked to a game mode is the one a match ends in. */
 let lobbyOptions: LobbyOptions | undefined;
+/** What an extension's `joinOnlineRoom` needs before the player has used online play: the session, made on first use. */
+setOnlineSessionFactory(() => multiplayer());
 function multiplayer(): MultiplayerSession {
   if (session) return session;
   session = new MultiplayerSession({

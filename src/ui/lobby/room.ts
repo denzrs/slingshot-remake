@@ -14,6 +14,7 @@ import type { App } from '../screens';
 import { teamRoster, type RosterCard } from '../room/team-roster';
 import type { Briefing } from './briefing';
 import { leaveRoomForMenu } from './keep-room';
+import { roomActions, startHints } from './room-actions';
 import { button, levelChoices, ICON_CLOSE, ICON_COPY, ICON_KEY, ICON_LINK, iconButton, lockIcon, lookOf, matchTypeName } from './widgets';
 
 /** What the room needs of the lobby around it. */
@@ -53,6 +54,8 @@ export interface RoomView {
 /** The room a player is in while it waits: its code and switches, the seats, and the briefing of the game. */
 export function createRoomView({ app, session, briefing, configuredServer, copyText, onLeave }: RoomContext): RoomView {
   const sound = app.menu.sound;
+  /** What the buttons of the room do: the same calls an extension makes with `setOnlineReady` and the rest. */
+  const acts = roomActions(session);
   /** The password the player set for the room they opened; it is shown to the host to share, until they leave. */
   let hostPassword = '';
   /** The room's symbol in its colour; for the host it opens the dialog that changes it. */
@@ -83,7 +86,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
           kind: 'segmented', label: t('multiplayer.matchType'),
           options: [{ value: 'ffa', label: matchTypeName('ffa') }, { value: 'team', label: matchTypeName('team') }],
           get: () => shownRoom.mode,
-          set: (v) => { shownRoom.mode = v as RoomMode; session.setRoomMode(shownRoom.mode); },
+          set: (v) => { shownRoom.mode = v as RoomMode; acts.setMode(shownRoom.mode); },
         }, env),
       ];
       roomSwitches.replaceChildren(roomSwitchControls[0].el);
@@ -94,7 +97,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
   const roomCount = h('p.lobby__note', null);
   /** Host only, in team rooms: deal everybody back out to the teams. */
   const resetTeams = button(t('multiplayer.resetTeams'));
-  resetTeams.addEventListener('click', () => session.resetTeams());
+  resetTeams.addEventListener('click', () => acts.resetTeams());
   /** The code others join the room with; a private room can only be found this way. */
   const roomCode = h('span.lobby__code-value', null);
   /** Whether the room takes a password. */
@@ -126,11 +129,11 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
   toMenu.hidden = true;
   toMenu.addEventListener('click', () => leaveRoomForMenu(session, app));
   let selfReady = false;
-  ready.addEventListener('click', () => session.setReady(!selfReady));
-  start.addEventListener('click', () => session.startGame());
+  ready.addEventListener('click', () => acts.ready(!selfReady));
+  start.addEventListener('click', () => acts.start());
   leave.addEventListener('click', () => {
     onLeave();
-    session.leaveRoom();
+    acts.leave();
   });
   /** What the room is about: the host picks the game and its rules here, everybody else reads them. */
   const roomBriefing = h('div.room-deck__briefing', null, briefing.el);
@@ -153,7 +156,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
 
   /** The host's change to the look of the room: sent as the whole look, so nothing else gets lost. */
   const changeRoomLook = (patch: Partial<RoomLook>) => {
-    if (session.room) session.setRoomLook({ ...lookOf(session.room), ...patch });
+    acts.setLook(patch);
   };
   let roomDialog: LookDialog | null = null;
   let roomLookKey = '';
@@ -185,7 +188,6 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
     roomCount.textContent = `${room.players.length}/${room.maxPlayers} ${t('multiplayer.players')}`;
     resetTeams.hidden = !(teamGame && edits);
     const people = room.players.filter((p) => p.cpu === null).length;
-    const cpus = room.players.length - people;
 
     // Restore the actual control after relay updates rebuild the cards.
     const focused = document.activeElement as HTMLElement | null;
@@ -197,10 +199,10 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
         // A CPU seat is the host's to change; the others only see what it is.
         const cpuTag = cpu === null ? [] : [h('span.lobby__tag', null, t('multiplayer.cpuTag'))];
         const levelPick = cpu === null ? [] : cpuEdits
-          ? [optionSelector(`${player.name} · ${t('multiplayer.cpuLevel')}`, levelChoices(cpu).map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })), () => cpu, (level) => session.setCpu(player.id, { level })).el]
+          ? [optionSelector(`${player.name} · ${t('multiplayer.cpuLevel')}`, levelChoices(cpu).map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })), () => cpu, (level) => acts.setCpu(player.id, { level })).el]
           : [h('span.lobby__tag', null, cpuLevelName(cpu))];
         const removeButton = cpu === null || !cpuEdits ? null : iconButton(t('multiplayer.removeCpu'), ICON_CLOSE);
-        removeButton?.addEventListener('click', () => session.removeCpu(player.id));
+        removeButton?.addEventListener('click', () => acts.removeCpu(player.id));
         const card = h('li.slot-card.player-slot', { 'aria-label': t('players.player', { n: player.id + 1 }) },
           h('div.slot-card__head', null,
             h('span.slot-card__number', null, `P${player.id + 1}`),
@@ -230,8 +232,8 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
           key: String(player.id), el: card, label: player.name, team: player.team,
           ...(teamGame && room.status === 'waiting' && ((mine && !room.tournament) || (cpu !== null && cpuEdits)) ? { move: (team: number) => {
             sound.blip();
-            if (cpu !== null) session.setCpu(player.id, { team: team as 0 | 1 });
-            else session.setTeam(team as 0 | 1);
+            if (cpu !== null) acts.setCpu(player.id, { team: team as 0 | 1 });
+            else acts.setTeam(team as 0 | 1);
           } } : {}),
         };
       }),
@@ -248,7 +250,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
         addCpu.dataset.slotFocus = `cpu-${slot}`;
         addCpu.addEventListener('click', () => {
           const team = roster.teamOf(`free-${slot}`);
-          session.addCpu('medium', teamGame && team !== null ? team as 0 | 1 : undefined);
+          acts.addCpu('medium', teamGame && team !== null ? team as 0 | 1 : undefined);
         });
         addCpu.hidden = !cpuEdits;
         const card = h('article.slot-card.slot-card--empty', null,
@@ -282,12 +284,7 @@ export function createRoomView({ app, session, briefing, configuredServer, copyT
     const guestsReady = room.players.every((p) => p.id === 0 || p.ready);
     start.disabled = people < 2 || !guestsReady || !teamsReady;
     // Why the game cannot start, beside the start button: CPUs alone play offline, and a team game needs somebody in each team.
-    // A tournament match says only that a team lacks its person: that covers the second person too.
-    const hints = [
-      ...(room.tournament ? [] : cpus > 0 && people < 2 ? [t('multiplayer.cpuOnlyNote')] : you.host && people < 2 ? [t('multiplayer.startNeedHuman')] : []),
-      ...(!teamsReady ? [t(room.tournament ? 'multiplayer.teamsNeedPeople' : 'multiplayer.teamsNeedPlayers')] : []),
-    ];
-    if (!hints.length && you.host && !guestsReady) hints.push(t('multiplayer.startNeedReady'));
+    const hints = startHints(session);
     startHint.textContent = hints.join('\n');
     startHint.hidden = !hints.length;
     start.classList.toggle('lobby__button--primary', you.host);

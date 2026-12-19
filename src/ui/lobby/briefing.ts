@@ -16,6 +16,7 @@ import { presetNameField } from '../presets/preset-name';
 import { presetCarousel } from '../presets/preset-carousel';
 import { ruleHidden, ruleItems } from '../menu/rules';
 import type { App } from '../screens';
+import { roomActions } from './room-actions';
 import { rulesForm, type RulesForm } from './rules-form';
 import { hintText } from '../../platform/input-device';
 
@@ -157,7 +158,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
   const pushRules = () => {
     clearTimeout(rulesTimer);
     rulesTimer = undefined;
-    if (session?.room && session.you.host && !session.room.tournament) session.setRules(prefs.rules, prefs.gameMode);
+    if (session?.room) roomActions(session).setRules(prefs.rules, prefs.gameMode);
   };
   /** The host's rules are remembered for the next room, and — inside a room — sent to everybody in it. */
   const commitRules = () => {

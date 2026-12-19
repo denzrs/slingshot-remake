@@ -509,7 +509,7 @@ onlineConnection().state;                     // 'off' | 'connecting' | 'connect
 - `joinable` is true when a seat can be taken: the room waits, has a free seat (or one a CPU gives up), is not laid out for more ships than this build holds (`seatLimit()`), and plays a game mode this build has. `watchable` is true when the room is one this build can show and the stands have room.
 - `onlineRoomsStatus()` tells an empty list from one that is not here: `'idle'` (no connection, or the player is in a room), `'loading'`, `'loaded'`, `'failed'` (the relay said something instead of a list).
 - `onOnlineRoomsChange(listener)` calls `listener` when the list or its status changes.
-- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one. It does not connect: connecting is the player's (or, with the actions of the next release, the extension's call).
+- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one. It does not connect: connecting is the player's, or what `joinOnlineRoom` and `createOnlineRoom` do first ([acting on the online state](#acting-on-the-online-state)).
 
 **The room.** `onlineRoom()` keeps the fields of the section below and adds:
 
@@ -517,13 +517,65 @@ onlineConnection().state;                     // 'off' | 'connecting' | 'connect
 - `seats`: everybody in the room in seat order, `{ id, name, avatar, color, team, ready, cpu, host, you }`. `cpu` is the CPU's level, or `null` for a person; `color` is the colour the lobby draws the seat in (its team's in a team game); `host` marks the host's seat and `you` the player's own;
 - `spectators`: the people in the stands, `{ id, name }`;
 - `you`: `{ host, spectator }`, who the player is here; somebody in the stands has no seat, so no seat has `you` set;
-- `table`: what of the host's choice the people here cannot play, as the lines the briefing shows (in the language in force, empty when nothing falls away; only while the room waits).
+- `table`: what of the host's choice the people here cannot play, as the lines the briefing shows (in the language in force, empty when nothing falls away; only while the room waits);
+- `can` and `startHint`: what the player may do here, and why the host cannot start yet ([acting on the online state](#acting-on-the-online-state)).
 
 **The connection.** `onlineConnection()` is `{ state, name, relay }`. `state` is `'off'` (not connected, and no attempt failed), `'connecting'` (an attempt, or a reconnect, is under way), `'connected'`, or `'failed'` (the last attempt did not work, until the next attempt or a disconnect). `name` is the player's online name, empty while there is none. `relay` is the address as the lobby's bar shows it (without `ws://`), empty while not connected and in a build that was given its relay. `onOnlineConnectionChange(listener)` calls `listener` when any of the three changes, a new name saved in the lobby included.
 
 Every `onOnline…Change` returns the function that stops the listening. A listener that throws is named on the console and the others are still called. A listener is only worked out for while there is one: the views cost nothing for a game without an extension that uses them. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in them. The online session exists once the player has used online play; without it the list is empty and idle, the room is `null`, and the connection is `off`.
 
 `tests/extensions/online-state.test.ts` is the test.
+
+### Acting on the online state
+
+The actions of the core's lobby are calls an extension can make: join a room, open one, and what is done inside a room. They take the path the lobby's own buttons take (the room view's buttons call the same functions, and the lobby's room form builds its request with the same code), so the two cannot drift apart, and they add what a page of an extension does not have around it: the consent to go online, the connection, the player's name and a room's password.
+
+```ts
+import { createOnlineRoom, joinOnlineRoom, setOnlineReady, startOnlineGame, leaveOnlineRoom } from '../api';
+
+const result = await joinOnlineRoom(app, { room: listing.id });   // or { code: 'K7QX' }
+if (!result.ok) showMessage(result.message);                        // already in the player's language
+await createOnlineRoom(app, { gameMode: 'classic' });               // the room form's defaults for the rest
+setOnlineReady(true);
+```
+
+**Joining and opening.** Both take the `app` of your page and resolve (they never reject) with an `OnlineResult`: `{ ok: true }` once the relay has put the player in the room, or `{ ok: false, reason, message }`. `message` is the text the lobby shows for it, in the language in force. `reason` is one of:
+
+| `reason` | When |
+| --- | --- |
+| `declined` | The player turned the consent to go online, the question about their name, or a room's password question down. Nothing was sent. |
+| `offline` | No connection to the relay came up, or it was lost while waiting for the answer (no answer in 15 seconds counts as lost). |
+| `password` | The room is locked and the password was missing, wrong, or tried too often. |
+| `full` | The room has no seat to take. |
+| `gone` | The room is gone, no longer takes players, or `room` and `code` were empty. |
+| `name` | The relay does not take the player's name, and the player did not take the free one it offered. |
+| `refused` | Anything else: the relay's other refusals, a game mode this build does not have, being in a room already. |
+
+- `joinOnlineRoom(app, { room?, code?, password?, spectate? })`: `room` is the id a listing has, `code` the code a player is told (it is the same thing; `room` wins). A password you give is sent as it is, and a wrong one ends as `password` without asking the player. Without one, the player is asked when the room turns out to be locked, and again, saying so, while they get it wrong. `spectate` watches from the stands; a game that is under way is watched whatever it says.
+- `createOnlineRoom(app, { gameMode?, rules?, name?, visibility?, password?, maxPlayers?, look? })`: what is left out is what the room form starts with, the player's remembered room settings. A `gameMode` that is not the remembered one starts on that mode's first preset unless `rules` says otherwise; `maxPlayers` is kept between two and what this build and the relay seat; the room is named after the player when there is no `name`. The player's remembered pick of a game in the lobby is not changed. A game mode this build does not have is `refused` before anything is sent.
+- Both start by asking for what is missing, over whatever page is shown, as the lobby's own dialogs do: online is turned on after a "yes" on the page that asks for it (`requireOnline`); a connection is made to the relay the lobby would use (the build's own, or the one the player last used); a name is asked for when there is none (and the player is offered a free one when the relay says theirs is taken, as in the lobby); a password when one is needed. What the player answers is remembered as in the lobby.
+- Being in a room already is `refused` without anything sent. Neither call shows the room: `app.openLobby()` does ([above](#a-lobby-for-your-mode)), once the result is `ok`.
+
+**Inside the room.** Each returns `false`, and sends nothing, when the player may not do it now, and `true` when it went out. They change the room, and the room's change reaches your listeners ([the online state](#the-online-state)); nothing is optimistic.
+
+| Call | What it does | Who may |
+| --- | --- | --- |
+| `setOnlineReady(ready)` | Gets ready, or not | A guest of a waiting room (`can.ready`) |
+| `startOnlineGame()` | Starts the game | The host, with a second person, everybody ready, and somebody in each team of a team game (`can.start`; `startHint` says what is missing) |
+| `leaveOnlineRoom()` | Leaves the room, still connected | Anybody in a room, the stands included |
+| `addOnlineCpu(level, team?)` | Puts a CPU in a free seat (`team` only in a team game) | The host of a waiting room (`can.cpus`) |
+| `setOnlineCpu(seatId, { level?, team? })` | Changes a CPU's level or team | As above, for a seat that is a CPU |
+| `removeOnlineCpu(seatId)` | Takes a CPU out | As above |
+| `setOnlineTeam(team)` | Moves the player to team 0 or 1 | A person in a waiting team game that is no tournament's (`can.team`) |
+| `setOnlineRoomMode(mode)` | Free for all (`'ffa'`) or teams (`'team'`) | The host of a waiting room that is no tournament's (`can.mode`) |
+| `setOnlineRoomRules(rules, gameMode?)` | Sets the rules, and the game when `gameMode` is given | As above (`can.rules`) |
+| `setOnlineRoomLook({ visibility?, symbol?, color? })` | Changes who may find the room, and its symbol and colour | As above (`can.look`) |
+
+`setOnlineRoomGame(mode)` ([below](#setting-the-rooms-game)) stays, and goes through `setOnlineRoomRules`. The rules the host sets are what the host's lobby shows from then on, as when they change them in the room, so the lobby's remembered pick follows them.
+
+**What the player may do.** `onlineRoom().can` is `{ ready, start, rules, cpus, team, mode, look, leave }`, the answer to "may I?" for each call above, the same table the room view uses to grey its controls. A page greys the same controls from it. Nothing is allowed while a game is on, and nothing but `leave` in the stands.
+
+`tests/extensions/online-actions.test.ts` is the test.
 
 ### The room the player is in
 

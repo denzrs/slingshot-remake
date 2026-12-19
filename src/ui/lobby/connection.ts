@@ -69,6 +69,16 @@ export interface Connection {
   connect(silent: boolean): Promise<void>;
 }
 
+/** What the player is told about a connection that did not come up. */
+export function connectErrorText(error: unknown): string {
+  if (!(error instanceof ConnectError)) return error instanceof Error ? error.message : String(error);
+  const params = { server: error.url };
+  if (error.reason === 'timeout') return t('multiplayer.connectTimeout', params);
+  if (error.reason === 'closed') return t('multiplayer.connectClosed', params);
+  if (error.reason === 'offline') return t('multiplayer.connectOffline');
+  return t('multiplayer.connectUnreachable', params);
+}
+
 /** The player's identity and the connection to the relay: the card to connect with, the bar once connected, the name and symbol. */
 export function createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render, leave }: ConnectionContext): Connection {
   const sound = app.menu.sound;
@@ -260,15 +270,6 @@ export function createConnection({ app, session, prefs, save, configuredServer, 
       lobby.classList.remove('lobby--linked');
       link.classList.remove('is-linked', 'is-dropped');
     }, 1400);
-  };
-
-  const connectErrorText = (error: unknown): string => {
-    if (!(error instanceof ConnectError)) return error instanceof Error ? error.message : String(error);
-    const params = { server: error.url };
-    if (error.reason === 'timeout') return t('multiplayer.connectTimeout', params);
-    if (error.reason === 'closed') return t('multiplayer.connectClosed', params);
-    if (error.reason === 'offline') return t('multiplayer.connectOffline');
-    return t('multiplayer.connectUnreachable', params);
   };
 
   const state = { message: null as string | null, failed: false, quiet: false };

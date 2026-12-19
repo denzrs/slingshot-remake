@@ -75,6 +75,12 @@ export {
   type OnlineConnection, type OnlineRoom, type OnlineRoomListing, type OnlineRoomsStatus, type OnlineSeat,
 } from '../ui/lobby/online-state';
 export type { RoomRules } from '../data/roomRules';
+// The actions of the online lobby as calls: join a room, open one, and what is done inside it (see "Acting on the online state" in docs/extensions.md).
+export {
+  addOnlineCpu, createOnlineRoom, joinOnlineRoom, leaveOnlineRoom, removeOnlineCpu, setOnlineCpu, setOnlineReady, setOnlineRoomLook, setOnlineRoomMode, setOnlineRoomRules, setOnlineTeam, startOnlineGame,
+  type CreateOnlineRoomOptions, type JoinOnlineRoomOptions, type OnlineFailure, type OnlineResult,
+} from '../ui/lobby/online-actions';
+export type { OnlineCan } from '../ui/lobby/online-state';
 export type { Avatar } from '../data/avatars';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
 export { setOnlineRoomGame } from '../ui/lobby/room-game';

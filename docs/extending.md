@@ -127,12 +127,12 @@ At a table:
 
 A match started through a `mode` card stays on the device. For rooms use `gameModes`.
 
-### Reading the online state
+### Reading and acting on the online state
 
-A section can draw its own view of online play: [`online-rooms.ts`](examples/online-rooms.ts) lists the rooms that are open and marks the one the player is in. It only reads; the three views (`onlineRooms()`, `onlineRoom()` with its seats, `onlineConnection()`) are plain data with change events, and `watchOnlineRooms()` asks the relay for the list while a page shows it:
+A section can draw its own view of online play: [`online-rooms.ts`](examples/online-rooms.ts) lists the rooms that are open, joins one, opens one and marks the one the player is in. The views (`onlineRooms()`, `onlineRoom()` with its seats, `onlineConnection()`) are plain data with change events, and `watchOnlineRooms()` asks the relay for the list while a page shows it. `joinOnlineRoom` and `createOnlineRoom` do what the lobby's buttons do, ask the player for what is missing, and say how they ended:
 
 ```ts
-import { defineExtension, onlineRooms, onlineRoomsStatus, onOnlineRoomsChange, watchOnlineRooms } from '../api';
+import { defineExtension, joinOnlineRoom, onlineRooms, onOnlineRoomsChange, watchOnlineRooms } from '../api';
 
 let stop = (): void => {};
 export default defineExtension({
@@ -142,16 +142,23 @@ export default defineExtension({
   start: (app) => void onOnlineRoomsChange(() => app.menu.rebuild()),
   section: {
     title: { de: 'Räume', en: 'Rooms' },
-    items: () => {
+    items: (app) => {
       stop();
       stop = watchOnlineRooms();   // asked for while the section is built, until the next build
-      return onlineRooms().map((room) => ({ kind: 'action', label: room.name, hint: `${room.players}/${room.maxPlayers}`, run: () => {} }));
+      return onlineRooms().map((room) => ({
+        kind: 'action', label: room.name, hint: `${room.players}/${room.maxPlayers}`, disabled: !room.joinable,
+        run: async () => {
+          const result = await joinOnlineRoom(app, { room: room.id });   // asks for a name or a password if it must
+          if (result.ok) app.openLobby();                                // the room, in the game's own lobby
+          else if (result.reason !== 'declined') console.warn(result.message);
+        },
+      }));
     },
   },
 });
 ```
 
-[Reference](extensions.md#the-online-state).
+Reference: [the online state](extensions.md#the-online-state), [acting on it](extensions.md#acting-on-the-online-state).
 
 ## From outside the game's folders
 
