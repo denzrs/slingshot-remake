@@ -81,6 +81,14 @@ export {
   type CreateOnlineRoomOptions, type JoinOnlineRoomOptions, type OnlineFailure, type OnlineResult,
 } from '../ui/lobby/online-actions';
 export type { OnlineCan } from '../ui/lobby/online-state';
+export {
+  codeJoinBlock, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock,
+  BLOCK_PARTS as ONLINE_BLOCK_PARTS, BLOCK_PROPERTIES as ONLINE_BLOCK_PROPERTIES,
+} from '../ui/lobby/blocks';
+export type {
+  Block as OnlineBlock, CodeJoinBlock, ConnectionBlock, OpenRoomBlock, OpenRoomBlockOptions, RoomActionsBlock, RoomActionsBlockOptions, RoomBriefingBlock,
+  RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
+} from '../ui/lobby/blocks';
 export type { Avatar } from '../data/avatars';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
 export { setOnlineRoomGame } from '../ui/lobby/room-game';

@@ -66,15 +66,15 @@ export interface Briefing {
  */
 export function createBriefing({ app, session, prefs, save, finiteRounds = false, selection, readonly = false }: BriefingContext): Briefing {
   const sound = app.menu.sound;
-  const createPresetCards = h('div.items.items--row.briefing__cards', { role: 'group', 'aria-label': t('preset.choose') });
+  const createPresetCards = h('div.items.items--row.briefing__cards', { role: 'group', 'aria-label': t('preset.choose'), 'data-part': 'preset-cards' });
   const carousel = presetCarousel(createPresetCards);
   /** The card chosen in the room's briefing, for as long as the lobby is open. */
   const presetState: { current?: PresetSelection } = { current: selection };
-  const createQuick = h('div.briefing__quick', null);
+  const createQuick = h('div.briefing__quick', { 'data-part': 'quick-controls' });
   const createRules = h('div', null);
   /** All the rules on one page over this one: a link below the presets opens them, as it does in the local briefing. */
   const rulesLinkLabel = h('span.item__label', null, t('briefing.editRules'));
-  const rulesLink = h('button.item.briefing__switch-action', { type: 'button' }, rulesLinkLabel);
+  const rulesLink = h('button.item.briefing__switch-action', { type: 'button', 'data-part': 'rules-link' }, rulesLinkLabel);
   const rulesDone = h('button.item.item--primary', { type: 'button' }, t('briefing.done'));
   const rulesReset = h('button.item', { type: 'button' }, t('setup.reset'));
   const rulesCancel = h('button.item', { type: 'button', hidden: '' }, t('preset.creator.cancel'));
@@ -345,7 +345,7 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     createPowerups.update(); createAnomalies.update(); createTable.show(tableCuts);
   };
 
-  const createSetupMain = h('div.online-create__main', null,
+  const createSetupMain = h('div.online-create__main', { 'data-part': 'briefing' },
     h('section.briefing__presets', null,
       createPresetCards,
       carousel.navigation,

@@ -160,6 +160,25 @@ export default defineExtension({
 
 Reference: [the online state](extensions.md#the-online-state), [acting on it](extensions.md#acting-on-the-online-state).
 
+### Building a room page from the lobby's parts
+
+The game's lobby is made of eight parts, exported for any page: `onlineConnectionBlock`, `roomListBlock`, `openRoomBlock`, `codeJoinBlock`, `roomHeadBlock`, `roomSeatsBlock`, `roomBriefingBlock` and `roomActionsBlock`. Each is `(app, options?) => { el, items, update, dispose }` and follows the session by itself, so a page puts the `el`s where it wants them, spreads the `items` into its navigation and disposes the parts when it closes. A room page that shows the seats and the buttons and nothing else:
+
+```ts
+import { roomActionsBlock, roomSeatsBlock, type App } from '../api';
+
+export function seatsPage(app: App) {
+  const seats = roomSeatsBlock(app);
+  const actions = roomActionsBlock(app, { onLeave: () => app.menu.back() });
+  const el = document.createElement('div');
+  el.append(seats.el, actions.el);
+  return { el, items: [...seats.items, ...actions.items], dispose: () => { seats.dispose(); actions.dispose(); } };
+}
+```
+
+A page restyles a part through its `data-part` names and the `--lobby-*` custom properties ([the list](extensions.md#the-lobbys-parts)).
+
+
 ## From outside the game's folders
 
 An extension can live outside `src/extensions/local/`. A second repository or a host around the game installs its extensions by name before the game starts. The order of the imports is the order of the calls:

@@ -577,6 +577,71 @@ setOnlineReady(true);
 
 `tests/extensions/online-actions.test.ts` is the test.
 
+### The lobby's parts
+
+The core's lobby is made of eight parts, and an extension can put any of them on a page of its own: a room list in a section, a room's seats beside a map. `lobbyScreen` is built from these same exports and nothing else, so the page you build looks and behaves as the lobby does, and a fix to a part reaches both.
+
+```ts
+import { roomActionsBlock, roomHeadBlock, roomSeatsBlock, type App } from '../api';
+
+function roomPage(app: App) {
+  const head = roomHeadBlock(app);
+  const seats = roomSeatsBlock(app);
+  const actions = roomActionsBlock(app, { onLeave: () => app.menu.back() });
+  const parts = [head, seats, actions];
+  return {
+    el: h('div', null, head.el, seats.el, actions.el),
+    items: parts.flatMap((part) => part.items),
+    dispose: () => parts.forEach((part) => part.dispose()),
+  };
+}
+```
+
+Every part is `(app, options?) => { el, items, update, dispose }`:
+
+- `el` is the part's element; put it anywhere. A part that has nothing to show in the state the session is in (the room's parts out of a room, the room list in one) sets `el.hidden` itself.
+- `items` are the rows the part adds to the page's keyboard and controller navigation. They are empty today, because the parts' buttons take the focus as any button does; spread them anyway, so a part that gets rows later needs no change on your page.
+- `update()` draws the part again. A part **follows the session by itself**, so a page calls it only when something the part reads from outside changed.
+- `dispose()` stops the part following the session and takes its dialogs away. Call it when the page closes. A page keeps no subscription of its own.
+
+Parts on one page share what they must: the player's name and the connection (so a name asked for once is not asked again), the game and rules of a room that is about to be opened, and the remembered settings. They agree with each other and with the lobby. Their dialogs (name, password, look, all the rules) open over whatever page is shown, as the lobby's do. A part that needs the relay's room list asks for it as `watchOnlineRooms()` does, for as long as it is placed.
+
+| Part | What it is | Options and extras |
+| --- | --- | --- |
+| `onlineConnectionBlock` | The connection card before there is a connection (relay address, the player's name) and the bar after it (name, symbol, relay, a way to disconnect), with the line the relay's notices go to | `message()` is the line's text |
+| `roomListBlock` | The open rooms, each with a button to join or watch, the password field of a locked room, and the chips by game mode | `filter` (a game mode id or `'all'`: shows the chips, starting on it), `onFilter(value)`, `chips`, `row(listing, el)` (add a badge or a line to a row; the join button stays), `empty` (an element in place of "no open rooms"), `onOpen` (shows the list's "open a room" button) |
+| `openRoomBlock` | The form for opening a room: look, name, visibility, password, seats | `gameMode` (the game the room plays; it starts on that game's first preset), `onCreated()`; `create` is the button, `dialogOpen()` and `closeDialog()` |
+| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `join` is the button; `notice()` is the relay's notice under the code |
+| `roomHeadBlock` | The room's symbol, code, the buttons that copy the code, the invite link and the password, and who may find it | `dialogOpen()` and `closeDialog()` for the look dialog |
+| `roomSeatsBlock` | The players: seats with name, readiness, CPU level and remove, teams, the free seats with "invite" and "+ CPU", and the stands | |
+| `roomBriefingBlock` | What the host plays: the game's presets, the quick rules and the link to all of them; a guest reads the same | `gameModes` (the games the host can pick from; one alone shows no choice), `picker` (default on); `begin()`, `startGame()`, `dialogOpen()`, `closeDialog()` |
+| `roomActionsBlock` | Ready, start, leave, the way back to the menu, the line that says why the game cannot start, and the place the room chat's button comes to | `onLeave()`; `ready`, `start`, `leave`, `toMenu` and `startHint` are the elements |
+
+The buttons call the same functions as the calls in [acting on the online state](#acting-on-the-online-state): the page does not need to wire anything, and a page that wants its own buttons uses the calls instead.
+
+**Styling.** Class names inside a part are internal. What a page can rely on is the `data-part` names, and these custom properties; set a property on a part or above it, and each has the lobby's own look as its default.
+
+| `data-part` of | Names (one element each, except where a part repeats) |
+| --- | --- |
+| `onlineConnectionBlock` | `connection`, `connection-bar`, `connection-state`, `connection-status`, `connect-card`, `connect`, `disconnect` |
+| `roomListBlock` | `room-list`, `room-chips`, `room-count`, `room-open`, `room-rows`, `room-row` (one per room, with `data-room`), `room-join`, `room-watch`, `room-empty` |
+| `openRoomBlock` | `open-room`, `open-capacity`, `open-create` |
+| `codeJoinBlock` | `code-join`, `code-input`, `code-password`, `code-join-button` |
+| `roomHeadBlock` | `room-head`, `room-symbol`, `room-code`, `room-copy-code`, `room-copy-invite`, `room-copy-password`, `room-lock`, `room-visibility` |
+| `roomSeatsBlock` | `room-seats`, `room-seats-list`, `room-count`, `room-mode`, `room-reset-teams`, `room-stands`, `room-watch-note`, `seat` (one per seat, with `data-seat`), `seat-name`, `seat-ready`, `seat-cpu-level`, `seat-remove`, `seat-empty`, `seat-invite`, `seat-add-cpu` |
+| `roomBriefingBlock` | `room-briefing`, `game-picker`, `briefing`, `preset-cards`, `quick-controls`, `rules-link` |
+| `roomActionsBlock` | `room-actions`, `chat-slot`, `start-hint`, `ready`, `start`, `leave`, `to-menu` |
+
+| Custom property | What it sets |
+| --- | --- |
+| `--lobby-gap` | The space between the pieces inside a part: the rows of a list, the seats |
+| `--lobby-radius` | The corner radius of the cards of a part: a room row, a seat |
+| `--lobby-ready-color` | The colour of "ready" on a seat |
+| `--lobby-code-color` | The colour of the room's code |
+| `--lobby-hint-color` | The colour of the line that says why the game cannot start |
+
+The names and the properties are exported as `ONLINE_BLOCK_PARTS` and `ONLINE_BLOCK_PROPERTIES`; `tests/extensions/online-blocks.test.ts` checks that each part draws each of its names (in a room with a guest and a CPU, as in the list) and draws no name that is not listed. The room's chat button finds `[data-part="chat-slot"]` the way it finds the lobby's own place for it.
+
 ### The room the player is in
 
 A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read.

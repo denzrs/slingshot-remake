@@ -434,7 +434,8 @@ function multiplayer(): MultiplayerSession {
   watchMatchCalls(session, menu.sound);
   keepTournamentTicker(session);
   const panel = new ChatPanel(document.querySelector<HTMLElement>('#chat')!, session, () => {
-    if (overlay.querySelector('.menu-page--room')) return { kind: 'lobby' };
+    // The lobby's room page, or a page of an extension that places the room's buttons (their block has the chat's place).
+    if (overlay.querySelector('.menu-page--room, [data-part="chat-slot"]')) return { kind: 'lobby' };
     if (screen === 'play' && session?.match && session.match === match && overlay.querySelector('.menu-page--results')) return { kind: 'results' };
     const matchMenu = overlay.querySelector('.menu-page--pause');
     if (screen === 'play' && session?.match && session.match === match && (!menu.isOpen || matchMenu)) return { kind: 'game' };

@@ -263,7 +263,7 @@
 .menu-page--room .room-info > .lobby__tag { margin-left: 0; }
 
 /* The room's lower area: the start hint sits by the start button, and the two collapsibles are slim rows. */
-.lobby__start-hint { flex: 0 1 46ch; margin: 0 6px 0 0; color: var(--sodium); font-size: 11px; line-height: 1.45; text-align: right; white-space: pre-line; }
+.lobby__start-hint { flex: 0 1 46ch; margin: 0 6px 0 0; color: var(--lobby-hint-color, var(--sodium)); font-size: 11px; line-height: 1.45; text-align: right; white-space: pre-line; }
 .lobby__start-hint[hidden] { display: none; }
 .menu-page--room .room-deck__briefing { gap: 0; }
 .menu-page--room .room-deck__briefing > .briefing__presets,

@@ -1,20 +1,16 @@
-import { platform } from '../../platform/ports';
 import { relayText, t, type Key } from '../../platform/i18n';
 import { inviteJoinAttempt, readInvite, shouldAutoConnectInvite, withoutInvite, withoutInvitePassword } from '../../net/invite';
-import { DEFAULT_SERVER, isSecureRelay, type MultiplayerSession } from '../../net/multiplayer';
+import type { MultiplayerSession } from '../../net/multiplayer';
 import type { AnyGameMode } from '../../sim/modes';
 import { h, type Screen } from '../menu/menu';
 import type { App } from '../screens';
 import { menuPage } from '../menu/menu-page';
 import { modeName } from '../menu/mode-name';
-import { createBriefing } from './briefing';
-import { createBrowse } from './browse';
-import { createConnection } from './connection';
+import { codeJoinBlock, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock } from './blocks';
+import { createLobbyContext } from './context';
 import { canKeepRoom, leaveRoomForMenu } from './keep-room';
-import { lobbyFilter, lobbyLock, lobbyModes, lobbyState, type LobbyOptions, type RoomFilter } from './lock';
-import { createOpenRoom } from './open-room';
-import { createRoomView } from './room';
-import { button, flashCopied } from './widgets';
+import { lobbyFilter, lobbyLock, lobbyModes, type LobbyOptions, type RoomFilter } from './lock';
+import { button } from './widgets';
 import { cap, hintText } from '../../platform/input-device';
 
 /** Direct child views reachable from the Online section of the main launcher. */
@@ -52,13 +48,13 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const lock = lobbyLock(options);
   /** The chip of a filtered lobby; the options remember it, so the room list a match ends in has it again. */
   let chip: RoomFilter | null = lobbyFilter(options);
-  const { prefs, save, pin } = lobbyState(DEFAULT_SERVER, lock, chip);
-  const configuredServer = Boolean(import.meta.env.VITE_MULTIPLAYER_SERVER);
-  const hosted = configuredServer && isSecureRelay(DEFAULT_SERVER);
   /** The invite this page was opened with; it stays until the room is joined or the lobby is left. */
   const invited = readInvite(location.search, location.hash);
   // Remove the secret from history immediately; keep the room and relay until the invite is consumed.
   if (invited?.password) history.replaceState(null, '', withoutInvitePassword(location.href));
+  /** What the parts of the lobby share: the remembered settings, the name and the connection. The lobby draws its parts itself, from `render`. */
+  const context = createLobbyContext(app, session, { lock, chip, invited, managed: true, render: () => render(), leave: () => goBack() });
+  const { prefs, pin, configuredServer, hosted, connection } = context;
   let inviteNote: string | null = invited
     ? invited.server && invited.server !== prefs.server
       ? t('multiplayer.inviteServerConfirm', { server: invited.server })
@@ -75,39 +71,26 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   const status = h('p.lobby__status', { role: 'status', 'aria-live': 'polite' });
 
-  const connection = createConnection({ app, session, prefs, save, configuredServer, hosted, invited, render: () => render(), leave: () => goBack() });
-
-  /** Copies a text to the clipboard and says so in the button that asked for it, or says that it could not. Nothing happens for an empty text. */
-  const copyText = async (text: string, what: string, target: HTMLElement): Promise<void> => {
-    if (!text) return;
-    try {
-      await platform().sharing.copy(text);
-      flashCopied(target, what);
-    } catch {
-      connection.message = t('multiplayer.copyFailed');
-      render();
-    }
-  };
-
-  const browse = createBrowse({
-    app, session, prefs, invited, lock,
-    filter: chip ? { chosen: () => chip!, choose: (value) => chooseFilter(value) } : null,
-    withName: connection.withName,
-    onOpenCreate: () => {
+  // The lobby is made of the parts an extension can place on a page of its own.
+  const connectionPart = onlineConnectionBlock(app, { context });
+  const roomList = roomListBlock(app, {
+    context,
+    ...(chip ? { filter: chip, onFilter: (value: RoomFilter) => chooseFilter(value) } : {}),
+    onOpen: () => {
       createFromRooms = true;
       enter('create');
     },
   });
-  const briefing = createBriefing({ app, session, prefs, save });
-  const roomView = createRoomView({ app, session, briefing, configuredServer, copyText, onLeave: () => { view = 'rooms'; } });
-  const openRoom = createOpenRoom({
-    app, session, prefs, save, copyText,
-    playerName: connection.playerName,
-    withName: connection.withName,
-    onCreated: (password) => roomView.setHostPassword(password),
-  });
+  const codeJoin = codeJoinBlock(app, { context });
+  const briefing = roomBriefingBlock(app, { context, picker: false });
+  const roomHead = roomHeadBlock(app, { context });
+  const roomSeats = roomSeatsBlock(app, { context });
+  const roomButtons = roomActionsBlock(app, { context, onLeave: () => { view = 'rooms'; } });
+  const openRoom = openRoomBlock(app, { context });
+  /** The room: its code and switches, the players, and the briefing. */
+  const roomEl = h('section.lobby__card.lobby__card--wide.room-deck', null, roomHead.el, h('div.room-deck__layout', null, roomSeats.el, briefing.el));
   /** Opening a room and joining one by code share one slot, so the two boxes are the same size whichever shows. */
-  const openForms = h('div.online-forms', null, browse.codeView, openRoom.el);
+  const openForms = h('div.online-forms', null, codeJoin.el, openRoom.el);
   // A new lobby starts on the mode's first preset, as the local setup does; the pager and the cards change it from there.
   briefing.begin();
   /** A chip was chosen: a room opened from now on starts on that mode's first preset ("All": on the player's own pick). The pager stays open. */
@@ -134,7 +117,11 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
 
   // Each lobby page is a child of Online. Leaving an active room remains a separate action.
   const backButton = button(t('common.back'));
-  const footerActions = h('div.items.items--row.menu-page__actions.lobby__actions', null, h('div.lobby__chat-slot', null), roomView.startHint, backButton, browse.codeJoin, openRoom.createButton, roomView.ready, roomView.start, roomView.toMenu, roomView.leave);
+  const footerActions = roomButtons.el;
+  // The page's own buttons stand before "ready", in the order they have always had: back, join with the code, open the room.
+  footerActions.insertBefore(backButton, roomButtons.ready);
+  footerActions.insertBefore(codeJoin.join, roomButtons.ready);
+  footerActions.insertBefore(openRoom.create, roomButtons.ready);
   const onlineSectionNav = h('nav.items.items--row.mode-pager.online-section-pager', { 'aria-label': t('launcher.online') });
   onlineSectionNav.classList.add('is-positioned');
   const onlineSectionButtons = ONLINE_SECTIONS.map(() => h('button.item.mode-pager__item', { type: 'button' }) as HTMLButtonElement);
@@ -149,7 +136,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   const onlineHeading = h('h2.menu-page__title.online-view-title', { tabindex: '-1', 'aria-live': 'polite' });
   const onlineHeader = h('div.mode-carousel.online-section-header', null, roomTabs, onlineSectionViewport, onlineSectionKeys, onlineHeading);
 
-  const lobbyEl = h('div.lobby', null, connection.bar, connection.slot, browse.roomsView, openForms, roomView.el, status);
+  const lobbyEl = h('div.lobby', null, ...connectionPart.el.children, roomList.el, openForms, roomEl, status);
   /** The page's name: the section, with the mode in front of it while the lobby is locked to one. */
   const sectionTitle = (): string => (lock ? `${modeName(lock)} · ${t(ONLINE_SECTION_TITLE[view])}` : t(ONLINE_SECTION_TITLE[view]));
   /** The line above it: Online, and the locked mode. */
@@ -159,7 +146,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     headerTitle: onlineHeader,
     body: [lobbyEl], footer: footerActions, keys: hintText('flow.tabKeys'),
   });
-  root.append(connection.dialog);
+  root.append(context.layer);
   const page = root.querySelector<HTMLElement>('.menu-page')!;
   const selectRoomTab = (tab: 'setup' | 'lobby') => {
     page.dataset.roomTab = tab;
@@ -252,7 +239,9 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   };
 
   const render = () => {
-    const { connected, connecting, room, rooms: open } = session;
+    const { connected, connecting, room } = session;
+    // What the relay said about the code and the passwords is read before the page says anything about it.
+    codeJoin.update();
     const title = room ? room.name : sectionTitle();
     heading.textContent = room && !hostPicking() ? modeName(room.gameMode, room.rules.mayhem > 0) : title;
     root.setAttribute('aria-label', title);
@@ -274,7 +263,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     const retry = hosted && !connected && !connecting && (connection.failed || session.notice !== null);
     connection.card.hidden = connected || (hosted && !retry) || connection.quiet;
     // The code page says what went wrong at its own fields; what is left over from earlier is not its news.
-    const ownsNotice = session.passwordNotice !== null || session.notice === browse.codeNotice || (view === 'code' && !room);
+    const ownsNotice = session.passwordNotice !== null || session.notice === codeJoin.notice() || (view === 'code' && !room);
     const notice = ownsNotice ? null : session.notice && relayText(session.notice);
     const message = connection.message ?? notice ?? inviteNote ?? (connecting && !hosted ? t('multiplayer.connecting') : '');
     status.textContent = message;
@@ -282,33 +271,33 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
     status.hidden = !message || !connection.card.hidden;
 
     connection.slot.hidden = connected || !!room || connection.quiet;
-    browse.codeView.hidden = !(browsing && view === 'code');
-    browse.roomsView.hidden = !(browsing && view === 'rooms');
-    openRoom.refresh();
+    codeJoin.el.hidden = !(browsing && view === 'code');
+    roomList.el.hidden = !(browsing && view === 'rooms');
+    openRoom.update();
     openRoom.el.hidden = !(browsing && view === 'create');
-    openForms.hidden = browse.codeView.hidden && openRoom.el.hidden;
-    roomView.el.hidden = !room;
+    openForms.hidden = codeJoin.el.hidden && openRoom.el.hidden;
+    roomEl.hidden = !room;
     if (!room && page.dataset.roomTab !== 'setup') selectRoomTab('setup');
     if (room) lobbyTab.textContent = `${t('multiplayer.roomLobby')} · ${room.players.length}/${room.maxPlayers}`;
     connection.bar.hidden = !!room && !!session.you.spectator;
     backButton.hidden = !!room;
-    openRoom.createButton.hidden = !(browsing && view === 'create');
-    browse.codeJoin.hidden = !(browsing && view === 'code');
-    roomView.leave.hidden = !room;
-    roomView.toMenu.hidden = !(room && canKeepRoom(session));
-    if (!room) {
-      roomView.ready.hidden = true;
-      roomView.start.hidden = true;
-      roomView.startHint.hidden = true;
-    }
+    openRoom.create.hidden = !(browsing && view === 'create');
+    codeJoin.join.hidden = !(browsing && view === 'code');
+    roomButtons.update();
     paintOnlineSectionNav(!!room);
     animateContentState(!!room);
-    if (room) return roomView.render(room);
+    if (room) {
+      roomHead.update();
+      roomSeats.update();
+      briefing.update();
+      return;
+    }
     // Out of the room the next one starts from scratch, with the rules one had before.
-    briefing.leaveRoom();
-    roomView.leaveRoom();
+    context.hostPassword = '';
+    briefing.update();
+    roomHead.update();
     connection.paintCard(connecting);
-    browse.renderRooms(open, session.roomListLoaded, !session.roomListLoaded && !!session.notice);
+    roomList.update();
   };
 
   const focusOnlineSection = (): void => {
@@ -428,9 +417,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
           app.openTournament();
           return;
         }
-        connection.message = null;
-        connection.onSessionUpdate();
-        browse.onSessionUpdate();
+        context.sync();
         render();
       });
       // Reconnect to a previously used relay. A different relay named by an invite requires an explicit click.
@@ -449,16 +436,14 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
       document.removeEventListener('keydown', handleOnlineSectionKey, true);
       unsubscribe?.();
       unsubscribe = null;
-      browse.dispose();
-      briefing.dispose();
-      roomView.dispose();
+      for (const part of [connectionPart, roomList, codeJoin, openRoom, roomHead, roomSeats, briefing, roomButtons]) part.dispose();
     },
     // Escape closes an open look dialog first, and only then leaves the lobby.
     onEscape: () => {
       if (connection.closeDialog()) return true;
       if (briefing.dialogOpen()) { briefing.closeDialog(); return true; }
-      if (openRoom.dialog.isOpen()) { openRoom.dialog.close(); return true; }
-      if (roomView.dialogOpen()) { roomView.closeDialog(); return true; }
+      if (openRoom.dialogOpen()) { openRoom.closeDialog(); return true; }
+      if (roomHead.dialogOpen()) { roomHead.closeDialog(); return true; }
       if (app.menu.depth === 1) { goBack(); return true; }
       return false;
     },
