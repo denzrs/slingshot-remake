@@ -1,15 +1,23 @@
 import type { MenuItem } from '../menu/menu';
-import type { LauncherEntry, LauncherPanel, LauncherSection, PanelPlace } from './launcher-entries';
+import type { LauncherEntry, LauncherPanel, LauncherSection, PanelBody, PanelPlace } from './launcher-entries';
 
 /** A section of an extension on the title screen: the rail entry that chooses it, and what it shows. */
 export interface SectionPanel {
   id: LauncherSection;
   panel: LauncherPanel;
+  /** The part of its own the section shows in place of cards, built for this build of the title screen; its rows stand in the one place the section has. */
+  body?: PanelBody;
 }
 
 /** The sections among the entries of the rail, in the order they stand there. */
 export const sectionPanels = (rail: readonly LauncherEntry[]): SectionPanel[] =>
-  rail.flatMap((entry) => (entry.panel ? [{ id: entry.id as LauncherSection, panel: entry.panel }] : []));
+  rail.flatMap((entry): SectionPanel[] => {
+    const { panel } = entry;
+    if (!panel) return [];
+    const body = panel.body?.();
+    // The rows of a panel stand in the section's one place, where the cards of another section stand.
+    return [{ id: entry.id as LauncherSection, panel: body ? { ...panel, places: [{ id: '', title: '', items: () => body.items }] } : panel, ...(body ? { body } : {}) }];
+  });
 
 /** The halves and sections that stand in the rail now, in the order they stand there: what the title screen can be opened on. */
 export const openableSections = (rail: readonly LauncherEntry[]): LauncherSection[] =>

@@ -23,7 +23,7 @@ import { modeArtName, modeName } from '../ui/menu/mode-name';
 import { prepareModeScreen } from '../ui/screens/setup';
 import type { App } from '../ui/screens/app';
 import { registerHelpSection, registerKindHelp, type ResolvedBlock } from '../ui/screens/extension-help';
-import { EXTENSION_ORDER, type LauncherEntry, type PanelPlace } from '../ui/screens/launcher-entries';
+import { EXTENSION_ORDER, type LauncherEntry, type PanelBody, type PanelPlace } from '../ui/screens/launcher-entries';
 import type { SettingsRowEntry } from '../ui/screens/settings-rows';
 import { registerExtensionCosmetics } from './cosmetics';
 import { registerExtensionWorlds } from './worlds';
@@ -32,9 +32,9 @@ import { ExtensionFx } from './fx';
 import { localized } from './text';
 import { registerExtensionObjects, registerRuleObjects } from './objects';
 import { resolveSettingsRows } from './settings-rows';
-import { badgeText, elementOf, railTexts, stripProblems, sectionProblems } from './sections';
+import { badgeText, elementOf, panelProblem, railTexts, stripProblems, sectionProblems } from './sections';
 import { fieldToScreen, type FieldPlacement } from '../render/layout';
-import type { Extension, LocalText, MatchView, PlayerInfo } from './types';
+import type { Extension, ExtensionPanel, LocalText, MatchView, PlayerInfo } from './types';
 
 export interface HostOptions {
   app: App;
@@ -306,6 +306,7 @@ export class ExtensionHost {
           },
           panel: {
             title, places: this.sectionPlaces(extension, section, lang), ...(hidden ? { hidden } : {}),
+            ...(typeof section.panel === 'function' ? { body: () => this.sectionBody(extension, section.panel!) } : {}),
             ...(groupText ? { group: groupText } : {}),
             ...(description ? { description: localized(description, lang) } : {}),
           },
@@ -418,6 +419,8 @@ export class ExtensionHost {
   /** The places of an extension's section: those it names, or one without a title or id when it has only `items`. */
   private sectionPlaces(extension: Extension, section: NonNullable<Extension['section']>, lang: string): PanelPlace[] {
     this.noteStripProblems(extension, section);
+    // A panel stands where the cards would: the one place has none, and the panel's own rows are added by the title screen.
+    if (section.panel) return [{ id: '', title: '', items: () => [] }];
     if (section.places) {
       return section.places.map((place) => ({
         id: place.id,
@@ -431,6 +434,37 @@ export class ExtensionHost {
       items: () => this.sectionItems(extension, extension.id, 'its section', 'items', section.items!),
       ...(typeof section.strips === 'function' ? { strips: () => this.sectionItems(extension, `${extension.id}:strips`, 'its section', 'strips', section.strips!) } : {}),
     }];
+  }
+
+  /** The panel of a section as the title screen draws it; one that throws or returns something that cannot be drawn is named once and leaves an empty area. */
+  private sectionBody(extension: Extension, panel: (app: App) => ExtensionPanel): PanelBody {
+    const empty = (): PanelBody => ({ el: document.createElement('div'), items: [] });
+    try {
+      const built: unknown = panel(this.options.app);
+      const problem = panelProblem(built);
+      if (problem) throw new TypeError(problem);
+      const { el, items, update, dispose } = built as ExtensionPanel;
+      // A hook of the panel that throws is named once and does not stop the title screen.
+      const safe = (name: 'update' | 'dispose', hook?: () => void): (() => void) | undefined => hook && (() => {
+        try {
+          hook.call(built);
+        } catch (error) {
+          const key = `${extension.id}:panel-${name}`;
+          if (!this.failedSections.has(key)) {
+            this.failedSections.add(key);
+            report(extension, error);
+          }
+        }
+      });
+      return { el, items: items ?? [], ...(update ? { update: safe('update', update) } : {}), ...(dispose ? { dispose: safe('dispose', dispose) } : {}) };
+    } catch (error) {
+      const key = `${extension.id}:panel`;
+      if (!this.failedSections.has(key)) {
+        this.failedSections.add(key);
+        console.error(`Extension ${extension.id}: the panel of its section could not be built, the area stays empty:`, error);
+      }
+      return empty();
+    }
   }
 
   /** Names once on the console the `strips` of a section that were left out for not being well formed; the section and its cards stay. */

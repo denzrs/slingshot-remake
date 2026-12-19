@@ -205,8 +205,9 @@ A section that has things to play on this device and things to play online can s
 | `icon()` | Returns an SVG element: the picture of the section's group on the tab bar of a phone (see [Groups, badges and a head for a section](#groups-badges-and-a-head-for-a-section)). The first entry of a group that gives one names it. |
 | `badge()` | Returns `{ de, en }` or `null`: a short word in the mono font after the label of the entry, in the accent colour. Read each time the rail is built. |
 | `description` | `{ de, en }`: one sentence under the title of the section's head. |
-| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items` or `places`, not both. |
-| `strips(app)` | Returns a second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the left, side by side and filling the width (see [Strips under the cards](#strips-under-the-cards)). Called when `items` is. A section with `places` gives `strips` on each place instead. |
+| `items(app)` | Returns the cards, as rows of the menu. It is called each time the title screen is built (a change of language builds it again), so read texts with `pick(text)` inside it and not once outside. The `section` of each row is set by the title screen, and a `hidden` of a row's own still applies. A row with an `icon` and a `hint` looks like the game's own mode cards; the cards fill their rows evenly as the game's own do. Give `items`, `places` or `panel`, one of them. |
+| `panel(app)` | Returns a part of the extension's own, `{ el, items, update?, dispose? }`, in the place of the cards (see [A panel in place of the cards](#a-panel-in-place-of-the-cards)). |
+| `strips(app)` | Returns a second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the left, side by side and filling the width (see [Strips under the cards](#strips-under-the-cards)). Called when `items` is. A section with `places` gives `strips` on each place instead, and a section with a `panel` gives none. |
 | `places` | A list of places, each with its own cards, instead of `items` (next part). |
 
 **How it behaves.** The entry is selected in the rail while its section is open. Choosing it shows its cards and hides those of the game's halves; choosing "Local" (or Escape on the cards) brings them back. The content enters from the side the entry stands on, the frame reserves the height of the tallest section, and the arrow keys and the focus work as they do for the halves: right from the entry enters its cards, left from a card goes back to the entry. The chosen section is remembered for the next time the title screen is built; one that is gone then (the extension is off, `hidden` is true, the entry is filtered out) opens on "Local", or on the first half or section of the rail when a build has left "Local" out (see [When a build leaves a half out](#when-a-build-leaves-a-half-out)). The entry is an entry of the title screen's `navigation` slot like the halves, so `setEntryFilter` can leave it out and the game's own halves alike (it matches `entry.id`, which is `ext:<extension id>` for a section).
@@ -297,6 +298,38 @@ A section with `items` gives `strips` beside it; a section with `places` gives i
 **How it behaves.** One strip takes the whole width, two take half each, and three or more fill their rows evenly (three are two and one). The strips do not count for the layout of the cards: three cards stay a row of three, and the place keeps its own switch, focus and height. The strips stand under the cards and are shown and hidden with their place. The focus goes down from the cards into the strips and back up, as on the game's "Local" half, and left from a strip goes to the rail. A place with no strips has no row under its cards. On a phone the strips stand under the cards, one to the width, as the game's do. The game's own halves look as they did.
 
 **Not well formed.** A `strips` that is not a function is left out and named once on the console; the section and its cards stay. A `strips` that throws, or returns something that is no list, leaves the strip row empty and is named once.
+
+### A panel in place of the cards
+
+A section shows cards. A section that needs more (a list of rooms beside panels of its own, a form, the seats of a room) gives a `section.panel(app)` in place of `items` and `places`:
+
+```ts
+import { defineExtension, roomListBlock, type App } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Räume', en: 'Rooms' },
+  description: { de: 'Offene Räume.', en: 'Open rooms.' },
+  section: {
+    title: { de: 'Räume', en: 'Rooms' },
+    panel: (app: App) => {
+      const list = roomListBlock(app);
+      return { el: list.el, items: list.items, update: list.update, dispose: list.dispose };   // a part of the lobby has this shape
+    },
+  },
+});
+```
+
+`panel(app)` returns `{ el, items, update?, dispose? }`, the same shape as the lobby's parts ([the lobby's parts](#the-lobbys-parts)), so one part, or several in one element, are the panel:
+
+- `el` is drawn in the content area of the title screen, under the heading of the section, where the cards of another section stand. The extension owns what is inside; the title screen shows and hides the element with its section, and does not touch the element's own `hidden`.
+- `items` are rows of the menu (cards and the other kinds of rows), drawn under `el` and joining the title screen's keyboard and controller navigation: the arrows move into them from the rail and between them, left goes back to the rail. Leave it empty for a panel whose buttons are its own: they take the focus by Tab and Enter as any button does. Choosing the section moves the focus to the first row, or to the first button of `el` when there is no row.
+- `update()` runs each time the title screen refreshes (`app.menu.refresh()`, a resize, a change of language), so a panel reads what it shows from outside there. A panel that follows something by itself, as the lobby's parts follow the session, needs nothing here.
+- `dispose()` runs when the title screen is left or built again. The next build calls `panel(app)` again, so read texts with `pick(text)` inside it.
+
+The panel is the section's whole content: the heading and the description stay (they are the section's `title` and `description`), the cards, the strips and the switch of places are not drawn. A section gives one of `items`, `places` and `panel`: with more than one the section is left out, with a message on the console; `strips` next to a `panel` is left out and named once. A `panel` that is not a function, that throws, or returns something without an element `el` leaves the area empty and is named once; a throw in `update` or `dispose` is named once and the screen goes on.
+
+`tests/extensions/online-screens.test.ts` is the test; [`online-page.ts`](examples/online-page.ts) is a section whose panel is the whole of online play.
 
 ### When a build leaves a half out
 
@@ -690,6 +723,8 @@ import { setKeepRoomInMenu } from '../api'; // or from ui/lobby/keep-room
 setKeepRoomInMenu(true); // before the game starts
 ```
 
+`setKeepRoomInMenu(on, { badge? })` takes where the way back stands: `badge: 'rail'` (the default) is the entry of the rail described below, `badge: 'header'` is a badge at the right of the title screen's header on a wide window as well, with the room's name and its game ("Im Raum · Ada's Raum", "Klassisch" under it) and the room's symbol and colour. The badge is left out on the page that shows the room (see [Screens of your own for online play](#screens-of-your-own-for-online-play)) and stands on every other page of the title screen; a phone has it under the wordmark either way, and the rail entry is not there in `'header'` mode.
+
 It is off by default, and it is a setting of the build, not a field of an extension. While it is on:
 
 - the room view of a waiting room has a button "Menü" ("Menu") beside "Raum verlassen". It goes to the title screen and keeps the room and the connection. A guest who was ready is not ready any more (the same message as the ready button), because they left the room's page. Escape on the room view does the same. "Raum verlassen" leaves, as before;
@@ -699,6 +734,36 @@ It is off by default, and it is a setting of the build, not a field of an extens
 - a game the host starts begins wherever the player is in the menu, and a game that ends goes back to the room view, as it always did.
 
 A tournament's room keeps its own way back (the bracket): it has no "Menü" and no badge, and `app.toTitle()` ends the connection. A room whose game is on is not kept either. Nothing goes over the wire that was not there: the ready flag is the one the ready button sends, and the relay is not told that the player is on the title screen. `tests/extensions/keep-room.test.ts` and `tests/ui/title-sections.test.ts` are the tests.
+
+### Screens of your own for online play
+
+Every way into online play opens the game's lobby, and every way into a room its room page. A build can show screens of its own in their place, as it can show a title screen of its own (`setTitleScreen`):
+
+```ts
+import { setOnlineScreens } from '../api';
+
+setOnlineScreens({
+  lobby: (app, entry, options) => myLobby(app, entry, options),   // entry: 'rooms' | 'create' | 'code'
+  room: (app) => ({ section: 'my-ext' }),                         // or a screen
+});
+```
+
+It is a setting of the build, not a field of an extension: call it before the game starts, as `setEntryFilter` is called (an extension that is the build's online page may call it in `start`). A screen left out stays the game's. Each function returns a `Screen` of the menu, or `{ section }`: the id of an extension, which shows the title screen on that extension's section, whose [panel](#a-panel-in-place-of-the-cards) draws the page. The lobby and the room can be two screens, or two names for one section that shows whichever the player is in (the lobby's parts hide themselves out of their state).
+
+What takes the given screens:
+
+| Way in | Opens |
+| --- | --- |
+| `app.openLobby()`, and `app.openLobby(entry, options)` for the cards of the Online half and any extension's card | `lobby(app, entry, options)`; without an `entry` it is `'rooms'`. With the player in a room it is `room(app)` instead, whatever the entry |
+| The way back to a kept room (`setKeepRoomInMenu`): the badge or the rail entry | `room(app)` |
+| An invite link in the address | `lobby(app, 'code')`, and the room is joined by the game (`joinOnlineRoom`, as the lobby does: a relay other than the player's own is not joined unasked); once the relay seats the player, `room(app)` |
+| A match that ends | `room(app)`, the room it was played in |
+| Leaving a room (`leaveOnlineRoom`) | `lobby(app, 'rooms')` |
+| The lobby opens on a relay the player used before | The game connects to it by itself, quietly, before it calls `lobby`, as the game's lobby does |
+
+A tournament's screens stay the game's: a room that is a tournament's never gets `room(app)`. `lobby` gets the `options` `openLobby` was given (`mode`, `filter`). Handing over the screens changes nothing for a build that does not call it.
+
+`tests/extensions/online-screens.test.ts` is the test; [`online-page.ts`](examples/online-page.ts) shows the whole: a section made of the lobby's parts that is the page for every way in, with the way back to a kept room in the header everywhere else.
 
 ### Secret state
 

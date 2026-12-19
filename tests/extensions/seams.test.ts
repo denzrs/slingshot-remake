@@ -63,6 +63,34 @@ describe('the seams of an extension', () => {
 });
 
 /**
+ * The fields of a section of the title screen are all local to the device, so nothing here goes to the relay's manifest; but a new one has to be
+ * put in a list on purpose, and the ones added since the guide was written are written up in both documents as `section.<field>`.
+ */
+describe('the fields of a section of the title screen', () => {
+  const sectionFields = (): string[] => {
+    const source = read('src/extensions/types.ts');
+    const start = source.indexOf('export interface ExtensionSection {');
+    const body = source.slice(start, source.indexOf('\n}\n', start));
+    return [...body.matchAll(/^ {2}(\w+)\??[(:]/gm)].map(([, name]) => name);
+  };
+  const EARLIER = ['title', 'order', 'group', 'badge', 'icon', 'description', 'hidden', 'items', 'strips', 'places'];
+  const ADDED = ['panel'];
+
+  it('are each classified, so a new one cannot be added without deciding', () => {
+    expect(sectionFields().filter((field) => !EARLIER.includes(field) && !ADDED.includes(field)), 'new field(s) of ExtensionSection: list them in tests/extensions/seams.test.ts').toEqual([]);
+    expect([...EARLIER, ...ADDED].filter((field) => !sectionFields().includes(field)), 'listed here but no longer a field of ExtensionSection').toEqual([]);
+  });
+
+  it('that were added are in the guide and in the reference', () => {
+    for (const field of ADDED) {
+      for (const [name, text] of [['docs/extending.md', read('docs/extending.md')], ['docs/extensions.md', read('docs/extensions.md')]]) {
+        expect(new RegExp(`\`section\\.${field}[\`:(\\[ ]`).test(text), `${name} does not mention \`section.${field}\``).toBe(true);
+      }
+    }
+  });
+});
+
+/**
  * `online: 'only'` of a game mode travels in the registered mode info, but it is a seam of the local menus only: a mode for rooms is the same
  * room either way, so the relay's manifest names it like any mode, and the wire carries its name and nothing about where it is offered.
  * So the net layer and the relay read nothing of it: only the local screens ask `localGameModes`.

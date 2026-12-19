@@ -11,7 +11,7 @@
 // What an extension is made of.
 export { defineExtension, defineWorldObject } from './registry';
 export { localized } from './text';
-export type { Extension, LocalText, MatchView, ObserverContext, PlayerInfo, SettingsRow } from './types';
+export type { Extension, ExtensionPanel, LocalText, MatchView, ObserverContext, PlayerInfo, SettingsRow } from './types';
 // A row for the settings page (`settingsRows`): the groups it can stand in, and a segmented row that keeps its value in your `extensionStore`.
 export { segmentedRow, type SegmentedRowOptions } from './settings-rows';
 export type { SettingsGroup } from '../ui/screens/settings-rows';
@@ -69,6 +69,9 @@ export type { AnyGameMode } from '../sim/modes';
 // The room the player is in (`onlineRoom()`, read only) and when it changes, and the build's setting that keeps a waiting room while the player browses the title screen
 // (see "The room while browsing the menu" in docs/extensions.md).
 export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu } from '../ui/lobby/keep-room';
+export type { RoomBadgePlace } from '../ui/lobby/keep-room';
+export { setOnlineScreens } from '../ui/lobby/online-screens';
+export type { OnlineScreenResult, OnlineScreens } from '../ui/lobby/online-screens';
 // The rest of the online state, read only, as plain data: the room with its seats, the list of open rooms, the connection (see "The online state" in docs/extensions.md).
 export {
   onlineConnection, onlineRooms, onlineRoomsStatus, onOnlineConnectionChange, onOnlineRoomsChange, watchOnlineRooms,

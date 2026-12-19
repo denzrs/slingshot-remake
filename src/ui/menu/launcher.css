@@ -67,6 +67,15 @@
 .launcher__room-badge .item__icon { display: inline-flex; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; }
 .launcher__room-badge .item__title { font: 600 13px/1.2 var(--font-body); letter-spacing: 0; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 
+/* With `setKeepRoomInMenu(true, { badge: 'header' })` the way back to the room stands at the right of the header, on a wide window too: the room's name and its game. */
+@media (min-width: 761px) {
+  .launcher--room-header .launcher__head { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; }
+  .launcher--room-header .launcher__head > .stats-ticker { grid-column: 1 / -1; }
+  .launcher--room-header .launcher__room { display: flex; grid-column: 2; grid-row: 1; align-self: center; justify-self: end; margin: 0; }
+  .launcher--room-header .launcher__room:not(:has(> :not([hidden]))) { display: none; }
+}
+.launcher__room-badge .item__hint { overflow: hidden; color: var(--bone-dim); font: 11px/1.2 var(--font-body); text-overflow: ellipsis; white-space: nowrap; }
+
 .launcher__head .stats-ticker {
   margin-top: clamp(18px, 2.4vh, 28px);
 }

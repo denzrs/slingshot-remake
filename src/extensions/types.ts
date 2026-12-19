@@ -317,6 +317,24 @@ export interface SettingsRow {
 }
 
 /**
+ * What `ExtensionSection.panel` returns: a part of the page of the extension's own, drawn in the content area where a section's cards stand.
+ * The parts of the lobby (`roomListBlock` and the others) have this shape, so one or several of them can be the panel.
+ */
+export interface ExtensionPanel {
+  /** The element, drawn under the heading of the section. */
+  el: HTMLElement;
+  /**
+   * Rows the menu draws and navigates (cards, buttons of the menu's own kinds), under `el`, with the focus moving into them from the rail and
+   * the other rows by the arrow keys. Empty for a panel whose buttons are its own: they take the focus by Tab and Enter, as any button does.
+   */
+  items: MenuItem[];
+  /** The title screen refreshed (`app.menu.refresh()`, a resize, a change of language): draw again what is read from outside. */
+  update?(): void;
+  /** The title screen is left, or built again: stop what the panel started. The next build makes a new panel. */
+  dispose?(): void;
+}
+
+/**
  * A section of the title screen (`Extension.section`): an entry in the rail that, when chosen, shows its own cards in the content
  * area, as "Local" and "Online" do.
  */
@@ -359,9 +377,15 @@ export interface ExtensionSection {
   /**
    * The cards, built each time the title screen is built: read texts with `pick(text)` here, not once, so the screen follows a change
    * of language. Cards of kind `action` with an `icon` (`modeArt`) and a `hint` look like the game's own mode cards; the `section` of each is set by
-   * the title screen. A throw leaves the area empty and is named once on the console. Give `items` or `places`, not both.
+   * the title screen. A throw leaves the area empty and is named once on the console. Give `items`, `places` or `panel`, one of them.
    */
   items?(app: App): MenuItem[];
+  /**
+   * A part of the extension's own in the place of the cards: the content area shows `el`, and the `items` join the title screen's navigation.
+   * Built each time the title screen is built (so read texts with `pick(text)` here), and disposed with it. A throw leaves the area empty and is
+   * named once on the console. A section gives `items`, `places` or `panel`, one of them: `strips` are not read with a panel.
+   */
+  panel?(app: App): ExtensionPanel;
   /**
    * A second list under the cards, drawn as the game draws its quick game, daily challenge and tournament: low cards with the picture on the
    * left, side by side and filling the width (one takes the whole width, two take half each). Called when `items` is, with the same rules for

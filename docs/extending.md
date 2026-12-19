@@ -71,7 +71,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | A kind of planet or sun | `planetStyles`, `sunKinds` | [`world.ts`](examples/world.ts) | [Planet styles and sun kinds](extensions.md#planet-styles-and-sun-kinds) |
 | A personality for a CPU seat | `cpuLevels` | [`cpu-level.ts`](examples/cpu-level.ts) | [CPU levels of your own](extensions.md#cpu-levels-of-your-own) |
 | A setting on the settings page | `settingsRows` | [`settings-row.ts`](examples/settings-row.ts) | [A setting of your own](extensions.md#a-setting-of-your-own) |
-| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them, and optionally strips under the cards, a group heading, a badge, a description and a phone's tab bar (also for a group of pages) | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen) |
+| A section of the title screen: a rail entry beside Local and Online with cards of its own, or with two or more places and a switch between them, and optionally strips under the cards, a group heading, a badge, a description and a phone's tab bar (also for a group of pages); or with a `section.panel` of your own in place of the cards | `section` | [`section.ts`](examples/section.ts), [`section-places.ts`](examples/section-places.ts), [`online-page.ts`](examples/online-page.ts) | [A section of the title screen](extensions.md#a-section-of-the-title-screen), [a panel in place of the cards](extensions.md#a-panel-in-place-of-the-cards) |
 | A language | `languages` | [`language.ts`](examples/language.ts) | [Languages of your own](extensions.md#languages-of-your-own) |
 | A chapter of the help | `helpPages` | [`help.ts`](examples/help.ts) | [Help and tutorial pages](extensions.md#help-and-tutorial-pages) |
 | Things in the world (a mirror, a wall, a portal) | `worldObjects` | [`mirror-walls`](../src/extensions/bundled/mirror-walls.ts) | [Things in the world](extensions.md#things-in-the-world) |
@@ -177,6 +177,35 @@ export function seatsPage(app: App) {
 ```
 
 A page restyles a part through its `data-part` names and the `--lobby-*` custom properties ([the list](extensions.md#the-lobbys-parts)).
+
+### Online play as a page of your own
+
+A section can show a `panel` of its own in place of cards: `section.panel(app)` returns `{ el, items, update?, dispose? }`, the shape of the lobby's parts, so a section can be made of them. A build can also send every way into the lobby and into a room to such a page, and keep the way back to a waiting room in the header of the title screen:
+
+```ts
+import { defineExtension, roomActionsBlock, roomListBlock, roomSeatsBlock, setKeepRoomInMenu, setOnlineScreens } from '../api';
+
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Online', en: 'Online' },
+  description: { de: 'Online spielen auf einer Seite.', en: 'Online play on one page.' },
+  start() {
+    setKeepRoomInMenu(true, { badge: 'header' });                       // the way back stands in the header
+    setOnlineScreens({ lobby: () => ({ section: 'my-ext' }), room: () => ({ section: 'my-ext' }) });
+  },
+  section: {
+    title: { de: 'Online', en: 'Online' },
+    panel: (app) => {
+      const parts = [roomListBlock(app), roomSeatsBlock(app), roomActionsBlock(app)];
+      const el = document.createElement('div');
+      el.append(...parts.map((part) => part.el));
+      return { el, items: parts.flatMap((part) => part.items), dispose: () => parts.forEach((part) => part.dispose()) };
+    },
+  },
+});
+```
+
+[`online-page.ts`](examples/online-page.ts) is the whole example. Reference: [a panel in place of the cards](extensions.md#a-panel-in-place-of-the-cards), [screens of your own for online play](extensions.md#screens-of-your-own-for-online-play), [keeping the room while the player browses](extensions.md#keeping-the-room-while-the-player-browses-the-menu).
 
 
 ## From outside the game's folders

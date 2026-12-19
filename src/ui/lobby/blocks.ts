@@ -51,10 +51,17 @@ function session(): ReturnType<typeof ensureOnlineSession> & object {
 function make<T extends object>(
   app: App,
   options: BlockOptions | undefined,
-  build: (context: LobbyContext) => { el: HTMLElement; update(): void; dispose?(): void; extra: T; watch?: () => () => void },
+  build: (context: LobbyContext) => { el: HTMLElement; update(): void; dispose?(): void; extra: T; watch?: () => () => void; /** The part is for the time before a room: on its own page it is hidden while the player is in one. */ outsideRoom?: boolean },
 ): Block & T {
   const { context, release } = acquireContext(app, session(), options?.context);
   const part = build(context);
+  if (part.outsideRoom && !context.managed) {
+    const draw = part.update;
+    part.update = () => {
+      part.el.hidden = !!context.session.room;
+      draw();
+    };
+  }
   const unregister = context.register(part);
   // A part that follows the session by itself asks for what it shows; the lobby asks for what it shows in its own way.
   const stopWatching = context.managed ? null : part.watch?.() ?? null;
@@ -158,7 +165,7 @@ export function roomListBlock(app: App, options: RoomListBlockOptions = {}): Blo
       // The room list is not what is shown while the player is in a room.
       if (!s.room) list.renderRooms(s.rooms, s.roomListLoaded, !s.roomListLoaded && !!s.notice);
     };
-    return { el: list.roomsView, update, dispose: list.dispose, extra: {}, watch: watchOnlineRooms };
+    return { el: list.roomsView, update, dispose: list.dispose, extra: {}, watch: watchOnlineRooms, outsideRoom: true };
   });
 }
 
@@ -201,7 +208,7 @@ export function openRoomBlock(app: App, options: OpenRoomBlockOptions = {}): Ope
     });
     const el = form.el;
     el.append(form.createButton);
-    return { el, update: form.refresh, dispose: () => waitingFor?.(), extra: { create: form.createButton, dialogOpen: () => form.dialog.isOpen(), closeDialog: () => form.dialog.close() } };
+    return { el, update: form.refresh, dispose: () => waitingFor?.(), extra: { create: form.createButton, dialogOpen: () => form.dialog.isOpen(), closeDialog: () => form.dialog.close() }, outsideRoom: true };
   });
 }
 
@@ -218,7 +225,7 @@ export function codeJoinBlock(app: App, options?: BlockOptions): CodeJoinBlock {
     const code = createCodeJoin({ app, session: context.session, prefs: context.prefs, invited: context.invited, withName: context.connection.withName });
     const el = code.codeView;
     el.append(code.codeJoin);
-    return { el, update: code.onSessionUpdate, extra: { join: code.codeJoin, notice: () => code.codeNotice } };
+    return { el, update: code.onSessionUpdate, extra: { join: code.codeJoin, notice: () => code.codeNotice }, outsideRoom: true };
   });
 }
 

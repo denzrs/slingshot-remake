@@ -55,9 +55,10 @@ export function railTexts(owner: 'section' | 'page', value: unknown): { group?: 
  * a `strips` that is no function, and the one of a section that has `places` (each place gives its own).
  */
 export function stripProblems(section: unknown): string[] {
-  const { strips, places } = (typeof section === 'object' && section !== null ? section : {}) as { strips?: unknown; places?: unknown };
+  const { strips, places, panel } = (typeof section === 'object' && section !== null ? section : {}) as { strips?: unknown; places?: unknown; panel?: unknown };
   const problems: string[] = [];
-  if (strips !== undefined && places !== undefined) problems.push('section.strips is not read when the section has places: give strips on each place, so it was left out');
+  if (strips !== undefined && panel !== undefined) problems.push('section.strips is not read when the section has a panel, so it was left out');
+  else if (strips !== undefined && places !== undefined) problems.push('section.strips is not read when the section has places: give strips on each place, so it was left out');
   else if (strips !== undefined && typeof strips !== 'function') problems.push('section.strips must be a function that returns the strips and was left out');
   if (Array.isArray(places)) {
     places.forEach((place: unknown, index) => {
@@ -66,6 +67,20 @@ export function stripProblems(section: unknown): string[] {
     });
   }
   return problems;
+}
+
+/**
+ * What a section's `panel` returned, as far as it can be drawn: an `el` that is an element and `items` that is a list (left out it is empty). Else
+ * the sentence that says what is wrong, for the console.
+ */
+export function panelProblem(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return 'section.panel did not return an object';
+  const { el, items, update, dispose } = value as { el?: unknown; items?: unknown; update?: unknown; dispose?: unknown };
+  if (elementOf(el) === null) return 'section.panel did not return an element as `el`';
+  if (items !== undefined && !Array.isArray(items)) return 'section.panel returned `items` that is not a list';
+  if (update !== undefined && typeof update !== 'function') return 'section.panel returned an `update` that is not a function';
+  if (dispose !== undefined && typeof dispose !== 'function') return 'section.panel returned a `dispose` that is not a function';
+  return null;
 }
 
 /** An element that can go into the page (an SVG for an icon), else null. */
@@ -79,13 +94,16 @@ export function sectionProblems(extension: Extension): string[] {
   const section: unknown = extension.section;
   if (section === undefined) return [];
   if (typeof section !== 'object' || section === null) return ['section is not an object'];
-  const { title, order, hidden, items, places } = section as Partial<ExtensionSection>;
+  const { title, order, hidden, items, places, panel } = section as Partial<ExtensionSection>;
   const problems: string[] = [];
   if (!bothLanguages(title)) problems.push('section.title needs both languages');
-  if (items !== undefined && places !== undefined) problems.push('section has both items and places: give one of them');
-  else if (items === undefined && places === undefined) problems.push('section needs items (a function that returns the cards) or places (a list)');
+  const given = [items, places, panel].filter((value) => value !== undefined).length;
+  if (given > 1) problems.push('section has more than one of items, places and panel: give one of them');
+  else if (given === 0) problems.push('section needs items (a function that returns the cards), places (a list) or panel (a function that returns a part of its own)');
   else if (places !== undefined) problems.push(...placeProblems(places));
-  else if (typeof items !== 'function') problems.push('section.items must be a function that returns the cards');
+  else if (panel !== undefined) {
+    if (typeof panel !== 'function') problems.push('section.panel must be a function that returns { el, items }');
+  } else if (typeof items !== 'function') problems.push('section.items must be a function that returns the cards');
   if (order !== undefined && !(typeof order === 'number' && Number.isFinite(order))) problems.push('section.order must be a finite number');
   if (hidden !== undefined && typeof hidden !== 'function') problems.push('section.hidden must be a function');
   return problems;

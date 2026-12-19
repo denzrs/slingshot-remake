@@ -8,7 +8,7 @@ import { quickHint } from '../presets/quick-game';
 import { statsAvailable, statsScreen } from '../stats/stats';
 import type { App } from './app';
 import { onlineItem } from './online';
-import { keepRoomInMenu } from '../lobby/keep-room';
+import { keepRoomBadge, keepRoomInMenu } from '../lobby/keep-room';
 import { roomRailItem } from './room-badge';
 import { openSettings } from './settings';
 import { prepareModeScreen } from './setup';
@@ -58,6 +58,15 @@ export interface PanelPlace {
   strips?(): MenuItem[];
 }
 
+/** A part of an extension's own that a section shows in place of cards: built once for each build of the title screen. */
+export interface PanelBody {
+  el: HTMLElement;
+  /** Rows the menu draws and navigates under `el`. */
+  items: MenuItem[];
+  update?(): void;
+  dispose?(): void;
+}
+
 /** What an entry of the rail shows in the content area while it is chosen, when it is a section of its own rather than a page. */
 export interface LauncherPanel {
   /** The heading over the cards. */
@@ -66,6 +75,8 @@ export interface LauncherPanel {
   places: PanelPlace[];
   /** Whether the entry is out of the rail now, as its item says. */
   hidden?(): boolean;
+  /** The part of the extension's own that stands in place of the cards (the `places` are one place without cards then); built once for each build of the title screen. */
+  body?(): PanelBody;
   /** The line over the heading, with the open place's title after it: the entry's group. */
   group?: string;
   /** One sentence under the heading. */
@@ -136,7 +147,7 @@ export const LAUNCHER_ENTRIES: readonly LauncherEntry[] = [
   { id: 'local', slot: 'navigation', order: 10, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.local'), selected: () => c.section() === 'local', run: () => c.choose('local') }) },
   { id: 'online', slot: 'navigation', order: 20, rail: 'half', item: (c) => ({ kind: 'action', section: 'navigation', label: t('launcher.online'), selected: () => c.section() === 'online', run: () => c.choose('online') }) },
   // The room a build keeps while the player browses the menu (`setKeepRoomInMenu`): the way back, first of the small entries. Hidden without a room.
-  { id: 'room', slot: 'navigation', order: 5, rail: 'utility', available: keepRoomInMenu, item: (c) => roomRailItem(c.app) },
+  { id: 'room', slot: 'navigation', order: 5, rail: 'utility', available: () => keepRoomInMenu() && keepRoomBadge() === 'rail', item: (c) => roomRailItem(c.app) },
   { id: 'stats', slot: 'navigation', order: 30, rail: 'utility', item: (c) => statsItem(c.app, 'navigation', 'launcher__stats-nav') },
   { id: 'help', slot: 'navigation', order: 50, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__tutorial-nav', label: t('common.help'), run: () => c.app.menu.push(tutorialScreen(c.app)) }) },
   { id: 'settings', slot: 'navigation', order: 60, rail: 'utility', item: (c) => ({ kind: 'action', section: 'navigation', className: 'launcher__settings-nav', label: t('common.settings'), run: () => openSettings(c.app) }) },
