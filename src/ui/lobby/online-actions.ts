@@ -9,6 +9,7 @@ import { baseMode, isAnyGameMode, type AnyGameMode } from '../../sim/modes';
 import { startingRules } from '../presets/preset-cards';
 import type { App } from '../screens';
 import { connectErrorText } from './connection';
+import { acquireContext } from './context';
 import { createRoomOptions } from './open-room';
 import { defaultQuestions, type OnlineQuestions } from './online-questions';
 import { ensureOnlineSession, onlineSession } from './online-state';
@@ -108,6 +109,46 @@ async function prepare(app: App): Promise<{ ok: true; session: MultiplayerSessio
     saveLobbyPrefs(prefs);
   }
   return { ok: true, session, prefs, name };
+}
+
+export interface ConnectOnlineOptions {
+  /**
+   * Does what the lobby does on opening: connects only when the player was connected last time (or the build was given a relay), without the
+   * "connecting" message, and the connection block waits for it instead of showing its card for a moment. Left out, it connects whenever it is called.
+   */
+  quiet?: boolean;
+}
+
+/**
+ * Connects to the configured or the remembered relay, as the lobby's own connect does, and resolves when the player is connected or with why not; it
+ * never rejects. Turns online on first when it is off (the player is asked; a quiet call asks nobody and stays offline). Called while connected or
+ * connecting, it does nothing more: it resolves with the outcome of the connection that is there. A quiet call for a player who was not connected
+ * before does nothing and resolves with `declined` and no message. The connection blocks on the page show the progress and a failure, as in the lobby.
+ */
+export async function connectOnline(app: App, options: ConnectOnlineOptions = {}): Promise<OnlineResult> {
+  const quiet = options.quiet === true;
+  if (!onlineAllowed() && (quiet || !(await questions.consent(app)))) return fail('declined', quiet ? '' : t('online.off'));
+  const session = ensureOnlineSession();
+  if (!session) return fail('offline', t('multiplayer.connectFailed'));
+  if (session.connected) return { ok: true };
+  if (session.connecting) {
+    try {
+      await waitConnected(session);
+      return { ok: true };
+    } catch (error) {
+      return fail('offline', error instanceof Error ? error.message : t('multiplayer.connectFailed'));
+    }
+  }
+  const configured = Boolean(import.meta.env?.VITE_MULTIPLAYER_SERVER);
+  if (quiet && !configured && !loadLobbyPrefs(DEFAULT_SERVER).autoConnect) return fail('declined', '');
+  // The blocks of a page share one context with its connection; connecting through it is what lets them wait for a quiet connect.
+  const { context, release } = acquireContext(app, session);
+  try {
+    await context.connection.connect(quiet);
+    return session.connected ? { ok: true } : fail('offline', context.connection.message ?? t('multiplayer.connectFailed'));
+  } finally {
+    release();
+  }
 }
 
 /** A connection that another page started: waits for it, and throws when it fails. */

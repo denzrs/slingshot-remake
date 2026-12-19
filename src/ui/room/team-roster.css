@@ -5,7 +5,8 @@
 .team-column__head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 12px; }
 .team-column__head h3 { flex: 1; margin: 0; color: var(--team-tone); font: 800 30px/1 var(--font-display); text-transform: uppercase; }
 .team-column__count { display: grid; place-items: center; min-width: 28px; height: 26px; border: 1px solid color-mix(in srgb, var(--team-tone) 25%, transparent); border-radius: 3px; color: var(--team-tone); font: 12px/1 var(--font-mono); }
-.menu-page .team-roster.has-teams .slot-grid { grid-template-columns: minmax(0, 1fr); }
+.menu-page .team-roster.has-teams .slot-grid,
+.lobby-block .team-roster.has-teams .slot-grid { grid-template-columns: minmax(0, 1fr); }
 .team-roster__grid { min-height: 80px; }
 .roster-entry { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .crew-slot > .slot-card { flex: 1; width: 100%; }
@@ -88,8 +89,10 @@
 }
 /* A team with many seats: two columns (three from five seats on) of stacked cards, an open seat as a small two-line tile. */
 @media (min-width: 521px) {
-  .menu-page .team-roster.has-teams .slot-grid.has-many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .menu-page .team-roster.has-teams .slot-grid.has-most { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .menu-page .team-roster.has-teams .slot-grid.has-many,
+  .lobby-block .team-roster.has-teams .slot-grid.has-many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-page .team-roster.has-teams .slot-grid.has-most,
+  .lobby-block .team-roster.has-teams .slot-grid.has-most { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .team-roster.has-teams .has-many .pilot { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'level' 'assign'; }
   .team-roster.has-teams .has-many .pilot__body > .slot-card__portrait { display: none; }
   .team-roster.has-teams .has-many .slot-card__number { white-space: nowrap; }

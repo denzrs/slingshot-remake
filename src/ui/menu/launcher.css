@@ -658,6 +658,8 @@
   min-height: 0;
 }
 .briefing__cards > .briefing__preset-shell > .item--card { width: 100%; height: 100%; }
+/* A game without preset cards leaves the area out, and the carousel's controls with it. */
+.briefing__cards[hidden], .preset-carousel__nav.is-empty { display: none !important; }
 .briefing__cards > :is(.item--card, .briefing__preset-shell) .item__title {
   display: -webkit-box;
   min-height: 2.2em;

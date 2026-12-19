@@ -109,21 +109,24 @@
   .screen--menu-page .menu-page--lobby:not(.menu-page--room) .online-section-pager .item { min-height: 48px; padding: 10px 8px; border-bottom: 2px solid transparent; color: var(--bone-dim); font: 700 13px/1.4 var(--font-body); letter-spacing: 0; text-transform: none; opacity: 1; }
   .screen--menu-page .menu-page--lobby:not(.menu-page--room) .online-section-pager .mode-pager__item--active { border-bottom-color: var(--p2); color: var(--p2); text-shadow: none; }
   .screen--menu-page .menu-page--lobby .online-section-keys { display: none; }
-  .screen--menu-page .menu-page--lobby .online-identity { padding: 12px 0; border: 0; border-bottom: 1px solid var(--menu-line); border-radius: 0; background: transparent; gap: 16px; }
-  .screen--menu-page .menu-page--lobby .online-profile__name { font-size: 16px; }
-  .screen--menu-page .menu-page--lobby .online-profile__avatar { width: 36px; height: 36px; }
-  .screen--menu-page .menu-page--lobby .online-profile__edit { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: var(--phone-radius); }
-  .screen--menu-page .menu-page--lobby .online-connection { padding-top: 12px; }
-  .screen--menu-page .menu-page--lobby .lobby__button { min-height: 44px; padding: 10px 14px; border-radius: var(--phone-radius); font: 700 13px/1.4 var(--font-body); }
-  .screen--menu-page .menu-page--lobby .room-info { padding: 16px; margin: 8px 0 24px; border-radius: var(--phone-radius); }
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card { min-height: 56px; padding: 12px; gap: 10px; border-radius: var(--phone-radius); }
-  .screen--menu-page .menu-page--room .room-deck__crew .player-slot { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: 'num icon id ready' 'ctl ctl ctl ctl'; }
-  .screen--menu-page .menu-page--room .room-deck__crew .player-slot .option-selector { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .screen--menu-page .menu-page--room .room-deck__crew .option-selector__choice { min-height: 44px; padding: 8px 3px; font-size: 11px; }
-  .screen--menu-page .menu-page--room .room-deck__crew .option-selector__choice > span:last-child { display: block; }
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card__join { min-height: 44px; font: 700 13px/1.4 var(--font-body); }
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card__add-cpu { min-height: 44px; }
-  .screen--menu-page .menu-page--room .lobby__start-hint { font-size: 12px; line-height: 1.5; }
+  .lobby-block.lobby-block.online-identity { padding: 12px 0; border: 0; border-bottom: 1px solid var(--menu-line); border-radius: 0; background: transparent; gap: 16px; }
+  .lobby-block.lobby-block .online-profile__name { font-size: 16px; }
+  .lobby-block.lobby-block .online-profile__avatar { width: 36px; height: 36px; }
+  .lobby-block.lobby-block .online-profile__edit { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: var(--phone-radius); }
+  .lobby-block.lobby-block .online-connection { padding-top: 12px; }
+  .screen--menu-page .menu-page--lobby .lobby__button,
+  .lobby-block.lobby-block .lobby__button { min-height: 44px; padding: 10px 14px; border-radius: var(--phone-radius); font: 700 13px/1.4 var(--font-body); }
+  .screen--menu-page .menu-page--lobby .room-info,
+  .lobby-block.lobby-block.room-info { padding: 16px; margin: 8px 0 24px; border-radius: var(--phone-radius); }
+  .lobby-block.lobby-block.room-deck__crew .slot-card { min-height: 56px; padding: 12px; gap: 10px; border-radius: var(--phone-radius); }
+  .lobby-block.lobby-block.room-deck__crew .player-slot { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: 'num icon id ready' 'ctl ctl ctl ctl'; }
+  .lobby-block.lobby-block.room-deck__crew .player-slot .option-selector { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lobby-block.lobby-block.room-deck__crew .option-selector__choice { min-height: 44px; padding: 8px 3px; font-size: 11px; }
+  .lobby-block.lobby-block.room-deck__crew .option-selector__choice > span:last-child { display: block; }
+  .lobby-block.lobby-block.room-deck__crew .slot-card__join { min-height: 44px; font: 700 13px/1.4 var(--font-body); }
+  .lobby-block.lobby-block.room-deck__crew .slot-card__add-cpu { min-height: 44px; }
+  .screen--menu-page .menu-page--room .lobby__start-hint,
+  .lobby-block.lobby-block .lobby__start-hint { font-size: 12px; line-height: 1.5; }
 
   /* The waiting room is a compact flight deck: keep the crew and game close together. */
   .screen--menu-page .menu-page--room .menu-page__head { margin-bottom: 10px; }
@@ -139,31 +142,50 @@
   .screen--menu-page .menu-page--room[data-room-tab='lobby'] .online-section-viewport { display: none; }
   .screen--menu-page .menu-page--room .online-identity { gap: 8px; padding-block: 6px; }
   .screen--menu-page .menu-page--room .online-connection { padding-top: 8px; }
-  .screen--menu-page .menu-page--room .room-info { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 6px; margin: 0 0 8px; padding: 6px 8px; }
-  .screen--menu-page .menu-page--room .room-info__symbol { width: 44px; height: 44px; }
-  .screen--menu-page .menu-page--room .room-info__share { min-width: 0; gap: 4px; }
-  .screen--menu-page .menu-page--room .room-info__code { display: grid; flex: 1 0 auto; gap: 0; }
-  .screen--menu-page .menu-page--room .room-info__code .lobby__code-label { font-size: 10px; line-height: 1.2; }
-  .screen--menu-page .menu-page--room .room-info__code .lobby__code-value { font-size: 16px; }
-  .screen--menu-page .menu-page--room .room-info .lobby__icon-button { flex: none; width: 44px; height: 44px; }
-  .screen--menu-page .menu-page--room .room-info__switches { grid-column: 1 / -1; margin: 0; }
-  .screen--menu-page .menu-page--room .room-info__switches .segmented { width: 100%; }
-  .screen--menu-page .menu-page--room .room-info__switches .item--segmented { width: 100%; }
+  .screen--menu-page .menu-page--room .room-info,
+  .lobby-block.lobby-block.room-info { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 6px; margin: 0 0 8px; padding: 6px 8px; }
+  .screen--menu-page .menu-page--room .room-info__symbol,
+  .lobby-block.lobby-block .room-info__symbol { width: 44px; height: 44px; }
+  .screen--menu-page .menu-page--room .room-info__share,
+  .lobby-block.lobby-block .room-info__share { min-width: 0; gap: 4px; }
+  .screen--menu-page .menu-page--room .room-info__code,
+  .lobby-block.lobby-block .room-info__code { display: grid; flex: 1 0 auto; gap: 0; }
+  .screen--menu-page .menu-page--room .room-info__code .lobby__code-label,
+  .lobby-block.lobby-block .room-info__code .lobby__code-label { font-size: 10px; line-height: 1.2; }
+  .screen--menu-page .menu-page--room .room-info__code .lobby__code-value,
+  .lobby-block.lobby-block .room-info__code .lobby__code-value { font-size: 16px; }
+  .screen--menu-page .menu-page--room .room-info .lobby__icon-button,
+  .lobby-block.lobby-block.room-info .lobby__icon-button { flex: none; width: 44px; height: 44px; }
+  .screen--menu-page .menu-page--room .room-info__switches,
+  .lobby-block.lobby-block .room-info__switches { grid-column: 1 / -1; margin: 0; }
+  .screen--menu-page .menu-page--room .room-info__switches .segmented,
+  .lobby-block.lobby-block .room-info__switches .segmented { width: 100%; }
+  .screen--menu-page .menu-page--room .room-info__switches .item--segmented,
+  .lobby-block.lobby-block .room-info__switches .item--segmented { width: 100%; }
   .screen--menu-page .menu-page--room .room-deck__layout { gap: 12px; }
-  .screen--menu-page .menu-page--room .room-deck__roster-head { gap: 4px 10px; margin-bottom: 2px; }
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card { min-height: 48px; padding: 2px 8px; }
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card__join,
-  .screen--menu-page .menu-page--room .room-deck__crew .slot-card__add-cpu { min-height: 44px; }
-  .screen--menu-page .menu-page--room .briefing__cards { --preset-card-height: 144px; }
-  .screen--menu-page .menu-page--room .briefing__quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding-top: 8px; }
+  .screen--menu-page .menu-page--room .room-deck__roster-head,
+  .lobby-block.lobby-block .room-deck__roster-head { gap: 4px 10px; margin-bottom: 2px; }
+  .lobby-block.lobby-block.room-deck__crew .slot-card { min-height: 48px; padding: 2px 8px; }
+  .lobby-block.lobby-block.room-deck__crew .slot-card__join,
+  .lobby-block.lobby-block.room-deck__crew .slot-card__add-cpu { min-height: 44px; }
+  .screen--menu-page .menu-page--room .briefing__cards,
+  .lobby-block.lobby-block .briefing__cards { --preset-card-height: 144px; }
+  .screen--menu-page .menu-page--room .briefing__quick,
+  .lobby-block.lobby-block .briefing__quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding-top: 8px; }
   .screen--menu-page .menu-page--room .briefing__mayhem,
-  .screen--menu-page .menu-page--room .briefing__powerups { grid-column: 1 / -1; grid-row: auto; }
-  .screen--menu-page .menu-page--room .briefing__quick:not(:has(.item.is-readonly)) .briefing__mayhem:not(:has(> .item:not([hidden]))) { display: none; }
-  .screen--menu-page .menu-page--room .briefing__switches { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .screen--menu-page .menu-page--room .briefing__switch-action { grid-column: 1 / -1; }
+  .screen--menu-page .menu-page--room .briefing__powerups,
+  .lobby-block.lobby-block .briefing__mayhem,
+  .lobby-block.lobby-block .briefing__powerups { grid-column: 1 / -1; grid-row: auto; }
+  .screen--menu-page .menu-page--room .briefing__quick:not(:has(.item.is-readonly)) .briefing__mayhem:not(:has(> .item:not([hidden]))),
+  .lobby-block.lobby-block .briefing__quick:not(:has(.item.is-readonly)) .briefing__mayhem:not(:has(> .item:not([hidden]))) { display: none; }
+  .screen--menu-page .menu-page--room .briefing__switches,
+  .lobby-block.lobby-block .briefing__switches { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .screen--menu-page .menu-page--room .briefing__switch-action,
+  .lobby-block.lobby-block .briefing__switch-action { grid-column: 1 / -1; }
   .screen--menu-page .menu-page--room .menu-page__foot { margin-top: 6px; padding-top: 8px; }
   .screen--menu-page .menu-page--room .menu-page__actions { gap: 6px; }
-  .screen--menu-page .menu-page--room .lobby__start-hint { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.35; }
+  .screen--menu-page .menu-page--room .lobby__start-hint,
+  .lobby-block.lobby-block .lobby__start-hint { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.35; }
 
   .screen--title .launcher__nav { gap: 8px; }
   .screen--title .launcher__nav .item { min-height: 48px; border-radius: var(--phone-radius); }

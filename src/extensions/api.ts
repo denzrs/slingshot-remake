@@ -80,8 +80,8 @@ export {
 export type { RoomRules } from '../data/roomRules';
 // The actions of the online lobby as calls: join a room, open one, and what is done inside it (see "Acting on the online state" in docs/extensions.md).
 export {
-  addOnlineCpu, createOnlineRoom, joinOnlineRoom, leaveOnlineRoom, removeOnlineCpu, setOnlineCpu, setOnlineReady, setOnlineRoomLook, setOnlineRoomMode, setOnlineRoomRules, setOnlineTeam, startOnlineGame,
-  type CreateOnlineRoomOptions, type JoinOnlineRoomOptions, type OnlineFailure, type OnlineResult,
+  addOnlineCpu, connectOnline, createOnlineRoom, joinOnlineRoom, leaveOnlineRoom, removeOnlineCpu, setOnlineCpu, setOnlineReady, setOnlineRoomLook, setOnlineRoomMode, setOnlineRoomRules, setOnlineTeam, startOnlineGame,
+  type ConnectOnlineOptions, type CreateOnlineRoomOptions, type JoinOnlineRoomOptions, type OnlineFailure, type OnlineResult,
 } from '../ui/lobby/online-actions';
 export type { OnlineCan } from '../ui/lobby/online-state';
 export {
@@ -89,7 +89,7 @@ export {
   BLOCK_PARTS as ONLINE_BLOCK_PARTS, BLOCK_PROPERTIES as ONLINE_BLOCK_PROPERTIES,
 } from '../ui/lobby/blocks';
 export type {
-  Block as OnlineBlock, CodeJoinBlock, ConnectionBlock, OpenRoomBlock, OpenRoomBlockOptions, RoomActionsBlock, RoomActionsBlockOptions, RoomBriefingBlock,
+  Block as OnlineBlock, CodeJoinBlock, CodeJoinBlockOptions, ConnectionBlock, OpenRoomBlock, OpenRoomBlockOptions, RoomActionsBlock, RoomActionsBlockOptions, RoomBriefingBlock,
   RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
 } from '../ui/lobby/blocks';
 export type { Avatar } from '../data/avatars';

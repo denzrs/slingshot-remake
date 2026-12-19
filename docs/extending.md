@@ -179,7 +179,7 @@ export function seatsPage(app: App) {
 }
 ```
 
-A page restyles a part through its `data-part` names and the `--lobby-*` custom properties ([the list](extensions.md#the-lobbys-parts)).
+A part looks as in the lobby in any container, so the page only places it. A page that should open on a relay the player used before calls `void connectOnline(app, { quiet: true })` when it is built, as the lobby does on opening ([connecting](extensions.md#acting-on-the-online-state)). A page restyles a part through its `data-part` names and the `--lobby-*` custom properties ([the list](extensions.md#the-lobbys-parts)).
 
 ### Online play as a page of your own
 
