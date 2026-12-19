@@ -12,6 +12,7 @@ import gameMode from './game-mode';
 import help from './help';
 import language from './language';
 import look from './look';
+import onlineRooms from './online-rooms';
 import powerUp from './power-up';
 import rule from './rule';
 import secretPick from './secret-pick';
@@ -20,4 +21,4 @@ import sectionPlaces from './section-places';
 import settingsRow from './settings-row';
 import world from './world';
 
-export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces];
+export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces, onlineRooms];

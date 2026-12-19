@@ -489,20 +489,56 @@ onlineItem(app, { kind: 'action', label: pick(TEXT.rooms), run: () => app.openLo
 
 Without `options` the lobby is the one every mode shares. A mode this build does not have locks nothing: the lobby opens as without options. Joining by invite or by code works as in the open lobby: a room of another mode that is joined that way shows its own game while it is open. Statistics, tournaments and quick join for a mode are not part of this. `tests/extensions/locked-lobby.test.ts` and `tests/extensions/lobby-filter.test.ts` are the tests.
 
+### The online state
+
+An extension can draw its own view of online play from three read-only views: the list of open rooms, the room the player is in with its seats, and the connection. All are plain data copied from what the game's one online session holds, in the shape the core's lobby draws it: no session object and no wire type, and nothing secret (no password, token or seat secret). Every call returns a new copy, so changing what you got changes nothing. They are the same whether or not the build keeps the room while the player browses the menu ([below](#keeping-the-room-while-the-player-browses-the-menu)).
+
+```ts
+import { onlineConnection, onlineRoom, onlineRooms, onlineRoomsStatus, onOnlineConnectionChange, onOnlineRoomChange, onOnlineRoomsChange, watchOnlineRooms } from '../api';
+
+const stop = watchOnlineRooms();              // asks the relay for the list while a page shows it; stop() when the page closes
+const stopListening = onOnlineRoomsChange(() => draw(onlineRooms(), onlineRoomsStatus()));
+const room = onlineRoom();                    // the room with its seats, or null
+room?.seats.forEach((seat) => seat.you && seat.ready);
+onlineConnection().state;                     // 'off' | 'connecting' | 'connected' | 'failed'
+```
+
+**The list of open rooms.** `onlineRooms()` is the list the lobby shows, in the order it shows it. A listing is `{ id, number, name, host, symbol, color, gameMode, mode, mayhem, players, cpus, maxPlayers, locked, status, spectators, joinable, watchable }`:
+
+- `host` is the host's name, `mode` is `'ffa'` or `'team'`, `mayhem` is the strength of the room's chaos (above 0 for a Mayhem room, played in `gameMode`), `locked` says the room asks for a password, `status` is `'waiting'` or `'playing'`, `spectators` counts the people in the stands.
+- `joinable` is true when a seat can be taken: the room waits, has a free seat (or one a CPU gives up), is not laid out for more ships than this build holds (`seatLimit()`), and plays a game mode this build has. `watchable` is true when the room is one this build can show and the stands have room.
+- `onlineRoomsStatus()` tells an empty list from one that is not here: `'idle'` (no connection, or the player is in a room), `'loading'`, `'loaded'`, `'failed'` (the relay said something instead of a list).
+- `onOnlineRoomsChange(listener)` calls `listener` when the list or its status changes.
+- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one. It does not connect: connecting is the player's (or, with the actions of the next release, the extension's call).
+
+**The room.** `onlineRoom()` keeps the fields of the section below and adds:
+
+- `code` (what joins the room; it is `id`), `number`, `visibility` (`'public'` or `'private'`), `locked`, `mode` (`'ffa'` or `'team'`), `rules` (the host's rules for the game, a copy);
+- `seats`: everybody in the room in seat order, `{ id, name, avatar, color, team, ready, cpu, host, you }`. `cpu` is the CPU's level, or `null` for a person; `color` is the colour the lobby draws the seat in (its team's in a team game); `host` marks the host's seat and `you` the player's own;
+- `spectators`: the people in the stands, `{ id, name }`;
+- `you`: `{ host, spectator }`, who the player is here; somebody in the stands has no seat, so no seat has `you` set;
+- `table`: what of the host's choice the people here cannot play, as the lines the briefing shows (in the language in force, empty when nothing falls away; only while the room waits).
+
+**The connection.** `onlineConnection()` is `{ state, name, relay }`. `state` is `'off'` (not connected, and no attempt failed), `'connecting'` (an attempt, or a reconnect, is under way), `'connected'`, or `'failed'` (the last attempt did not work, until the next attempt or a disconnect). `name` is the player's online name, empty while there is none. `relay` is the address as the lobby's bar shows it (without `ws://`), empty while not connected and in a build that was given its relay. `onOnlineConnectionChange(listener)` calls `listener` when any of the three changes, a new name saved in the lobby included.
+
+Every `onOnline…Change` returns the function that stops the listening. A listener that throws is named on the console and the others are still called. A listener is only worked out for while there is one: the views cost nothing for a game without an extension that uses them. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in them. The online session exists once the player has used online play; without it the list is empty and idle, the room is `null`, and the connection is `off`.
+
+`tests/extensions/online-state.test.ts` is the test.
+
 ### The room the player is in
 
-A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read, and they are the same whether or not the build keeps the room while the player browses the menu (next section).
+A section of the title screen can show whether the player waits in an online room, and offer the way back. Both calls only read.
 
 ```ts
 import { onlineRoom, onOnlineRoomChange } from '../api';
 
-const room = onlineRoom(); // { id, name, gameMode, host, players, maxPlayers, waiting, tournament, symbol, color } | null
+const room = onlineRoom(); // { id, name, gameMode, host, players, maxPlayers, waiting, tournament, symbol, color, seats, ... } | null
 // in a section: draw again when the room changes
 const stop = onOnlineRoomChange(() => app.menu.refresh());
 ```
 
-- `onlineRoom()` is `null` outside a room. Otherwise `id`, `name` and `gameMode` (an `AnyGameMode`) say which room; `host` is true for the one who hosts it (never for somebody in the stands); `players` counts the seats taken, people and CPUs, of `maxPlayers`; `waiting` is false while a game is on; `tournament` is true for the room of a tournament's match, which has its own way back; `symbol` and `color` are the room's look (what `roomSymbols` and `roomColors` of an extension add are possible values).
-- `onOnlineRoomChange(listener)` calls `listener` when what `onlineRoom()` would say is another: a room is entered or left, somebody joins or leaves, the host switches the game. A line in the chat or a new room list does not call it. It returns the function that stops the listening. A listener that throws is named on the console and the others are still called. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in it.
+- `onlineRoom()` is `null` outside a room. Otherwise `id`, `name` and `gameMode` (an `AnyGameMode`) say which room; `host` is true for the one who hosts it (never for somebody in the stands); `players` counts the seats taken, people and CPUs, of `maxPlayers`; `waiting` is false while a game is on; `tournament` is true for the room of a tournament's match, which has its own way back; `symbol` and `color` are the room's look (what `roomSymbols` and `roomColors` of an extension add are possible values). The seats and the rest are in [the online state](#the-online-state).
+- `onOnlineRoomChange(listener)` calls `listener` when what `onlineRoom()` would say is another: a room is entered or left, somebody joins, leaves or gets ready, the host switches the game or changes the rules. A line in the chat or a new room list does not call it. It returns the function that stops the listening. A listener that throws is named on the console and the others are still called. Use `app.menu.refresh()` (rows that show a state) or `app.menu.rebuild()` (a section whose cards change) in it.
 - The room belongs to the game's one online session, which exists once the player has used online play. Without a session, and without a room, `onlineRoom()` is `null` and nothing is ever called.
 
 `tests/extensions/keep-room.test.ts` is the test.

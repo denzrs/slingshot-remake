@@ -127,6 +127,32 @@ At a table:
 
 A match started through a `mode` card stays on the device. For rooms use `gameModes`.
 
+### Reading the online state
+
+A section can draw its own view of online play: [`online-rooms.ts`](examples/online-rooms.ts) lists the rooms that are open and marks the one the player is in. It only reads; the three views (`onlineRooms()`, `onlineRoom()` with its seats, `onlineConnection()`) are plain data with change events, and `watchOnlineRooms()` asks the relay for the list while a page shows it:
+
+```ts
+import { defineExtension, onlineRooms, onlineRoomsStatus, onOnlineRoomsChange, watchOnlineRooms } from '../api';
+
+let stop = (): void => {};
+export default defineExtension({
+  id: 'my-ext',
+  title: { de: 'Offene Räume', en: 'Open rooms' },
+  description: { de: 'Listet offene Räume.', en: 'Lists open rooms.' },
+  start: (app) => void onOnlineRoomsChange(() => app.menu.rebuild()),
+  section: {
+    title: { de: 'Räume', en: 'Rooms' },
+    items: () => {
+      stop();
+      stop = watchOnlineRooms();   // asked for while the section is built, until the next build
+      return onlineRooms().map((room) => ({ kind: 'action', label: room.name, hint: `${room.players}/${room.maxPlayers}`, run: () => {} }));
+    },
+  },
+});
+```
+
+[Reference](extensions.md#the-online-state).
+
 ## From outside the game's folders
 
 An extension can live outside `src/extensions/local/`. A second repository or a host around the game installs its extensions by name before the game starts. The order of the imports is the order of the calls:

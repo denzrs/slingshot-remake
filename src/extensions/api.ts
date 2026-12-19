@@ -68,7 +68,14 @@ export type { LobbyEntry, LobbyOptions } from '../ui/lobby';
 export type { AnyGameMode } from '../sim/modes';
 // The room the player is in (`onlineRoom()`, read only) and when it changes, and the build's setting that keeps a waiting room while the player browses the title screen
 // (see "The room while browsing the menu" in docs/extensions.md).
-export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu, type OnlineRoom } from '../ui/lobby/keep-room';
+export { onlineRoom, onOnlineRoomChange, setKeepRoomInMenu } from '../ui/lobby/keep-room';
+// The rest of the online state, read only, as plain data: the room with its seats, the list of open rooms, the connection (see "The online state" in docs/extensions.md).
+export {
+  onlineConnection, onlineRooms, onlineRoomsStatus, onOnlineConnectionChange, onOnlineRoomsChange, watchOnlineRooms,
+  type OnlineConnection, type OnlineRoom, type OnlineRoomListing, type OnlineRoomsStatus, type OnlineSeat,
+} from '../ui/lobby/online-state';
+export type { RoomRules } from '../data/roomRules';
+export type { Avatar } from '../data/avatars';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
 export { setOnlineRoomGame } from '../ui/lobby/room-game';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).

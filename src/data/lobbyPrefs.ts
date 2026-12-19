@@ -56,10 +56,19 @@ export function loadLobbyPrefs(defaultServer: string): LobbyPrefs {
   }
 }
 
+const savedListeners = new Set<() => void>();
+
+/** Calls `listener` after the lobby's preferences were written down (the name, the relay). Returns the way to stop. */
+export function onLobbyPrefsSaved(listener: () => void): () => void {
+  savedListeners.add(listener);
+  return () => void savedListeners.delete(listener);
+}
+
 export function saveLobbyPrefs(prefs: LobbyPrefs): void {
   try {
     platform().storage.setItem(KEY, JSON.stringify(prefs));
   } catch {
     // Not fatal: the lobby just starts empty next time.
   }
+  for (const listener of [...savedListeners]) listener();
 }
