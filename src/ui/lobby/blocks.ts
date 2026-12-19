@@ -55,6 +55,8 @@ function make<T extends object>(
 ): Block & T {
   const { context, release } = acquireContext(app, session(), options?.context);
   const part = build(context);
+  // The styles of a part are scoped to this class, not to a page: the part looks the same in any container.
+  part.el.classList.add('lobby-block');
   if (part.outsideRoom && !context.managed) {
     const draw = part.update;
     part.update = () => {
@@ -104,6 +106,8 @@ export function onlineConnectionBlock(app: App, options?: BlockOptions): Connect
     const { connection } = context;
     const status = h('p.lobby__status', { role: 'status', 'aria-live': 'polite', 'data-part': 'connection-status' });
     // The lobby draws its own status line, with the invite's notes; a part of its own says what the connection and the relay say.
+    // The lobby takes the bar and the card out of this element and places them itself: they carry the class of their own, and the status here too.
+    status.classList.add('lobby-block');
     const el = h('div.lobby-block', { 'data-part': 'connection' }, connection.bar, connection.slot, ...(context.managed ? [] : [status]));
     const text = (): string => {
       const { session: s } = context;
@@ -219,10 +223,15 @@ export interface CodeJoinBlock extends Block {
   notice(): string | null;
 }
 
+export interface CodeJoinBlockOptions extends BlockOptions {
+  /** Draws the picture beside the field (the `code-art` part). Off, the field stands alone, for a narrow box. Default on. */
+  art?: boolean;
+}
+
 /** The field for a room's code, the choice between sitting down and watching, and the password the room asks for. */
-export function codeJoinBlock(app: App, options?: BlockOptions): CodeJoinBlock {
+export function codeJoinBlock(app: App, options?: CodeJoinBlockOptions): CodeJoinBlock {
   return make(app, options, (context) => {
-    const code = createCodeJoin({ app, session: context.session, prefs: context.prefs, invited: context.invited, withName: context.connection.withName });
+    const code = createCodeJoin({ app, session: context.session, prefs: context.prefs, invited: context.invited, withName: context.connection.withName, art: options?.art });
     const el = code.codeView;
     el.append(code.codeJoin);
     return { el, update: code.onSessionUpdate, extra: { join: code.codeJoin, notice: () => code.codeNotice }, outsideRoom: true };
@@ -355,7 +364,7 @@ export const BLOCK_PARTS = {
   connection: ['connection', 'connection-bar', 'connection-state', 'connection-status', 'connect-card', 'connect', 'disconnect'],
   roomList: ['room-list', 'room-chips', 'room-count', 'room-open', 'room-rows', 'room-row', 'room-join', 'room-watch', 'room-empty'],
   openRoom: ['open-room', 'open-capacity', 'open-create'],
-  codeJoin: ['code-join', 'code-input', 'code-password', 'code-join-button'],
+  codeJoin: ['code-join', 'code-art', 'code-input', 'code-password', 'code-join-button'],
   roomHead: ['room-head', 'room-symbol', 'room-code', 'room-copy-code', 'room-copy-invite', 'room-copy-password', 'room-lock', 'room-visibility'],
   roomSeats: ['room-seats', 'room-seats-list', 'room-count', 'room-mode', 'room-reset-teams', 'room-stands', 'room-watch-note', 'seat', 'seat-name', 'seat-ready', 'seat-cpu-level', 'seat-remove', 'seat-empty', 'seat-invite', 'seat-add-cpu'],
   roomBriefing: ['room-briefing', 'game-picker', 'briefing', 'preset-cards', 'quick-controls', 'rules-link'],

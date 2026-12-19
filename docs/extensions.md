@@ -672,6 +672,8 @@ await createOnlineRoom(app, { gameMode: 'classic' });               // the room 
 setOnlineReady(true);
 ```
 
+**Connecting.** `connectOnline(app, { quiet? })` connects to the relay the lobby would use (the build's own, or the one the player last used) and resolves, like the calls below, with an `OnlineResult` that says how it ended; it never rejects. It turns online on first when it is off (the player is asked), as `joinOnlineRoom` does. Called while connected, it resolves `ok` at once; called while a connection is coming up, it waits for that one, so a second call changes nothing. With `quiet: true` it does what the lobby does when it opens: it connects only when the player was connected last time (or the build was given a relay), says nothing about connecting, and asks nobody; for a player who was not connected before it does nothing and resolves `declined` with an empty `message`. The connection block of the page waits for a quiet connect instead of showing its card for a moment, so call it when the page is built, before or after placing the block. A page that wants the lobby's behaviour calls `void connectOnline(app, { quiet: true })` once when it opens.
+
 **Joining and opening.** Both take the `app` of your page and resolve (they never reject) with an `OnlineResult`: `{ ok: true }` once the relay has put the player in the room, or `{ ok: false, reason, message }`. `message` is the text the lobby shows for it, in the language in force. `reason` is one of:
 
 | `reason` | When |
@@ -744,13 +746,15 @@ Parts on one page share what they must: the player's name and the connection (so
 | `onlineConnectionBlock` | The connection card before there is a connection (relay address, the player's name) and the bar after it (name, symbol, relay, a way to disconnect), with the line the relay's notices go to | `message()` is the line's text |
 | `roomListBlock` | The open rooms, each with a button to join or watch, the password field of a locked room, and the chips by game mode | `filter` (a game mode id or `'all'`: shows the chips, starting on it), `onFilter(value)`, `chips`, `row(listing, el)` (add a badge or a line to a row; the join button stays), `empty` (an element in place of "no open rooms"), `onOpen` (shows the list's "open a room" button) |
 | `openRoomBlock` | The form for opening a room: look, name, visibility, password, seats | `gameMode` (the game the room plays; it starts on that game's first preset), `onCreated()`; `create` is the button, `dialogOpen()` and `closeDialog()` |
-| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `join` is the button; `notice()` is the relay's notice under the code |
+| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `art` (default on; `false` leaves out the picture beside the field, for a narrow box); `join` is the button; `notice()` is the relay's notice under the code |
 | `roomHeadBlock` | The room's symbol, code, the buttons that copy the code, the invite link and the password, and who may find it | `dialogOpen()` and `closeDialog()` for the look dialog |
 | `roomSeatsBlock` | The players: seats with name, readiness, CPU level and remove, teams, the free seats with "invite" and "+ CPU", and the stands | |
 | `roomBriefingBlock` | What the host plays: the game's presets, the quick rules and the link to all of them; a guest reads the same | `gameModes` (the games the host can pick from; one alone shows no choice), `picker` (default on); `begin()`, `startGame()`, `dialogOpen()`, `closeDialog()` |
 | `roomActionsBlock` | Ready, start, leave, the way back to the menu, the line that says why the game cannot start, and the place the room chat's button comes to | `onLeave()`; `ready`, `start`, `leave`, `toMenu` and `startHint` are the elements |
 
 The buttons call the same functions as the calls in [acting on the online state](#acting-on-the-online-state): the page does not need to wire anything, and a page that wants its own buttons uses the calls instead.
+
+**In any container.** A part looks as it does in the lobby wherever you place it: in a `div` of your own inside a section's panel, in a column, in a narrow box. The look is scoped to the class every part's root carries (`lobby-block`), not to the lobby's page, so a part needs no class of the game's on its container. A part's root takes the flow of its container: it sets no grid column or row of its own, and the lobby places its seats and briefing from its own layout (`.room-deck__layout > …`), not from the parts. Parts that the lobby shows in a room (the seats, the briefing, the room's head) look as they do in the lobby's room page, at any width and height of the window. A game without preset cards (`hidePresets`) draws the `preset-cards` part hidden, so the briefing keeps no empty area; the lobby's own page does the same. The class name is internal like the others: do not write rules for it.
 
 **Styling.** Class names inside a part are internal. What a page can rely on is the `data-part` names, and these custom properties; set a property on a part or above it, and each has the lobby's own look as its default.
 
@@ -759,7 +763,7 @@ The buttons call the same functions as the calls in [acting on the online state]
 | `onlineConnectionBlock` | `connection`, `connection-bar`, `connection-state`, `connection-status`, `connect-card`, `connect`, `disconnect` |
 | `roomListBlock` | `room-list`, `room-chips`, `room-count`, `room-open`, `room-rows`, `room-row` (one per room, with `data-room`), `room-join`, `room-watch`, `room-empty` |
 | `openRoomBlock` | `open-room`, `open-capacity`, `open-create` |
-| `codeJoinBlock` | `code-join`, `code-input`, `code-password`, `code-join-button` |
+| `codeJoinBlock` | `code-join`, `code-art` (the picture beside the field), `code-input`, `code-password`, `code-join-button` |
 | `roomHeadBlock` | `room-head`, `room-symbol`, `room-code`, `room-copy-code`, `room-copy-invite`, `room-copy-password`, `room-lock`, `room-visibility` |
 | `roomSeatsBlock` | `room-seats`, `room-seats-list`, `room-count`, `room-mode`, `room-reset-teams`, `room-stands`, `room-watch-note`, `seat` (one per seat, with `data-seat`), `seat-name`, `seat-ready`, `seat-cpu-level`, `seat-remove`, `seat-empty`, `seat-invite`, `seat-add-cpu` |
 | `roomBriefingBlock` | `room-briefing`, `game-picker`, `briefing`, `preset-cards`, `quick-controls`, `rules-link` |

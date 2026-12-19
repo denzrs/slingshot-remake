@@ -1,5 +1,6 @@
 /* The same six-seat flight deck for local crews and relay waiting rooms. */
-.menu-page .slot-grid {
+.menu-page .slot-grid,
+.lobby-block .slot-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
@@ -8,7 +9,8 @@
   padding: 0;
   list-style: none;
 }
-.menu-page .slot-card {
+.menu-page .slot-card,
+.lobby-block .slot-card {
   --slot-tone: var(--p2);
   position: relative;
   display: flex;
@@ -26,7 +28,8 @@
   font-size: 12px;
   text-align: left;
 }
-.menu-page .slot-card.is-self { border-color: var(--slot-tone); }
+.menu-page .slot-card.is-self,
+.lobby-block .slot-card.is-self { border-color: var(--slot-tone); }
 .slot-card__head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; color: var(--slot-tone); }
 .slot-card__number { font: 800 25px/1 var(--font-display); }
 .slot-card__kind { color: var(--slot-tone); font: 10px/1.4 var(--font-mono); letter-spacing: .07em; text-transform: uppercase; }
@@ -35,18 +38,24 @@
 .slot-card__portrait .player-icon { width: 56px; height: 56px; border: 0; background: transparent; color: var(--slot-tone); }
 .slot-card__portrait .player-icon svg { width: 100%; height: 100%; }
 .menu-page .slot-card:focus-visible,
-.slot-card :is(button, select):focus-visible { outline: 2px solid var(--slot-tone); outline-offset: 3px; }
-.menu-page .slot-card--empty {
+.slot-card :is(button, select):focus-visible,
+.lobby-block .slot-card:focus-visible { outline: 2px solid var(--slot-tone); outline-offset: 3px; }
+.menu-page .slot-card--empty,
+.lobby-block .slot-card--empty {
   color: var(--bone-dim);
   border: 1px dashed rgb(91 125 179 / .42);
   background: rgb(8 20 38 / .38);
   box-shadow: none;
 }
-.menu-page button.slot-card--empty { justify-content: center; align-items: center; text-align: center; cursor: pointer; }
+.menu-page button.slot-card--empty,
+.lobby-block button.slot-card--empty { justify-content: center; align-items: center; text-align: center; cursor: pointer; }
 .menu-page button.slot-card--empty:hover,
-.slot-card--empty:has(.slot-card__join:hover:not(:disabled)) { border-color: var(--p2); background: rgb(111 227 200 / .035); }
-.menu-page .slot-card--empty.item--choice-card { align-items: center; justify-content: center; text-align: center; cursor: default; }
-.menu-page .slot-card--empty.item--choice-card:is(:hover, :focus-within) { border-color: var(--p2); background: rgb(111 227 200 / .035); }
+.slot-card--empty:has(.slot-card__join:hover:not(:disabled)),
+.lobby-block button.slot-card--empty:hover { border-color: var(--p2); background: rgb(111 227 200 / .035); }
+.menu-page .slot-card--empty.item--choice-card,
+.lobby-block .slot-card--empty.item--choice-card { align-items: center; justify-content: center; text-align: center; cursor: default; }
+.menu-page .slot-card--empty.item--choice-card:is(:hover, :focus-within),
+.lobby-block .slot-card--empty.item--choice-card:is(:hover, :focus-within) { border-color: var(--p2); background: rgb(111 227 200 / .035); }
 .slot-card--empty .slot-card__head { color: var(--bone-dim); }
 .slot-card--empty .slot-card__kind { margin-left: auto; color: var(--bone-dim); font-size: 9px; }
 .slot-card--empty > .item__tag { position: absolute; top: 14px; left: 14px; font: 800 21px/1 var(--font-display); text-transform: uppercase; }
@@ -82,22 +91,31 @@
 .menu-page--room .menu-page__intro { margin-top: 10px; font-size: 12px; }
 .menu-page--room .room-deck { gap: 0; padding: 0; border: 0; background: none; }
 .room-deck__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
-.menu-page--room .room-deck__heading .setup__title { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--bone-dim); font: 12px/1.5 var(--font-body); }
-.menu-page--room .lobby__code { margin: 12px 0 18px; padding: 10px 16px; border: 1px solid var(--menu-line); border-radius: 3px; background: rgb(13 29 50 / .55); }
-.menu-page--room .lobby__code-value { font-size: 20px; }
-.menu-page--room .room-deck__roster-head { margin-bottom: 10px; }
+.menu-page--room .room-deck__heading .setup__title,
+.lobby-block .room-deck__heading .setup__title { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--bone-dim); font: 12px/1.5 var(--font-body); }
+.menu-page--room .lobby__code,
+.lobby-block .lobby__code { margin: 12px 0 18px; padding: 10px 16px; border: 1px solid var(--menu-line); border-radius: 3px; background: rgb(13 29 50 / .55); }
+.menu-page--room .lobby__code-value,
+.lobby-block .lobby__code-value { font-size: 20px; }
+.menu-page--room .room-deck__roster-head,
+.lobby-block .room-deck__roster-head { margin-bottom: 10px; }
 .room-deck__roster-head .lobby__note { color: var(--bone); font: 800 25px/1.2 var(--font-display); text-transform: uppercase; }
 /* Leaving sits left of the big action, where Back sits on every other page. */
-.menu-page--room .menu-page__actions > .lobby__button:last-child { order: -1; margin-right: 0; }
+.menu-page--room .menu-page__actions > .lobby__button:last-child,
+.lobby-block.menu-page__actions > .lobby__button:last-child { order: -1; margin-right: 0; }
 /* "Menü" (a build that keeps the room while the player browses) stands left of "Raum verlassen", with it. */
-.menu-page--room .menu-page__actions > .lobby__button--menu { order: -1; }
+.menu-page--room .menu-page__actions > .lobby__button--menu,
+.lobby-block.menu-page__actions > .lobby__button--menu { order: -1; }
 @media (max-width: 900px) {
-  .menu-page .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-page .slot-grid,
+  .lobby-block .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* A short window packs the seats a little closer, so two rows of them still fit. */
 @media (max-height: 960px) {
-  .menu-page .slot-grid { gap: 10px; }
-  .menu-page .slot-card { gap: 6px; padding: 11px; min-height: 180px; }
+  .menu-page .slot-grid,
+  .lobby-block .slot-grid { gap: 10px; }
+  .menu-page .slot-card,
+  .lobby-block .slot-card { gap: 6px; padding: 11px; min-height: 180px; }
   .slot-card__portrait { flex-basis: 44px; min-height: 44px; }
   .slot-card__portrait > .pilot-art { width: 70px; height: 44px; }
   .team-column__head { margin-bottom: 8px; }
@@ -105,15 +123,21 @@
   .pilot .option-selector__choice { min-height: 38px; gap: 3px; }
 }
 @media (max-width: 520px) {
-  .menu-page .slot-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .menu-page .slot-card { min-height: 190px; }
+  .menu-page .slot-grid,
+  .lobby-block .slot-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .menu-page .slot-card,
+  .lobby-block .slot-card { min-height: 190px; }
   .menu-page button.slot-card--empty,
-  .menu-page .slot-card--empty.item--choice-card { min-height: 150px; }
+  .menu-page .slot-card--empty.item--choice-card,
+  .lobby-block button.slot-card--empty,
+  .lobby-block .slot-card--empty.item--choice-card { min-height: 150px; }
   .crew-config { gap: 10px; margin-bottom: 16px; }
   .crew-config .segmented__option { font-size: 10px; }
   .crew-roster__heading .setup__title { font-size: 24px; }
-  .menu-page--room .lobby__code { gap: 8px; }
-  .menu-page--room .lobby__code > .lobby__button { min-height: 34px; padding: 6px 8px; font-size: 10px; }
+  .menu-page--room .lobby__code,
+  .lobby-block .lobby__code { gap: 8px; }
+  .menu-page--room .lobby__code > .lobby__button,
+  .lobby-block .lobby__code > .lobby__button { min-height: 34px; padding: 6px 8px; font-size: 10px; }
 }
 @media (hover: none) {
   .slot-card--empty.item--choice-card .slot-card__choices { display: grid; }
@@ -135,15 +159,21 @@
 }
 
 .menu-page--room .online-section-keys[hidden] { display: none; }
-.menu-page--room .lobby__code > .lobby__button { min-height: 34px; padding: 7px 10px; font: 11px/1.4 var(--font-body); }
-.menu-page--room .lobby__code > .lobby__button--primary { border-color: var(--menu-line); background: transparent; color: var(--p2); box-shadow: none; }
-.menu-page--room .lobby__code > .lobby__button--primary:hover { border-color: var(--p2); background: rgb(111 227 200 / .06); }
+.menu-page--room .lobby__code > .lobby__button,
+.lobby-block .lobby__code > .lobby__button { min-height: 34px; padding: 7px 10px; font: 11px/1.4 var(--font-body); }
+.menu-page--room .lobby__code > .lobby__button--primary,
+.lobby-block .lobby__code > .lobby__button--primary { border-color: var(--menu-line); background: transparent; color: var(--p2); box-shadow: none; }
+.menu-page--room .lobby__code > .lobby__button--primary:hover,
+.lobby-block .lobby__code > .lobby__button--primary:hover { border-color: var(--p2); background: rgb(111 227 200 / .06); }
 @media (min-width: 901px) {
   .menu-page .slot-grid[data-capacity='4'],
-  .menu-page .slot-grid[data-capacity='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-page .slot-grid[data-capacity='2'],
+  .lobby-block .slot-grid[data-capacity='4'],
+  .lobby-block .slot-grid[data-capacity='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Keep room metadata and player controls compact enough for two rows on a laptop. */
-.menu-page--room .room-deck__roster-head .lobby__button { min-height: 32px; padding: 6px 10px; font: 11px/1.4 var(--font-body); }
+.menu-page--room .room-deck__roster-head .lobby__button,
+.lobby-block .room-deck__roster-head .lobby__button { min-height: 32px; padding: 6px 10px; font: 11px/1.4 var(--font-body); }
 .player-slot__identity .lobby__player-name { flex: 1 1 80px; min-width: 0; font-size: 21px; }
 .player-slot__identity { padding-block: 6px; }
 .player-slot__controls .pill { min-height: 28px; padding: 5px 8px; font-size: 11px; }

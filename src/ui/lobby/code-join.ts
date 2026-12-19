@@ -17,6 +17,8 @@ export interface CodeJoinContext {
   invited: Invite | null;
   /** Runs the action with the player's name, asking for it first when there is none. */
   withName(action: (name: string) => void): void;
+  /** Draws the picture beside the field (the `code-art` part). Default on. */
+  art?: boolean;
 }
 
 export interface CodeJoin {
@@ -31,7 +33,7 @@ export interface CodeJoin {
 }
 
 /** A private room is not listed: its code gets you in — or the invite link, which carries it. */
-export function createCodeJoin({ app, session, prefs, invited, withName }: CodeJoinContext): CodeJoin {
+export function createCodeJoin({ app, session, prefs, invited, withName, art = true }: CodeJoinContext): CodeJoin {
   const sound = app.menu.sound;
   const codeInput = textInput(invited?.roomId ?? '', { maxLength: 16, autocomplete: 'off', spellcheck: false, placeholder: t('multiplayer.codePlaceholder') });
   codeInput.dataset.part = 'code-input';
@@ -92,7 +94,7 @@ export function createCodeJoin({ app, session, prefs, invited, withName }: CodeJ
   const codePasswordBox = h('div.online-code__password', { 'data-part': 'code-password' }, field(t('multiplayer.password'), secretField(codePassword)), codePasswordError);
   codePasswordBox.hidden = true;
   const codeView = h('section.online-code', { 'data-part': 'code-join' },
-    h('div.online-code__art', null, modeArt('code')),
+    ...(art ? [h('div.online-code__art', { 'data-part': 'code-art' }, modeArt('code'))] : []),
     h('div.online-code__form', null,
       // The placeholder names the field, so it has no label of its own: the box stays as tall as the one for opening a room.
       h('div.online-code__code', null, h('div.lobby__field', null, codeInput), codeError),

@@ -321,9 +321,10 @@
 
 /* Online lobby, room creation and the room share the same header and controls. */
 .menu-page--lobby .lobby { max-width: none; gap: 20px; }
-.menu-page--lobby .lobby__card { padding: 20px; border-color: var(--menu-line); background: rgb(13 29 50 / 0.6); }
+.menu-page--lobby .lobby__card,
+.lobby-block.lobby__card { padding: 20px; border-color: var(--menu-line); background: rgb(13 29 50 / 0.6); }
 .menu-page--lobby .lobby__card--wide { max-width: none; }
-.menu-page--lobby .lobby__connect { max-width: 960px; grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1fr); gap: 22px 56px; padding: 28px; }
+.lobby-block.lobby__connect { max-width: 960px; grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1fr); gap: 22px 56px; padding: 28px; }
 .lobby__connect > .setup__title, .lobby__connect > .lobby__fields, .lobby__connect > .lobby__button { grid-column: 2; }
 .lobby__connect > .lobby__button { justify-self: start; min-width: 160px; }
 .lobby__connect-art { grid-column: 1; grid-row: 1 / 4; align-self: center; }
@@ -331,7 +332,7 @@
 .lobby__connect-art .note { margin-bottom: 0; font-size: 12px; }
 .menu-page .lobby__button { min-height: 42px; padding: 10px 16px; border-radius: 3px; border-color: var(--menu-line); font-size: 12px; }
 .menu-page .lobby__button--primary { font-size: 23px; }
-.menu-page--lobby .lobby__connect > .lobby__button {
+.lobby-block.lobby__connect > .lobby__button {
   align-self: center;
   width: fit-content;
   height: 48px;
@@ -475,8 +476,9 @@
   }
   .menu-page .tutorial__title { font-size: 32px; }
   .menu-page--lobby .lobby { gap: 16px; }
-  .menu-page--lobby .lobby__card { padding: 16px; }
-  .menu-page--lobby .lobby__connect { grid-template-columns: minmax(0, 1fr); }
+  .menu-page--lobby .lobby__card,
+  .lobby-block.lobby__card { padding: 16px; }
+  .lobby-block.lobby__connect { grid-template-columns: minmax(0, 1fr); }
   .lobby__connect > .setup__title, .lobby__connect > .lobby__fields, .lobby__connect > .lobby__button { grid-column: 1; }
   .lobby__connect-art { grid-column: 1; grid-row: auto; }
   .lobby__connect-art .mode-art { height: 130px; }
