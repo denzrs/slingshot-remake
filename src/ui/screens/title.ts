@@ -12,6 +12,7 @@ import { CARDS_PER_ROW, cardSpans, compactRail, GRID_COLUMNS, placeSpans, stripS
 import { entriesOf, entryAttrs, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 import { orderedParts } from './launcher-header';
 import { utilityPlace } from './utilities';
+import { tickerPlace, type TickerPlace } from './title-ticker';
 import { entryShown, railTabs, type RailTab, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
 import { roomBadge } from './room-badge';
@@ -253,6 +254,18 @@ export function gameTitleScreen(app: App): Screen {
   // A resize fires many times per frame while a window is dragged; measuring both sections once per frame is enough.
   let resizeFrame = 0;
   let phone = onPhone();
+  // The ticker of this build of the screen, and the two elements it moves between when a window crosses into or out of the phone's width.
+  let tickerStop: AbortController | null = null;
+  let ticker: HTMLElement | null = null;
+  let headEl: HTMLElement | null = null;
+  let wordmarkEl: HTMLElement | null = null;
+  /** `'brand'` has no room on a phone: the ticker stands in the header's own line there, and goes back when the window is wide again. */
+  const tickerLine = (): TickerPlace => (tickerPlace() === 'brand' && onPhone() ? 'header' : tickerPlace());
+  const placeTicker = (): void => {
+    if (!ticker || !headEl || !wordmarkEl || tickerPlace() !== 'brand') return;
+    if (tickerLine() === 'brand') wordmarkEl.after(ticker);
+    else headEl.append(ticker);
+  };
   const onResize = (): void => {
     if (resizeFrame) return;
     resizeFrame = requestAnimationFrame(() => {
@@ -260,6 +273,7 @@ export function gameTitleScreen(app: App): Screen {
       // Crossing into or out of the phone layout changes which entries of the rail stand in sight, which the rows decide.
       if (phone !== onPhone()) {
         phone = onPhone();
+        placeTicker();
         app.menu.refresh();
       } else update();
     });
@@ -334,46 +348,61 @@ export function gameTitleScreen(app: App): Screen {
     { ...languageItem(app), section: 'language' },
   ];
   return {
-    build: () => h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
-      // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
-      ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
-      h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}${roomInHeader ? '.launcher--room-header' : ''}${utilityPlace() === 'header' ? '.launcher--utility-header' : ''}`, { 'data-part': 'launcher' },
-        h('header.launcher__head', { 'data-part': 'header' },
-          h('div.launcher__brand', { 'data-part': 'brand' },
-            h('h1.wordmark', { id: 'wordmark' }, 'Slingshot'),
-            ...(headerBodies.length ? [h('div.launcher__header-parts', { 'data-part': 'header-parts' },
-              ...headerBodies.map((body) => h('div.launcher__header-part', { 'data-part': 'header-part', 'data-entry': body.id },
-                body.el,
-                ...(body.items.length ? [h('div.items.launcher__header-items', { 'data-section': `header:${body.id}` })] : []),
-              )),
-            )] : []),
-            h('div.launcher__stats-mobile', { 'data-section': 'stats-mobile' }),
-            h('div.launcher__tutorial-mobile', { 'data-section': 'tutorial-mobile' }),
-            h('div.launcher__settings-mobile', { 'data-section': 'settings-mobile' }),
+    build: () => {
+      tickerStop?.abort();
+      tickerStop = new AbortController();
+      const line = tickerLine();
+      ticker = tickerPlace() === 'none' ? null : menuTicker(app.settings.statsTicker, undefined, tickerStop.signal);
+      ticker?.setAttribute('data-part', 'ticker');
+      // A part that asked to stay in the wordmark's line on a phone: how many, and the first of them, which takes the free room before it.
+      const firstIconPart = headerBodies.find((body) => body.phone === 'icons');
+      const iconParts = headerBodies.filter((body) => body.phone === 'icons').length;
+      const tickerIn = (where: TickerPlace): HTMLElement[] => (ticker && line === where ? [ticker] : []);
+      const wordmark = h('h1.wordmark', { id: 'wordmark', 'data-part': 'wordmark' }, 'Slingshot');
+      wordmarkEl = wordmark;
+      return h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
+        // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
+        ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
+        h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}${roomInHeader ? '.launcher--room-header' : ''}${utilityPlace() === 'header' ? '.launcher--utility-header' : ''}`, { 'data-part': 'launcher' },
+          (headEl = h('header.launcher__head', { 'data-part': 'header' },
+            h('div.launcher__brand', { 'data-part': 'brand', ...(iconParts ? { style: `--header-icons: ${iconParts}` } : {}) },
+              wordmark,
+              ...tickerIn('brand'),
+              ...(headerBodies.length ? [h(`div.launcher__header-parts${iconParts ? '.launcher__header-parts--icons' : ''}`, { 'data-part': 'header-parts' },
+                ...headerBodies.map((body) => h(`div.launcher__header-part${body.phone === 'icons' ? '.launcher__header-part--icons' : ''}${body === firstIconPart ? '.launcher__header-part--first-icon' : ''}`, { 'data-part': 'header-part', 'data-entry': body.id },
+                  body.el,
+                  ...(body.items.length ? [h('div.items.launcher__header-items', { 'data-section': `header:${body.id}` })] : []),
+                )),
+              )] : []),
+              h('div.launcher__stats-mobile', { 'data-section': 'stats-mobile' }),
+              h('div.launcher__tutorial-mobile', { 'data-section': 'tutorial-mobile' }),
+              h('div.launcher__settings-mobile', { 'data-section': 'settings-mobile' }),
+            ),
+            h('div.items.launcher__room', { 'data-section': 'room', 'data-part': 'room-badge' }),
+            ...tickerIn('header'),
+          )),
+          h('div.launcher__body', null,
+            h('nav.launcher__nav.items', { 'data-section': 'navigation', 'data-part': 'rail', 'aria-label': t('title.menuLabel') }),
+            content,
           ),
-          h('div.items.launcher__room', { 'data-section': 'room', 'data-part': 'room-badge' }),
-          menuTicker(app.settings.statsTicker),
-        ),
-        h('div.launcher__body', null,
-          h('nav.launcher__nav.items', { 'data-section': 'navigation', 'data-part': 'rail', 'aria-label': t('title.menuLabel') }),
-          content,
-        ),
-        h('footer.launcher__foot', { 'data-part': 'foot' },
-          h('p.keys', null, hintText('launcher.keys')),
-          h('div.items.launcher__language', { 'data-section': 'language' }),
-          h('div.title-foot', null,
-            creditsBadge(),
-            // The local dev build shows the dev dashboard link where the coffee button sits in production.
-            ...(import.meta.env.DEV
-              ? [h('a.launcher__debug', {
-                href: `/dev/?lang=${getLang()}`,
-                'aria-label': 'Dev Dashboard',
-              }, 'Debug')]
-              : coffeeShown() ? [coffeeButton()] : []),
+          ...tickerIn('foot'),
+          h('footer.launcher__foot', { 'data-part': 'foot' },
+            h('p.keys', null, hintText('launcher.keys')),
+            h('div.items.launcher__language', { 'data-section': 'language' }),
+            h('div.title-foot', null,
+              creditsBadge(),
+              // The local dev build shows the dev dashboard link where the coffee button sits in production.
+              ...(import.meta.env.DEV
+                ? [h('a.launcher__debug', {
+                  href: `/dev/?lang=${getLang()}`,
+                  'aria-label': 'Dev Dashboard',
+                }, 'Debug')]
+                : coffeeShown() ? [coffeeButton()] : []),
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
     items,
     // The first card of the open section.
     focusItem: items.findIndex((item) => item.section === firstCards(launcherSection, placeOf(launcherSection))),
@@ -381,6 +410,7 @@ export function gameTitleScreen(app: App): Screen {
     dispose: () => {
       window.removeEventListener('resize', onResize);
       document.removeEventListener('keydown', onPlaceKey, true);
+      tickerStop?.abort();
       for (const body of headerBodies) body.dispose?.();
       cancelAnimationFrame(resizeFrame);
       for (const p of panels) p.body?.dispose?.();

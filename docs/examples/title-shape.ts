@@ -6,9 +6,13 @@ let plays = 0;
  * Shapes the title screen: a part in the header beside the wordmark, a section whose cards stand in two blocks under small headings, a tag in the
  * corner of a card, and words that follow something (a count in a card's label and in the rail's badge, read again by `app.menu.refresh()`).
  * A build that wants the statistics, help and settings icons in the header on every width says `setUtilityPlace('header')` once, before the
- * title screen is built; the cards here open those pages with `openStatistics` and `openHelp`.
+ * title screen is built; the cards here open those pages with `openStatistics` and `openHelp`. `setTickerPlace('brand')` (also once, before the screen is
+ * built) moves the ticker of tips into the wordmark's line; `'foot'` puts it over the foot and `'none'` leaves it out, and `titleTicker(app)` builds one
+ * for a page or a part of an extension to place. A part as small as an icon says `phone: 'icons'` in what it returns, to stay in the wordmark's line
+ * on a phone.
  *
- * Style it with the names the title screen keeps, for example `[data-entry="example-title-shape"] { --entry-accent: #7fe3cf }`.
+ * Style it with the names the title screen keeps, for example `[data-entry="example-title-shape"] { --entry-accent: #7fe3cf }`
+ * or `[data-part="brand"] { --wordmark-size: 64px }`.
  */
 export default defineExtension({
   id: 'example-title-shape',

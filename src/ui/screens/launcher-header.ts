@@ -3,6 +3,8 @@ import type { MenuItem } from '../menu/menu';
 /** What a part of the header of the title screen gives once it is built (`Extension.header`): an element, rows for the navigation, and what to do on refresh and on the way out. */
 export interface HeaderBody {
   el: HTMLElement;
+  /** Where the part stands on a phone: on a line under the wordmark's (`'line'`), or in the wordmark's line before the icons (`'icons'`). */
+  phone: 'line' | 'icons';
   items: MenuItem[];
   update?(): void;
   dispose?(): void;

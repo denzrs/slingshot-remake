@@ -409,9 +409,46 @@ defineExtension({
 | Field of `header` | |
 | --- | --- |
 | `order` | A number, smaller first; 50 when left out. Parts with the same number keep the order of the extensions. A number that is not finite leaves the part out, with a message. |
-| `part(app)` | Builds the part each time the title screen is built (read texts with `pick(text)` here): `{ el, items?, update?, dispose? }`. `el` stands in the line of the wordmark, after it and before the game's own icons; `items` are rows of the menu that stand after `el` and join the title screen's keyboard and controller navigation; `update` runs on every `app.menu.refresh()`; `dispose` runs when the title screen is built again or left. A part that throws, or returns no `el`, leaves the header without it and is named once on the console. |
+| `part(app)` | Builds the part each time the title screen is built (read texts with `pick(text)` here): `{ el, items?, update?, dispose?, phone? }`. `el` stands in the line of the wordmark, after it and before the game's own icons; `items` are rows of the menu that stand after `el` and join the title screen's keyboard and controller navigation; `update` runs on every `app.menu.refresh()`; `dispose` runs when the title screen is built again or left. A part that throws, or returns no `el`, leaves the header without it and is named once on the console. |
 
-The game's own room slot (see [Keeping the room while the player browses the menu](#keeping-the-room-while-the-player-browses-the-menu)) is a line of its own under the wordmark's, so the order of the parts is among the parts. On a phone the parts have the line under the wordmark to themselves: keep them short.
+The game's own room slot (see [Keeping the room while the player browses the menu](#keeping-the-room-while-the-player-browses-the-menu)) is a line of its own under the wordmark's, so the order of the parts is among the parts.
+
+**A part on a phone.** From 760 px down a part stands on a line of its own under the wordmark, as `phone: 'line'` (the default) says. A small part, such as a ring with a number, costs a whole line there. `phone: 'icons'` in what `part(app)` returns keeps it in the wordmark's line instead, before the icons of statistics, help and settings; the wordmark gives way to it as it does for the icons. The wordmark leaves room for about 48 px for each such part, so make it as wide as an icon (40 px). A part that asks for `'icons'` and one that does not can stand together: the first stays in the line, the other takes a line of its own. A value that is neither stands on a line of its own and is named once on the console.
+
+```ts
+header: { part: (app) => ({ el: myRing(), phone: 'icons' }) },
+```
+
+**The ticker.** The title screen's ticker of tips and facts stands under the wordmark's line. A build that embeds the game can say where, with `setTickerPlace(place)` from `api.ts`, before the title screen is built:
+
+| Place | Where the ticker stands |
+| --- | --- |
+| `'header'` | In a line of its own under the wordmark's. The default. |
+| `'brand'` | In the wordmark's line, in the room left between the wordmark and the parts and icons, one line high; its label and its arrows stay. A phone has no room there: the ticker stands in the `'header'` line while the window is that narrow. |
+| `'foot'` | Over the foot, in the width of the frame. |
+| `'none'` | Nowhere: the game builds no ticker. |
+
+A value that is none of these leaves the setting as it was and is named on the console. The ticker carries `data-part="ticker"` wherever it stands.
+
+An extension that wants the tips in a page of its own or in a header part says `'none'` and builds one: `titleTicker(app)` returns `{ el, dispose }`, the same ticker (tips, or the relay's facts where there is a relay that keeps statistics and the player has them on, with its label, its arrows and its keyboard). Put `el` where you like and call `dispose` where the page or the part is disposed: it stops the ticker's timers.
+
+```ts
+import { defineExtension, h, setTickerPlace, titleTicker } from '../api';
+
+setTickerPlace('none');
+defineExtension({
+  id: 'my-ext',
+  title: { de: 'Mein Modus', en: 'My mode' },
+  description: { de: '…', en: '…' },
+  section: {
+    title: { de: 'Mein Modus', en: 'My mode' },
+    panel: (app) => {
+      const ticker = titleTicker(app);
+      return { el: h('div', null, ticker.el), items: [], dispose: ticker.dispose };
+    },
+  },
+});
+```
 
 **Statistics, help and settings in the header.** A build that embeds the game can say `setUtilityPlace('header')` (from `api.ts`, before the title screen is built). The three entries leave the rail and are the icons beside the wordmark on every width, as they are on a phone. The default is `'rail'`. A page of an extension can open the pages itself: `openStatistics(app)` (nothing opens in a build without a relay, which has no statistics), `openHelp(app)` and `openSettings(app)`.
 
@@ -424,7 +461,7 @@ The game's own room slot (see [Keeping the room while the player browses the men
 | `data-entry` | Every row of the rail, tab of a phone and card. The id of the extension (a section's rail entry and its cards carry the same one), or of the game's own entry (`local`, `online`, `stats`, `help`, `settings`, a mode such as `classic`). |
 | `data-kind` | The kind of the rail entry it stands for: `half`, `section`, `page` or `utility`. |
 | `data-size` | `small` on an entry whose extension asked for it. |
-| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room) and `foot`. |
+| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `wordmark`, `ticker` (the ticker, wherever it stands and in the one `titleTicker` builds), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room) and `foot`. |
 
 | Custom property | What it sets |
 | --- | --- |
@@ -432,8 +469,9 @@ The game's own room slot (see [Keeping the room while the player browses the men
 | `--rail-size` | The type size of the rows of the rail. |
 | `--rail-row-height` | The least height of a row of the rail. |
 | `--card-radius` | The radius of a card's corners. |
+| `--wordmark-size` | The type size of the wordmark. Unset, it is the game's own size for the window (`clamp(76px, min(10vw, 17vh), 144px)` on a wide window, smaller on a phone, where it also gives way to the icons). A seasonal decoration of the wordmark follows the size. |
 
-Set them on any of these elements, for example `[data-entry="my-ext"] { --entry-accent: #7fe3cf }` gives a section its own colour in the rail and on its cards, and `[data-part="rail"] { --rail-size: 22px }` sets every row of the rail. [`title-shape.ts`](examples/title-shape.ts) shows the header part, blocks, a tag and a live badge together.
+Set them on any of these elements, for example `[data-entry="my-ext"] { --entry-accent: #7fe3cf }` gives a section its own colour in the rail and on its cards, `[data-part="rail"] { --rail-size: 22px }` sets every row of the rail and `[data-part="brand"] { --wordmark-size: 64px }` makes the wordmark smaller. [`title-shape.ts`](examples/title-shape.ts) shows the header part, blocks, a tag and a live badge together.
 
 ## A single-player run of your own
 

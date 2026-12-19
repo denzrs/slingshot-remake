@@ -325,6 +325,12 @@ export interface ExtensionHeaderPart {
   update?(): void;
   /** The title screen is left, or built again: stop what the part started. The next build makes a new part. */
   dispose?(): void;
+  /**
+   * Where the part stands on a phone (a window up to 760 px wide). `'line'` (the default) is a line of its own under the wordmark's; `'icons'` keeps
+   * it in the wordmark's line, before the icons of statistics, help and settings, and the wordmark gives way to it. Make a part that asks for `'icons'`
+   * about as wide as one of the icons (40 px): the wordmark leaves that much room for it, no more.
+   */
+  phone?: 'line' | 'icons';
 }
 
 /** A place in the header of the title screen (`Extension.header`): drawn after the wordmark, in `order`. */

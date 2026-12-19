@@ -22,8 +22,23 @@ export class FakeElement {
   }
 
   append(...nodes: (FakeElement | string)[]): void {
-    for (const node of nodes) if (typeof node !== 'string') node.parent = this;
+    for (const node of nodes) if (typeof node !== 'string') { node.remove(); node.parent = this; }
     this.children.push(...nodes);
+  }
+
+  /** Takes the element out of its parent, as in a browser (an element has one parent: appending it elsewhere moves it). */
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+    this.parent = null;
+  }
+
+  /** Puts the nodes right behind this element, in its parent. */
+  after(...nodes: FakeElement[]): void {
+    const parent = this.parent;
+    if (!parent) return;
+    for (const node of nodes) node.remove();
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, ...nodes);
+    for (const node of nodes) node.parent = parent;
   }
 
   replaceChildren(...nodes: (FakeElement | string)[]): void {
@@ -68,6 +83,11 @@ export class FakeElement {
     // `hidden=""` is the attribute for the property, as in a browser.
     if (name === 'hidden') this.hidden = true;
     this.attributes.set(name, value);
+  }
+
+  removeAttribute(name: string): void {
+    if (name === 'hidden') this.hidden = false;
+    this.attributes.delete(name);
   }
 
   get textContent(): string {

@@ -86,11 +86,11 @@ function interleave(facts: FactPart[][], tips: FactPart[][]): Line[] {
 /**
  * The banner of a menu header, one line at a time, fading into the next.
  * With the statistics on (and a relay to ask) it alternates between numbers of the game and tips for it, in two colours;
- * with them off it is still there, as tips alone.
+ * with them off it is still there, as tips alone. Its timers stop when `signal` aborts (they also stop once the banner has left the document).
  */
-export function menuTicker(showStats = true, board = new StatsBoard()): HTMLElement {
+export function menuTicker(showStats = true, board = new StatsBoard(), signal?: AbortSignal): HTMLElement {
   const wantsFacts = showStats && leaderboardAvailable() && onlineAllowed();
-  const ticker = h('div.stats-ticker', { role: 'region', 'aria-label': t(wantsFacts ? 'stats.ticker.label' : 'tips.label'), 'aria-busy': 'true', 'data-kind': wantsFacts ? 'fact' : 'tip' });
+  const ticker = h('div.stats-ticker', { role: 'region', 'aria-label': t(wantsFacts ? 'stats.ticker.label' : 'tips.label'), 'aria-busy': 'true', 'data-kind': wantsFacts ? 'fact' : 'tip', 'data-part': 'ticker' });
   // The label is as wide as the longer of its two words in every state, so the line next to it never shifts when the kind changes.
   const labelText = h('span.stats-ticker__label-text', null, t(wantsFacts ? 'stats.ticker.label' : 'tips.label'));
   const label = h('span.stats-ticker__label', { 'aria-hidden': 'true' }, labelText, h('span.stats-ticker__label-size', null, t('stats.ticker.label')), h('span.stats-ticker__label-size', null, t('tips.label')));
@@ -106,6 +106,7 @@ export function menuTicker(showStats = true, board = new StatsBoard()): HTMLElem
   ticker.append(label, viewport, dots, accessibleFacts, toggle);
 
   const run = (lines: Line[]): void => {
+    if (signal?.aborted) return;
     const items = lines.map(lineElement);
     const marks = lines.map(() => h('span.stats-ticker__dot', null));
     let current = 0;
@@ -154,6 +155,10 @@ export function menuTicker(showStats = true, board = new StatsBoard()): HTMLElem
       if (held || ticker.classList.contains('is-expanded') || document.hidden) return;
       step(1);
     }, LINE_MS);
+    signal?.addEventListener('abort', () => {
+      clearInterval(timer);
+      clearTimeout(swap);
+    }, { once: true });
   };
   const tipsOnly = (): void => {
     ticker.setAttribute('aria-label', t('tips.label'));
