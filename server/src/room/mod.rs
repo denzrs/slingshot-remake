@@ -58,6 +58,9 @@ pub struct RoomManager {
     stats: Option<Arc<Stats>>,
     /// The room list goes out at most once per `lobby_interval`; see `broadcast_lobby`.
     lobby: LobbyThrottle,
+    /// Connections in a room that asked for the room list there, with the room they asked in: they are sent every change
+    /// of the list as a connection outside a room is, until `lobby_stop`, or until they leave that room.
+    lobby_followers: HashMap<u64, String>,
     /// Each room's relay for the host's state frames; see `relay`.
     wires: HashMap<String, relay::Wire>,
     /// Which room each seat token belongs to, so `resume` need not look through every room.
@@ -99,6 +102,7 @@ impl RoomManager {
             stats: None,
             // Unthrottled unless asked for: the tests read every broadcast as it happens.
             lobby: LobbyThrottle::default(),
+            lobby_followers: HashMap::new(),
             wires: HashMap::new(),
             tokens: HashMap::new(),
             tournaments: tournament::Tournaments::default(),
@@ -152,6 +156,7 @@ impl RoomManager {
         let from = self.net.peer_ip(conn);
         self.net.close(conn);
         self.last_rename.remove(&conn);
+        self.lobby_followers.remove(&conn);
         self.bots.remove(&conn);
         self.tournament_disconnect(conn);
         // A dropped connection in a running game keeps its seat for a while: it may come back.
@@ -337,9 +342,10 @@ impl RoomManager {
             // Every change is sent anyway: a client asking over and over is only refused the copies.
             RoomCommand::Lobby => {
                 if self.net.allow_lobby_request(conn) {
-                    self.send_lobby(conn);
+                    self.answer_lobby_request(conn);
                 }
             }
+            RoomCommand::LobbyStop => self.stop_lobby(conn),
             RoomCommand::CreateRoom(create) => self.create_room(conn, create, None),
             RoomCommand::JoinRoom(join) => self.join_room(conn, join, None),
             RoomCommand::Ready(ready) => self.set_ready(conn, ready),

@@ -69,7 +69,7 @@ describe('the list of open rooms', () => {
     expect(rooms.map((room) => room.id)).toEqual(['r1', 'r2']);
     expect(rooms[0]).toEqual({
       id: 'r1', number: 1, name: 'First', host: 'Ada', symbol: 'planet', color: '#ff8660', gameMode: 'classic', mode: 'ffa', mayhem: 0, players: 2, cpus: 0, maxPlayers: 4,
-      locked: false, status: 'waiting', spectators: 0, joinable: true, watchable: true,
+      locked: false, status: 'waiting', spectators: 0, yours: false, joinable: true, watchable: true,
     });
     // A running game is watched, not joined; a full stands are closed.
     expect(rooms[1]).toMatchObject({ status: 'playing', joinable: false, watchable: false });
@@ -169,11 +169,108 @@ describe('asking the relay for the list', () => {
     const second = watchOnlineRooms();
     first();
     first();
-    // The second watcher is still there: leaving the room puts the list back to be asked for.
+    // The second watcher is still there: the waiting room asks for the list, and leaving it puts the list back to be asked for.
     transport.say({ type: 'room_update', room: roomOf(), you: { playerId: 1, host: false } });
-    session.leaveRoom();
     expect(lobbyRequests()).toBe(2);
+    session.leaveRoom();
+    expect(lobbyRequests()).toBe(3);
     second();
+  });
+});
+
+describe('the list in a waiting room', () => {
+  const enter = (change: Partial<RoomInfo> = {}) => transport.say({ type: 'room_update', room: roomOf({ id: 'r1', ...change }), you: { playerId: 1, host: false } });
+  const sent = (type: string) => transport.sent.filter((message) => message.type === type).length;
+
+  it('is asked for by a watcher in a waiting room, once, and follows what the relay sends there', async () => {
+    await connect();
+    const stop = watchOnlineRooms();
+    enter();
+    expect(sent('lobby')).toBe(2);
+    // The list the player had on entering stays until the answer comes.
+    expect(onlineRoomsStatus()).toBe('loaded');
+    transport.say({ type: 'lobby_update', rooms: [listing()], live: true });
+    expect(onlineRoomsStatus()).toBe('loaded');
+    let told = 0;
+    const listen = onOnlineRoomsChange(() => told++);
+    transport.say({ type: 'lobby_update', rooms: [listing(), listing({ id: 'r9', name: 'New', number: 9 })] });
+    expect(onlineRooms().map((room) => room.id)).toEqual(['r1', 'r9']);
+    expect(told).toBe(1);
+    // Not asked again for each answer, and not again when the room changes.
+    enter({ name: 'Renamed' });
+    expect(sent('lobby')).toBe(2);
+    listen();
+    stop();
+  });
+
+  it('marks the room the player sits in and offers neither a seat nor the stands there', async () => {
+    await connect();
+    const stop = watchOnlineRooms();
+    enter();
+    transport.say({ type: 'lobby_update', rooms: [listing(), listing({ id: 'r2', name: 'Second', number: 2 })], live: true });
+    expect(onlineRooms().map((room) => [room.id, room.yours, room.joinable, room.watchable])).toEqual([['r1', true, false, false], ['r2', false, true, true]]);
+    stop();
+  });
+
+  it('is not asked for without a watcher, nor by a page that has nothing to show in a room', async () => {
+    await connect();
+    enter();
+    expect(sent('lobby')).toBe(1);
+    expect(onlineRoomsStatus()).toBe('idle');
+  });
+
+  it('tells the relay when the last watcher stops, and not before', async () => {
+    await connect();
+    const first = watchOnlineRooms();
+    const second = watchOnlineRooms();
+    enter();
+    transport.say({ type: 'lobby_update', rooms: [listing()], live: true });
+    first();
+    expect(sent('lobby_stop')).toBe(0);
+    second();
+    second();
+    expect(sent('lobby_stop')).toBe(1);
+    expect(onlineRoomsStatus()).toBe('idle');
+  });
+
+  it('says nothing to a relay that answered the one list and did not keep it', async () => {
+    await connect();
+    const stop = watchOnlineRooms();
+    enter();
+    transport.say({ type: 'lobby_update', rooms: [listing()] });
+    stop();
+    expect(sent('lobby_stop')).toBe(0);
+  });
+
+  it('asks in no game and no tournament match room, stops when the room starts one, and asks again when it waits', async () => {
+    await connect();
+    const stop = watchOnlineRooms();
+    enter({ status: 'playing' });
+    expect(sent('lobby')).toBe(1);
+    enter({ tournament: true } as Partial<RoomInfo>);
+    expect(sent('lobby')).toBe(1);
+    enter();
+    expect(sent('lobby')).toBe(2);
+    transport.say({ type: 'lobby_update', rooms: [listing()], live: true });
+    enter({ status: 'playing' });
+    expect(sent('lobby_stop')).toBe(1);
+    enter();
+    expect(sent('lobby')).toBe(3);
+    stop();
+  });
+
+  it('forgets the request with the room: leaving needs no stop, and the next room is asked in anew', async () => {
+    await connect();
+    const stop = watchOnlineRooms();
+    enter();
+    transport.say({ type: 'lobby_update', rooms: [listing()], live: true });
+    session.leaveRoom();
+    expect(sent('lobby_stop')).toBe(0);
+    expect(sent('lobby')).toBe(3);
+    transport.say({ type: 'lobby_update', rooms: [listing()] });
+    enter({ id: 'r2' });
+    expect(sent('lobby')).toBe(4);
+    stop();
   });
 });
 

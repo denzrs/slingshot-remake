@@ -47,7 +47,7 @@ let relay: ReturnType<typeof fakeRelay>;
 let session: MultiplayerSession;
 const app = {} as App;
 /** What the player answers when asked; each list is used up in order. */
-let answers: { consent: boolean[]; name: (string | null)[]; password: (string | null)[]; asked: string[] };
+let answers: { consent: boolean[]; name: (string | null)[]; password: (string | null)[]; leave: boolean[]; asked: string[] };
 
 /** The relay seats the player in `room` as guest 1, or as host 0. */
 const seat = (room: RoomInfo, you = { playerId: 1, host: false }) => relay.say({ type: 'room_update', room, you });
@@ -56,11 +56,12 @@ beforeEach(() => {
   setPlatform({ storage: memoryStorage() });
   setLang('en');
   setOnline(true);
-  answers = { consent: [], name: [], password: [], asked: [] };
+  answers = { consent: [], name: [], password: [], leave: [], asked: [] };
   setOnlineQuestions({
     consent: async () => { answers.asked.push('consent'); return answers.consent.shift() ?? false; },
     name: async (question) => { answers.asked.push(`name:${question.kind}`); return answers.name.shift() ?? null; },
     password: async ({ wrong }) => { answers.asked.push(wrong ? 'password:wrong' : 'password'); return answers.password.shift() ?? null; },
+    leave: async (_app, { room, other }) => { answers.asked.push(`leave:${room}>${other}`); return answers.leave.shift() ?? false; },
   });
   relay = fakeRelay();
   session = new MultiplayerSession({ settings: () => cloneSettings(DEFAULT_SETTINGS), matchStarted() {}, matchRestarted() {}, matchEnded() {} }, relay);
@@ -123,12 +124,90 @@ describe('joining a room', () => {
     expect((result as { message: string }).message).not.toBe('Room is full');
   });
 
-  it('refuses to join when the player is in a room already, and sends nothing', async () => {
-    await session.connect(DEFAULT_SERVER);
-    seat(roomOf());
-    relay.sent.length = 0;
-    expect(await joinOnlineRoom(app, { room: 'other' })).toMatchObject({ ok: false, reason: 'refused' });
-    expect(relay.sent).toEqual([]);
+  describe('from a waiting room', () => {
+    const inRoomAda = async (change: Partial<RoomInfo> = {}) => {
+      await session.connect(DEFAULT_SERVER);
+      seat(roomOf(change));
+      relay.sent.length = 0;
+    };
+    const otherRoom = (): RoomInfo => roomOf({ id: 'ZZ99', name: 'Grace\'s room', players: [player(0, 'Grace', true), player(1, 'Ben')] });
+
+    it('asks the player whether to leave, then leaves the room and joins the other one', async () => {
+      await inRoomAda();
+      relay.say({ type: 'lobby_update', rooms: [{ ...roomOf(), id: 'ZZ99', name: 'Grace\'s room', host: 'Grace', players: 1, cpus: 0, spectators: 0 } as never] });
+      relay.react = (message) => { if (message.type === 'join_room') seat(otherRoom()); };
+      answers.leave = [true];
+      expect(await joinOnlineRoom(app, { room: 'ZZ99' })).toEqual({ ok: true });
+      // The question names both rooms, as the list calls them.
+      expect(answers.asked).toEqual(['leave:Ada\'s room>Grace\'s room']);
+      expect(relay.sent.map((message) => message.type)).toEqual(['leave_room', 'join_room']);
+      expect(onlineRoom()?.id).toBe('ZZ99');
+    });
+
+    it('names the room by its code when the list does not know it', async () => {
+      await inRoomAda();
+      relay.react = (message) => { if (message.type === 'join_room') seat(otherRoom()); };
+      answers.leave = [true];
+      await joinOnlineRoom(app, { code: 'ZZ99' });
+      expect(answers.asked).toEqual(['leave:Ada\'s room>ZZ99']);
+    });
+
+    it('stays where it is when the player says no, and sends nothing', async () => {
+      await inRoomAda();
+      answers.leave = [false];
+      expect(await joinOnlineRoom(app, { room: 'ZZ99' })).toEqual({ ok: false, reason: 'declined', message: t('multiplayer.leaveFor.declined', { room: 'Ada\'s room' }) });
+      expect(relay.sent).toEqual([]);
+      expect(onlineRoom()?.id).toBe('K7QX');
+    });
+
+    it('opens a room the same way: asks, leaves, opens', async () => {
+      await inRoomAda();
+      relay.react = (message) => { if (message.type === 'create_room') seat(roomOf({ id: 'NEW1', name: 'New' }), { playerId: 0, host: true }); };
+      answers.leave = [true];
+      expect(await createOnlineRoom(app, {})).toEqual({ ok: true });
+      expect(answers.asked).toEqual(['leave:Ada\'s room>null']);
+      expect(relay.sent.map((message) => message.type)).toEqual(['leave_room', 'create_room']);
+      expect(onlineRoom()?.id).toBe('NEW1');
+    });
+
+    it('does not open a room when the player says no', async () => {
+      await inRoomAda();
+      answers.leave = [false];
+      expect(await createOnlineRoom(app, {})).toMatchObject({ ok: false, reason: 'declined' });
+      expect(relay.sent).toEqual([]);
+      expect(onlineRoom()?.id).toBe('K7QX');
+    });
+
+    it('says in German what it asks, and what the player stays in', async () => {
+      setLang('de');
+      await inRoomAda();
+      answers.leave = [false];
+      const result = await joinOnlineRoom(app, { room: 'ZZ99' });
+      expect((result as { message: string }).message).toBe('Du bleibst in „Ada\'s room“.');
+    });
+
+    it('refuses without a question and sends nothing while a game is on', async () => {
+      await inRoomAda({ status: 'playing' });
+      expect(await joinOnlineRoom(app, { room: 'other' })).toMatchObject({ ok: false, reason: 'refused' });
+      expect(await createOnlineRoom(app, {})).toMatchObject({ ok: false, reason: 'refused' });
+      expect(answers.asked).toEqual([]);
+      expect(relay.sent).toEqual([]);
+    });
+
+    it('refuses without a question and sends nothing in a tournament\'s match room', async () => {
+      await inRoomAda({ tournament: true } as Partial<RoomInfo>);
+      expect(await joinOnlineRoom(app, { room: 'other' })).toMatchObject({ ok: false, reason: 'refused' });
+      expect(await createOnlineRoom(app, {})).toMatchObject({ ok: false, reason: 'refused' });
+      expect(answers.asked).toEqual([]);
+      expect(relay.sent).toEqual([]);
+    });
+
+    it('does not leave when the room started a game while the player was being asked', async () => {
+      await inRoomAda();
+      setOnlineQuestions({ leave: async () => { seat(roomOf({ status: 'playing' })); return true; } });
+      expect(await joinOnlineRoom(app, { room: 'ZZ99' })).toMatchObject({ ok: false, reason: 'refused' });
+      expect(relay.sent).toEqual([]);
+    });
   });
 
   describe('a password', () => {

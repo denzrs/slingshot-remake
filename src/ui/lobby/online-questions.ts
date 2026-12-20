@@ -19,6 +19,8 @@ export interface OnlineQuestions {
   name(question: NameQuestion): Promise<string | null>;
   /** A locked room's password: the password, or null when the player turned the question down. `wrong` is set when one was tried and refused. */
   password(ask: { wrong: boolean }): Promise<string | null>;
+  /** The player is in a waiting room and asks to join or open another: whether to leave this one first. `other` is the room to join, or null for a room to open. True when they agree. */
+  leave(app: App, ask: { room: string; other: string | null }): Promise<boolean>;
 }
 
 /** Puts a dialog over the page, answers Escape for it, and takes it away again. */
@@ -83,6 +85,29 @@ function passwordPrompt(): { el: HTMLElement; ask(wrong: boolean, done: (passwor
   };
 }
 
+/** The question to leave a room first: the password card, with the answers "Stay" and "Leave room". Escape and a click beside it stay. */
+function leavePrompt(room: string, other: string | null): { el: HTMLElement; stay(): void; onAnswer(done: (leave: boolean) => void): void } {
+  const title = h('h3.name-prompt__title', null, t('multiplayer.leaveFor.title'));
+  const text = h('p.name-prompt__text', null, other === null ? t('multiplayer.leaveFor.open', { room }) : t('multiplayer.leaveFor.join', { room, other }));
+  const stay = button(t('multiplayer.leaveFor.stay'));
+  const go = button(t('multiplayer.leave'), true);
+  const panel = h('section.name-prompt', { role: 'alertdialog', 'aria-modal': 'true' }, title, text, h('footer.name-prompt__foot', null, stay, go));
+  const el = h('div.name-prompt-backdrop', null, panel);
+  let done: ((leave: boolean) => void) | null = null;
+  const answer = (leave: boolean) => {
+    const finish = done;
+    done = null;
+    finish?.(leave);
+  };
+  go.addEventListener('click', () => answer(true));
+  stay.addEventListener('click', () => answer(false));
+  el.addEventListener('pointerdown', (event) => { if (event.target === el) answer(false); });
+  el.addEventListener('dismiss', () => answer(false));
+  // The safe answer has the focus.
+  queueMicrotask(() => stay.focus());
+  return { el, stay: () => answer(false), onAnswer: (callback) => { done = callback; } };
+}
+
 export const defaultQuestions: OnlineQuestions = {
   consent: (app) => new Promise((resolve) => {
     // Escape and "keep it off" both go back through the menu, whose `back` asks the page first: online is on by then only if the player said yes.
@@ -100,4 +125,18 @@ export const defaultQuestions: OnlineQuestions = {
     const prompt = passwordPrompt();
     return over<string>(prompt.el, (finish) => prompt.ask(wrong, (password) => finish(password), () => finish(null)));
   },
+  leave: async (_app, { room, other }) => {
+    const prompt = leavePrompt(room, other);
+    return (await over<boolean>(prompt.el, (finish) => prompt.onAnswer((leave) => finish(leave)))) === true;
+  },
 };
+
+let current: OnlineQuestions = defaultQuestions;
+
+/** Replaces what the intents ask the player (for tests, and for a host that has dialogs of its own); `null` puts the game's own back. */
+export function setOnlineQuestions(own: Partial<OnlineQuestions> | null): void {
+  current = { ...defaultQuestions, ...own };
+}
+
+/** What the intents and the online parts ask the player now. */
+export const onlineQuestions = (): OnlineQuestions => current;

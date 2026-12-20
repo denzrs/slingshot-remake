@@ -11,7 +11,8 @@ import type { App } from '../screens';
 import { connectErrorText } from './connection';
 import { acquireContext } from './context';
 import { createRoomOptions } from './open-room';
-import { defaultQuestions, type OnlineQuestions } from './online-questions';
+import { leaveForAnother, roomNamed } from './leave-first';
+import { onlineQuestions } from './online-questions';
 import { ensureOnlineSession, onlineSession } from './online-state';
 import { roomActions, type RoomActions } from './room-actions';
 
@@ -24,7 +25,7 @@ import { roomActions, type RoomActions } from './room-actions';
 
 /** Why a join or an open did not happen. */
 export type OnlineFailure =
-  /** The player turned the consent, the name question or the password question down. */
+  /** The player turned the consent, the name question, the password question or the question whether to leave their room down. */
   | 'declined'
   /** No connection to the relay came up, or it was lost while waiting. */
   | 'offline'
@@ -42,12 +43,7 @@ export type OnlineResult = { ok: true } | { ok: false; reason: OnlineFailure; me
 
 const fail = (reason: OnlineFailure, message: string): OnlineResult => ({ ok: false, reason, message });
 
-let questions: OnlineQuestions = defaultQuestions;
-
-/** Replaces what the intents ask the player (for tests, and for a host that has dialogs of its own); `null` puts the game's own back. */
-export function setOnlineQuestions(own: Partial<OnlineQuestions> | null): void {
-  questions = { ...defaultQuestions, ...own };
-}
+export { setOnlineQuestions } from './online-questions';
 
 /** How long a join or an open waits for the relay's answer. */
 const ANSWER_MS = 15000;
@@ -78,12 +74,20 @@ function answered(session: MultiplayerSession): Promise<Answer> {
   });
 }
 
-/** What every intent that enters a room needs first: online allowed, a connection, and the player's name. */
-async function prepare(app: App): Promise<{ ok: true; session: MultiplayerSession; prefs: LobbyPrefs; name: string } | { ok: false; result: OnlineResult }> {
-  if (!onlineAllowed() && !(await questions.consent(app))) return { ok: false, result: fail('declined', t('online.off')) };
+/**
+ * What every intent that enters a room needs first: online allowed, a connection, and the player's name. A player in a waiting room is asked
+ * whether to leave it (`other` names the room to join, null says a room is to be opened); in a game or a tournament's match nothing is asked.
+ */
+async function prepare(app: App, other: string | null): Promise<{ ok: true; session: MultiplayerSession; prefs: LobbyPrefs; name: string } | { ok: false; result: OnlineResult }> {
+  if (!onlineAllowed() && !(await onlineQuestions().consent(app))) return { ok: false, result: fail('declined', t('online.off')) };
   const session = ensureOnlineSession();
   if (!session) return { ok: false, result: fail('offline', t('multiplayer.connectFailed')) };
-  if (session.room) return { ok: false, result: fail('refused', relayText('You are already in a room')) };
+  if (session.room) {
+    const stays = session.room.name;
+    const left = await leaveForAnother(app, session, other);
+    if (left === 'declined') return { ok: false, result: fail('declined', t('multiplayer.leaveFor.declined', { room: stays })) };
+    if (left === 'refused') return { ok: false, result: fail('refused', relayText('You are already in a room')) };
+  }
   const prefs = loadLobbyPrefs(DEFAULT_SERVER);
   if (!session.connected) {
     const configured = Boolean(import.meta.env?.VITE_MULTIPLAYER_SERVER);
@@ -102,7 +106,7 @@ async function prepare(app: App): Promise<{ ok: true; session: MultiplayerSessio
   }
   let name = onlineName(prefs);
   if (!name) {
-    const first = await questions.name({ kind: 'first' });
+    const first = await onlineQuestions().name({ kind: 'first' });
     if (first === null) return { ok: false, result: fail('declined', t('multiplayer.nameRequired')) };
     name = first;
     prefs.name = name;
@@ -127,7 +131,7 @@ export interface ConnectOnlineOptions {
  */
 export async function connectOnline(app: App, options: ConnectOnlineOptions = {}): Promise<OnlineResult> {
   const quiet = options.quiet === true;
-  if (!onlineAllowed() && (quiet || !(await questions.consent(app)))) return fail('declined', quiet ? '' : t('online.off'));
+  if (!onlineAllowed() && (quiet || !(await onlineQuestions().consent(app)))) return fail('declined', quiet ? '' : t('online.off'));
   const session = ensureOnlineSession();
   if (!session) return fail('offline', t('multiplayer.connectFailed'));
   if (session.connected) return { ok: true };
@@ -200,7 +204,7 @@ async function enter(
     }
     if (answer.kind === 'lost') return fail('offline', t('multiplayer.connectFailed'));
     if (answer.name && answer.suggestion) {
-      const other = await questions.name({ kind: 'taken', taken: name, suggested: answer.suggestion });
+      const other = await onlineQuestions().name({ kind: 'taken', taken: name, suggested: answer.suggestion });
       if (other === null) return refusal(answer);
       name = other;
       prefs.name = name;
@@ -224,15 +228,24 @@ export interface JoinOnlineRoomOptions {
   spectate?: boolean;
 }
 
+/** What the question to leave a room calls the room to join: its name when the list knows it, else what the caller gave. */
+const roomNamedFor = (target: string): string => {
+  const session = onlineSession();
+  return session ? roomNamed(session, target) : target;
+};
+
 /**
  * Joins a room, as the lobby's join buttons and its code page do. Turns online on first when it is off (the player is asked), connects when
  * there is no connection, asks for the player's name when there is none, and for the password of a locked room when none was given. Resolves
  * when the player is in the room, or with why not; it never rejects. The room itself is then `onlineRoom()`; `app.openLobby()` shows it.
+ *
+ * A player in a waiting room is asked, in the game's own dialog, whether to leave it for the other one: yes leaves it and goes on, no resolves with
+ * `declined`. In a game or in a tournament's match room nothing is asked and the call resolves with `refused`.
  */
 export async function joinOnlineRoom(app: App, options: JoinOnlineRoomOptions): Promise<OnlineResult> {
   const target = (options.room ?? options.code ?? '').trim();
   if (!target) return fail('gone', relayText('Room not found'));
-  const prepared = await prepare(app);
+  const prepared = await prepare(app, roomNamedFor(target));
   if (!prepared.ok) return prepared.result;
   const { session, prefs } = prepared;
   let password = options.password;
@@ -247,7 +260,7 @@ export async function joinOnlineRoom(app: App, options: JoinOnlineRoomOptions): 
       if (answer.notice !== 'Wrong password') return refusal(answer);
       // A password the caller gave and the relay refused is the caller's to correct.
       if (password !== undefined && !asked) return fail('password', t('multiplayer.passwordWrong'));
-      const given = await questions.password({ wrong: asked });
+      const given = await onlineQuestions().password({ wrong: asked });
       if (given === null) return fail('password', t(asked ? 'multiplayer.passwordWrong' : 'multiplayer.passwordNeeded'));
       password = given;
       asked = true;
@@ -273,11 +286,12 @@ export interface CreateOnlineRoomOptions {
 
 /**
  * Opens a room, as the lobby's room form does, and puts the player in it as its host. It takes the same road as {@link joinOnlineRoom}
- * (consent, connection, name), and sends what the form sends. Resolves when the room stands, or with why not.
+ * (consent, connection, name), and sends what the form sends. Resolves when the room stands, or with why not. Called by a player in a waiting
+ * room it asks whether to leave that one first, as {@link joinOnlineRoom} does.
  */
 export async function createOnlineRoom(app: App, options: CreateOnlineRoomOptions = {}): Promise<OnlineResult> {
   if (options.gameMode !== undefined && !isAnyGameMode(options.gameMode)) return fail('refused', relayText('This game mode needs an extension your version does not have'));
-  const prepared = await prepare(app);
+  const prepared = await prepare(app, null);
   if (!prepared.ok) return prepared.result;
   const { session, prefs } = prepared;
   const gameMode = options.gameMode ?? prefs.gameMode;

@@ -116,8 +116,19 @@ export class MultiplayerSession {
   get room(): RoomInfo | null { return this.current; }
   set room(room: RoomInfo | null) {
     this.current = room;
+    // The relay forgets a request for the list with the room it was made in.
+    if (this.listing && this.listing.room !== room?.id) this.listing = null;
     setTeamNames(room?.teamNames ?? null);
     setTeamColors(room?.teamColors?.map(roomColorCss) ?? null);
+  }
+  /** The list was asked for from this room: `asked` is waiting for the answer, `live` is kept current by the relay until `stopRooms`, `once` is all a relay without that gives. */
+  private listing: { room: string; state: 'asked' | 'live' | 'once' } | null = null;
+  /** The list of open rooms is being asked for from the room the player is in (`requestRooms`). */
+  get watchingRooms(): boolean { return !!this.current && this.listing?.room === this.current.id; }
+  /** The player is in a waiting room that is not a tournament's match, and not over a game: where the room list can be asked for, and another room entered after leaving this one. */
+  get inWaitingRoom(): boolean {
+    const room = this.current;
+    return !!room && room.status === 'waiting' && !room.tournament && !this.match;
   }
   you: { playerId: number; host: boolean; spectator?: boolean; spectatorId?: number } = { playerId: 0, host: false };
   /** The last thing worth telling the player (server errors, "host left", …). */
@@ -458,13 +469,39 @@ export class MultiplayerSession {
     this.emit();
   }
 
-  /** Ask the relay for a fresh room list after a recoverable list error. */
+  /**
+   * Ask the relay for a fresh room list after a recoverable list error. From a waiting room it asks for the list there: the relay then sends every
+   * change of it until `stopRooms`, until the room starts a game or until the player leaves; the list that was shown stays until the answer.
+   * Anywhere else in a room it asks for nothing.
+   */
   requestRooms(): void {
-    if (!this.connected || this.room) return;
+    if (!this.connected) return;
+    const room = this.current;
+    if (room) {
+      if (!this.inWaitingRoom) return;
+      if (this.listing?.state !== 'live') this.listing = { room: room.id, state: 'asked' };
+      this.send({ type: 'lobby' });
+      this.emit();
+      return;
+    }
     this.notice = null;
     this.roomListLoaded = false;
     this.send({ type: 'lobby' });
     this.emit();
+  }
+
+  /** The player has no use for the room list in this room any more: the relay stops sending it. Nothing happens when it was not asked for. */
+  stopRooms(): void {
+    if (this.dropListing()) this.emit();
+  }
+
+  /** Forgets the request for the list from the room, and tells the relay unless it answered that it keeps no list there. True when there was one. */
+  private dropListing(): boolean {
+    const listing = this.listing;
+    this.listing = null;
+    if (!listing || listing.room !== this.current?.id) return false;
+    if (listing.state !== 'once' && this.connected) this.send({ type: 'lobby_stop' });
+    return true;
   }
 
   // ————————————————————————————— Playing —————————————————————————————
@@ -601,6 +638,8 @@ export class MultiplayerSession {
         this.rooms = message.rooms;
         this.relaySeats = Number.isInteger(message.maxSeats) ? Math.min(SEAT_CEILING, Math.max(2, message.maxSeats!)) : DEFAULT_SEATS;
         this.roomListLoaded = true;
+        // The answer to a request from a room says whether the relay goes on sending: one that does not has no `live`, and needs no `lobby_stop`.
+        if (this.listing?.state === 'asked' && this.listing.room === this.current?.id) this.listing.state = message.live ? 'live' : 'once';
         break;
       case 'room_update':
         // A room laid out for more ships than this build holds cannot be shown or played here (the lobby does not offer it; a code or an invite can still lead to it).
@@ -617,6 +656,8 @@ export class MultiplayerSession {
           this.chatRoom = message.room.id;
         }
         this.room = message.room;
+        // A game or a tournament's match is no place for the list: the relay stops sending it there, and the player asks again when the room waits.
+        if (this.listing && (message.room.status !== 'waiting' || message.room.tournament)) this.dropListing();
         this.you = message.you;
         this.notice = message.notice ?? null;
         if (message.you.token) this.token = message.you.token;
@@ -937,6 +978,8 @@ export class MultiplayerSession {
   /** Back in the seat: the host starts its sync over with a complete frame, a guest gets one asked for. */
   private resumed(): void {
     this.reconnecting = false;
+    // The relay's request for the list belonged to the connection that dropped.
+    this.listing = null;
     this.silence = 0;
     if (this.isHost) this.resetEncoder();
     this.emit();

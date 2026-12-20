@@ -21,6 +21,39 @@ impl RoomManager {
         );
     }
 
+    /// A connection asks for the room list. One outside a room gets it, as it gets every change anyway. One in a waiting
+    /// room (not a tournament match's) gets it too and, said by `live`, every change from now on until `lobby_stop`, until it
+    /// leaves the room or until the room starts a game. Anywhere else in a room it is answered once, as before, without `live`.
+    pub(super) fn answer_lobby_request(&mut self, conn: u64) {
+        let Some(room) = self.room_of(conn) else {
+            self.send_lobby(conn);
+            return;
+        };
+        if !self.is_waiting(&room) || self.is_match_room(&room) {
+            self.send_lobby(conn);
+            return;
+        }
+        self.lobby_followers.insert(conn, room);
+        self.send_value(
+            conn,
+            &json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit, "live": true }),
+        );
+    }
+
+    /// The connection no longer wants the room list while it sits in a room.
+    pub(super) fn stop_lobby(&mut self, conn: u64) {
+        self.lobby_followers.remove(&conn);
+    }
+
+    /// Whether a connection in a room is sent the room list: it asked in this room, and the room waits.
+    fn follows_lobby(&self, conn: u64) -> bool {
+        self.lobby_followers.get(&conn).is_some_and(|room| {
+            self.room_of(conn).as_ref() == Some(room)
+                && self.is_waiting(room)
+                && !self.is_match_room(room)
+        })
+    }
+
     /// The room list changed. It goes out now unless one went out within the lobby interval; then
     /// `flush_lobby` sends it once the interval is over, with whatever changed in between.
     pub(super) fn broadcast_lobby(&mut self) {
@@ -59,9 +92,19 @@ impl RoomManager {
             return;
         };
         let bytes = crate::codec::Frame::from(bytes);
+        // Whoever asked in the room they are in has no use for the request any more once they are out of it.
+        let gone: Vec<u64> = self
+            .lobby_followers
+            .iter()
+            .filter(|(conn, room)| self.room_of(**conn).as_ref() != Some(*room))
+            .map(|(conn, _)| *conn)
+            .collect();
+        for conn in gone {
+            self.lobby_followers.remove(&conn);
+        }
         for conn in self.net.connected() {
-            // Players inside a room have no use for the room list.
-            if !self.is_placed(conn) {
+            // Players inside a room have no use for the room list, unless they asked for it there.
+            if !self.is_placed(conn) || self.follows_lobby(conn) {
                 self.send_fast(conn, &bytes);
             }
         }
@@ -340,6 +383,7 @@ impl RoomManager {
             self.error(conn, "You are not in a room");
             return;
         }
+        self.stop_lobby(conn);
         if !self.step_out_of_game(conn) {
             self.remove_from_room(conn, "A player left");
         }

@@ -6,6 +6,7 @@ import { segmentedControl } from '../menu/controls';
 import { h } from '../menu/menu';
 import { modeArt } from '../menu/mode-icons';
 import type { App } from '../screens';
+import { afterLeaving, roomNamed } from './leave-first';
 import { button, field, fieldError, passwordInput, secretField, showFieldError, textInput } from './widgets';
 
 /** What joining with a code needs of the lobby around it. */
@@ -73,13 +74,14 @@ export function createCodeJoin({ app, session, prefs, invited, withName, art = t
       codeInput.focus();
       return;
     }
-    withName((name) => {
+    // Out of a room this is the join at once; in a waiting room the player is asked to leave it first.
+    afterLeaving(app, session, roomNamed(session, roomId), () => withName((name) => {
       showFieldError(codePasswordError, null);
       codeJoinPending = true;
       codeNotice = null;
       passwordTarget = { error: codePasswordError, input: codePassword, reveal: codePasswordBox };
       session.joinRoom(roomId, name, codePassword.value, prefs.avatar, spectate);
-    });
+    }));
   };
   codeJoin.addEventListener('click', () => joinByCode());
   for (const input of [codeInput, codePassword]) {

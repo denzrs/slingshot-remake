@@ -690,13 +690,15 @@ room?.seats.forEach((seat) => seat.you && seat.ready);
 onlineConnection().state;                     // 'off' | 'connecting' | 'connected' | 'failed'
 ```
 
-**The list of open rooms.** `onlineRooms()` is the list the lobby shows, in the order it shows it. A listing is `{ id, number, name, host, symbol, color, gameMode, mode, mayhem, players, cpus, maxPlayers, locked, status, spectators, joinable, watchable }`:
+**The list of open rooms.** `onlineRooms()` is the list the lobby shows, in the order it shows it. A listing is `{ id, number, name, host, symbol, color, gameMode, mode, mayhem, players, cpus, maxPlayers, locked, status, spectators, yours, joinable, watchable }`:
 
 - `host` is the host's name, `mode` is `'ffa'` or `'team'`, `mayhem` is the strength of the room's chaos (above 0 for a Mayhem room, played in `gameMode`), `locked` says the room asks for a password, `status` is `'waiting'` or `'playing'`, `spectators` counts the people in the stands.
 - `joinable` is true when a seat can be taken: the room waits, has a free seat (or one a CPU gives up), is not laid out for more ships than this build holds (`seatLimit()`), and plays a game mode this build has. `watchable` is true when the room is one this build can show and the stands have room.
-- `onlineRoomsStatus()` tells an empty list from one that is not here: `'idle'` (no connection, or the player is in a room), `'loading'`, `'loaded'`, `'failed'` (the relay said something instead of a list).
+- `yours` marks the room the player sits in (while they sit in one). It is in the list, and it is neither `joinable` nor `watchable`: a page that draws the list in a room shows it as the player's own.
+- `onlineRoomsStatus()` tells an empty list from one that is not here: `'idle'` (no connection, or the player is in a room and no page asked for the list there), `'loading'`, `'loaded'`, `'failed'` (the relay said something instead of a list).
 - `onOnlineRoomsChange(listener)` calls `listener` when the list or its status changes.
-- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one. It does not connect: connecting is the player's, or what `joinOnlineRoom` and `createOnlineRoom` do first ([acting on the online state](#acting-on-the-online-state)).
+- `watchOnlineRooms()` asks the relay for the list, as the lobby's "try again" does, when a connected player has none yet or the last try failed, and keeps asking for it again after the player leaves a room, until every watcher has stopped. It returns the function that stops watching (a second call does nothing). Without a watcher this module asks the relay for nothing: `onlineRooms()` is then the last list the session heard, or an empty one.
+- **In a waiting room** a watcher asks for the list there too, once, and the relay then sends every change of it, as it does outside a room, until the last watcher stops, the player leaves, or the room starts a game (a game or a tournament's match room is not asked; a room that waits again is). `onlineRooms()`, `onlineRoomsStatus()` and `onOnlineRoomsChange` follow it as they do outside; the list the player had on entering stays until the first answer. A relay that does not keep the list for a player in a room (an older one) answers that one request: the list is then right once and does not refresh, and nothing says so as an error. The game's own lobby never shows the list in a room, so it never asks for it there. It does not connect: connecting is the player's, or what `joinOnlineRoom` and `createOnlineRoom` do first ([acting on the online state](#acting-on-the-online-state)).
 
 **The room.** `onlineRoom()` keeps the fields of the section below and adds:
 
@@ -732,18 +734,18 @@ setOnlineReady(true);
 
 | `reason` | When |
 | --- | --- |
-| `declined` | The player turned the consent to go online, the question about their name, or a room's password question down. Nothing was sent. |
+| `declined` | The player turned the consent to go online, the question about their name, a room's password question, or the question whether to leave the room they are in down. Nothing was sent. |
 | `offline` | No connection to the relay came up, or it was lost while waiting for the answer (no answer in 15 seconds counts as lost). |
 | `password` | The room is locked and the password was missing, wrong, or tried too often. |
 | `full` | The room has no seat to take. |
 | `gone` | The room is gone, no longer takes players, or `room` and `code` were empty. |
 | `name` | The relay does not take the player's name, and the player did not take the free one it offered. |
-| `refused` | Anything else: the relay's other refusals, a game mode this build does not have, being in a room already. |
+| `refused` | Anything else: the relay's other refusals, a game mode this build does not have, being in a game or in a tournament's match room already. |
 
 - `joinOnlineRoom(app, { room?, code?, password?, spectate? })`: `room` is the id a listing has, `code` the code a player is told (it is the same thing; `room` wins). A password you give is sent as it is, and a wrong one ends as `password` without asking the player. Without one, the player is asked when the room turns out to be locked, and again, saying so, while they get it wrong. `spectate` watches from the stands; a game that is under way is watched whatever it says.
 - `createOnlineRoom(app, { gameMode?, rules?, name?, visibility?, password?, maxPlayers?, look? })`: what is left out is what the room form starts with, the player's remembered room settings. A `gameMode` that is not the remembered one starts on that mode's first preset unless `rules` says otherwise; `maxPlayers` is kept between two and what this build and the relay seat; the room is named after the player when there is no `name`. The player's remembered pick of a game in the lobby is not changed. A game mode this build does not have is `refused` before anything is sent.
 - Both start by asking for what is missing, over whatever page is shown, as the lobby's own dialogs do: online is turned on after a "yes" on the page that asks for it (`requireOnline`); a connection is made to the relay the lobby would use (the build's own, or the one the player last used); a name is asked for when there is none (and the player is offered a free one when the relay says theirs is taken, as in the lobby); a password when one is needed. What the player answers is remembered as in the lobby.
-- Being in a room already is `refused` without anything sent. Neither call shows the room: `app.openLobby()` does ([above](#a-lobby-for-your-mode)), once the result is `ok`.
+- **Being in a room already.** In a waiting room the player is asked, in the game's own dialog ("Leave “{room}” and join “{other}”?", or "Leave “{room}” and open a new room?"; German too), whether to leave it. On a yes the room is left (the player stays connected) and the call goes on as from outside a room; on a no it resolves `declined` with "You stay in “{room}”." and sends nothing. The question comes before the others (a name, a password), so a player who says no is asked nothing else; a failure after a yes (a wrong password, a full room) leaves the player in no room. In a running game and in a tournament's match room nothing is asked and nothing is left: the call is `refused`, with nothing sent. A host with dialogs of its own answers the question with `setOnlineQuestions({ leave })` (`leave(app, { room, other })`, `other` is `null` for a room to open). Neither call shows the room: `app.openLobby()` does ([above](#a-lobby-for-your-mode)), once the result is `ok`.
 
 **Inside the room.** Each returns `false`, and sends nothing, when the player may not do it now, and `true` when it went out. They change the room, and the room's change reaches your listeners ([the online state](#the-online-state)); nothing is optimistic.
 
@@ -788,7 +790,7 @@ function roomPage(app: App) {
 
 Every part is `(app, options?) => { el, items, update, dispose }`:
 
-- `el` is the part's element; put it anywhere. A part that has nothing to show in the state the session is in (the room's parts out of a room, the room list in one) sets `el.hidden` itself.
+- `el` is the part's element; put it anywhere. A part that has nothing to show in the state the session is in (the room's parts out of a room, the room list in one) sets `el.hidden` itself; `inRoom` ([below](#the-parts-for-the-time-before-a-room-in-a-room)) keeps the three parts for the time before a room shown in a waiting room.
 - `items` are the rows the part adds to the page's keyboard and controller navigation. They are empty today, because the parts' buttons take the focus as any button does; spread them anyway, so a part that gets rows later needs no change on your page.
 - `update()` draws the part again. A part **follows the session by itself**, so a page calls it only when something the part reads from outside changed.
 - `dispose()` stops the part following the session and takes its dialogs away. Call it when the page closes. A page keeps no subscription of its own.
@@ -798,15 +800,30 @@ Parts on one page share what they must: the player's name and the connection (so
 | Part | What it is | Options and extras |
 | --- | --- | --- |
 | `onlineConnectionBlock` | The connection card before there is a connection (relay address, the player's name) and the bar after it (name, symbol, relay, a way to disconnect), with the line the relay's notices go to | `message()` is the line's text |
-| `roomListBlock` | The open rooms, each with a button to join or watch, the password field of a locked room, and the chips by game mode | `filter` (a game mode id or `'all'`: shows the chips, starting on it), `onFilter(value)`, `chips`, `row(listing, el)` (add a badge or a line to a row; the join button stays), `empty` (an element in place of "no open rooms"), `onOpen` (shows the list's "open a room" button) |
-| `openRoomBlock` | The form for opening a room: look, name, visibility, password, seats | `gameMode` (the game the room plays; it starts on that game's first preset), `onCreated()`; `create` is the button, `dialogOpen()` and `closeDialog()` |
-| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `art` (default on; `false` leaves out the picture beside the field, for a narrow box); `join` is the button; `notice()` is the relay's notice under the code |
+| `roomListBlock` | The open rooms, each with a button to join or watch, the password field of a locked room, and the chips by game mode | `inRoom`, `filter` (a game mode id or `'all'`: shows the chips, starting on it), `onFilter(value)`, `chips`, `row(listing, el)` (add a badge or a line to a row; the join button stays), `empty` (an element in place of "no open rooms"), `onOpen` (shows the list's "open a room" button) |
+| `openRoomBlock` | The form for opening a room: look, name, visibility, password, seats | `inRoom`, `gameMode` (the game the room plays; it starts on that game's first preset), `onCreated()`; `create` is the button, `dialogOpen()` and `closeDialog()` |
+| `codeJoinBlock` | The field for a room's code, the choice between sitting down and watching, and the password | `inRoom`, `art` (default on; `false` leaves out the picture beside the field, for a narrow box); `join` is the button; `notice()` is the relay's notice under the code |
 | `roomHeadBlock` | The room's symbol, code, the buttons that copy the code, the invite link and the password, and who may find it | `dialogOpen()` and `closeDialog()` for the look dialog |
 | `roomSeatsBlock` | The players: seats with name, readiness, CPU level and remove, teams, the free seats with "invite" and "+ CPU", and the stands | |
 | `roomBriefingBlock` | What the host plays: the game's presets, the quick rules and the link to all of them; a guest reads the same | `gameModes` (the games the host can pick from; one alone shows no choice), `picker` (default on); `begin()`, `startGame()`, `dialogOpen()`, `closeDialog()` |
 | `roomActionsBlock` | Ready, start, leave, the way back to the menu, the line that says why the game cannot start, and the place the room chat's button comes to | `onLeave()`; `ready`, `start`, `leave`, `toMenu` and `startHint` are the elements |
 
 The buttons call the same functions as the calls in [acting on the online state](#acting-on-the-online-state): the page does not need to wire anything, and a page that wants its own buttons uses the calls instead.
+
+#### The parts for the time before a room, in a room
+
+`roomListBlock`, `openRoomBlock` and `codeJoinBlock` are for the time before a room: on a page of your own they hide while the player is in one. A page that is also shown to a player who waits in a room (a lobby page of your own, reached from the title screen with [`setKeepRoomInMenu`](#keeping-the-room-while-the-player-browses-the-menu)) sets `inRoom: true` on them (it is an option of these three parts only, `OnlineInRoomOptions` in `api.ts`, default `false`):
+
+```ts
+// An extension's lobby page, also shown while the player waits in a room.
+const list = roomListBlock(app, { inRoom: true });   // rows drawn and kept fresh in a room
+const code = codeJoinBlock(app, { inRoom: true });
+const open = openRoomBlock(app, { inRoom: true });
+```
+
+- With `inRoom` a part stays shown while the player waits in a room that is not a tournament's match, and hides again while a game is on or in a tournament's match, as it does without the option. The list asks the relay for the list there (`watchOnlineRooms()` in a room, above) for as long as it is placed, draws its rows, and tells the relay to stop sending when it is disposed. The player's own room is a row like the others, marked "Your room" (`data-yours` on the row, `data-part="room-yours"` on the mark) and without a join or watch button.
+- Joining from a row or the code field, or opening a room from the form, then goes the road of `joinOnlineRoom` and `createOnlineRoom` ([below](#acting-on-the-online-state)): the player is asked whether to leave the room they are in, the room is left on a yes, and the other one is joined or opened. On a no nothing is sent and the player stays.
+- Without `inRoom` nothing changes: the part hides in a room, asks the relay for nothing there, and the game's own lobby, which never shows these parts in a room, never sends the request.
 
 **In any container.** A part looks as it does in the lobby wherever you place it: in a `div` of your own inside a section's panel, in a column, in a narrow box. The look is scoped to the class every part's root carries (`lobby-block`), not to the lobby's page, so a part needs no class of the game's on its container. A part's root takes the flow of its container: it sets no grid column or row of its own, and the lobby places its seats and briefing from its own layout (`.room-deck__layout > …`), not from the parts. Parts that the lobby shows in a room (the seats, the briefing, the room's head) look as they do in the lobby's room page, at any width and height of the window. A game without preset cards (`hidePresets`) draws the `preset-cards` part hidden, so the briefing keeps no empty area; the lobby's own page does the same. The class name is internal like the others: do not write rules for it.
 

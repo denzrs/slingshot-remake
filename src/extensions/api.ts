@@ -90,7 +90,7 @@ export {
 } from '../ui/lobby/blocks';
 export type {
   Block as OnlineBlock, CodeJoinBlock, CodeJoinBlockOptions, ConnectionBlock, OpenRoomBlock, OpenRoomBlockOptions, RoomActionsBlock, RoomActionsBlockOptions, RoomBriefingBlock,
-  RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
+  InRoomOptions as OnlineInRoomOptions, RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
 } from '../ui/lobby/blocks';
 export type { Avatar } from '../data/avatars';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
