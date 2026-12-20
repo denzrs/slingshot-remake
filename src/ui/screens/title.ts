@@ -12,6 +12,7 @@ import { CARDS_PER_ROW, cardSpans, compactRail, GRID_COLUMNS, placeSpans, stripS
 import { entriesOf, entryAttrs, launcherItems, railKind, statsItem, type LauncherContext, type LauncherSection, type LauncherSlot } from './launcher-entries';
 import { orderedParts } from './launcher-header';
 import { utilityPlace } from './utilities';
+import { titleFootPlace } from './title-foot';
 import { tickerPlace, type TickerPlace } from './title-ticker';
 import { entryShown, railTabs, type RailTab, type TabEntry } from './launcher-tabs';
 import { quickGame, quickWaiting } from './launcher-cards';
@@ -266,6 +267,27 @@ export function gameTitleScreen(app: App): Screen {
     if (tickerLine() === 'brand') wordmarkEl.after(ticker);
     else headEl.append(ticker);
   };
+  // Where the foot stands, read once for this build of the screen: the language switch is a row of the menu only where there is a place for it.
+  const footPlace = titleFootPlace();
+  // With `'rail'` the credits and the language switch stand in a block at the bottom of the rail; on a phone, with no rail beside the content, they
+  // go back to the foot and come out again when the window is wide.
+  let footKeys: HTMLElement | null = null;
+  let footLanguage: HTMLElement | null = null;
+  let footLine: HTMLElement | null = null;
+  let credits: HTMLElement | null = null;
+  let railFoot: HTMLElement | null = null;
+  let footInRail = false;
+  const placeFoot = (): void => {
+    if (footPlace !== 'rail' || !footKeys || !footLanguage || !footLine || !credits || !railFoot) return;
+    const wanted = !onPhone();
+    if (wanted === footInRail) return;
+    footInRail = wanted;
+    if (wanted) railFoot.append(footLanguage, credits);
+    else {
+      footKeys.after(footLanguage);
+      footLine.replaceChildren(credits, ...Array.from(footLine.children).filter((child) => child !== credits));
+    }
+  };
   const onResize = (): void => {
     if (resizeFrame) return;
     resizeFrame = requestAnimationFrame(() => {
@@ -274,6 +296,7 @@ export function gameTitleScreen(app: App): Screen {
       if (phone !== onPhone()) {
         phone = onPhone();
         placeTicker();
+        placeFoot();
         app.menu.refresh();
       } else update();
     });
@@ -345,7 +368,7 @@ export function gameTitleScreen(app: App): Screen {
     ...sectionStrips(sections, () => launcherSection, (section) => launcherPlaces.get(section)),
     // The switch between the places of a section, in the head of the content area.
     ...placeSwitch(sections, () => launcherSection, (section) => launcherPlaces.get(section), (section, place) => choosePlace(section, place)),
-    { ...languageItem(app), section: 'language' },
+    ...(footPlace === 'none' ? [] : [{ ...languageItem(app), section: 'language' }]),
   ];
   return {
     build: () => {
@@ -360,10 +383,35 @@ export function gameTitleScreen(app: App): Screen {
       const tickerIn = (where: TickerPlace): HTMLElement[] => (ticker && line === where ? [ticker] : []);
       const wordmark = h('h1.wordmark', { id: 'wordmark', 'data-part': 'wordmark' }, 'Slingshot');
       wordmarkEl = wordmark;
+      // The foot: the keys line, the language switch, the credits and the coffee or dev link. With `'rail'` the credits and the language switch move to
+      // the block at the bottom of the rail (`placeFoot`); with `'none'` there is no foot, and no language row either (the settings have it).
+      footKeys = footLanguage = footLine = credits = railFoot = null;
+      footInRail = false;
+      const foot: HTMLElement[] = [];
+      if (footPlace !== 'none') {
+        footKeys = h('p.keys', null, hintText('launcher.keys'));
+        footLanguage = h('div.items.launcher__language', { 'data-section': 'language' });
+        credits = creditsBadge();
+        footLine = h('div.title-foot', null,
+          credits,
+          // The local dev build shows the dev dashboard link where the coffee button sits in production.
+          ...(import.meta.env.DEV
+            ? [h('a.launcher__debug', {
+              href: `/dev/?lang=${getLang()}`,
+              'aria-label': 'Dev Dashboard',
+            }, 'Debug')]
+            : coffeeShown() ? [coffeeButton()] : []),
+        );
+        foot.push(h('footer.launcher__foot', { 'data-part': 'foot' }, footKeys, footLanguage, footLine));
+        if (footPlace === 'rail') {
+          railFoot = h('div.launcher__rail-foot', { 'data-part': 'rail-foot' });
+          placeFoot();
+        }
+      }
       return h('section.screen.screen--title', { 'aria-labelledby': 'wordmark' },
         // The tab bar of a phone: shown at the foot of the screen, and first among the rows so that it takes the focus before the entries and the cards.
         ...(tabs.length ? [h('div.items.launcher__tabs', { 'data-section': 'tabs', role: 'group', 'aria-label': t('launcher.tabs') })] : []),
-        h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}${roomInHeader ? '.launcher--room-header' : ''}${utilityPlace() === 'header' ? '.launcher--utility-header' : ''}`, { 'data-part': 'launcher' },
+        h(`div.launcher${tabs.length ? '.launcher--grouped' : ''}${pageTab() ? '.launcher--pages' : ''}${compact ? '.launcher--compact' : ''}${roomInHeader ? '.launcher--room-header' : ''}${utilityPlace() === 'header' ? '.launcher--utility-header' : ''}${footPlace === 'rail' ? '.launcher--foot-rail' : ''}`, { 'data-part': 'launcher' },
           (headEl = h('header.launcher__head', { 'data-part': 'header' },
             h('div.launcher__brand', { 'data-part': 'brand', ...(iconParts ? { style: `--header-icons: ${iconParts}` } : {}) },
               wordmark,
@@ -384,22 +432,10 @@ export function gameTitleScreen(app: App): Screen {
           h('div.launcher__body', null,
             h('nav.launcher__nav.items', { 'data-section': 'navigation', 'data-part': 'rail', 'aria-label': t('title.menuLabel') }),
             content,
+            ...(railFoot ? [railFoot] : []),
           ),
           ...tickerIn('foot'),
-          h('footer.launcher__foot', { 'data-part': 'foot' },
-            h('p.keys', null, hintText('launcher.keys')),
-            h('div.items.launcher__language', { 'data-section': 'language' }),
-            h('div.title-foot', null,
-              creditsBadge(),
-              // The local dev build shows the dev dashboard link where the coffee button sits in production.
-              ...(import.meta.env.DEV
-                ? [h('a.launcher__debug', {
-                  href: `/dev/?lang=${getLang()}`,
-                  'aria-label': 'Dev Dashboard',
-                }, 'Debug')]
-                : coffeeShown() ? [coffeeButton()] : []),
-            ),
-          ),
+          ...foot,
         ),
       );
     },

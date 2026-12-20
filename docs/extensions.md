@@ -450,6 +450,22 @@ defineExtension({
 });
 ```
 
+**The foot.** The foot of the title screen holds the keys line, the language switch, the credits block (credit line, version tag, privacy and terms links) and the coffee or dev link. A build that embeds the game can say where the credits and the language switch stand, with `setTitleFootPlace(place)` from `api.ts`, before the title screen is built:
+
+| Place | Where they stand |
+| --- | --- |
+| `'foot'` | In the foot, in the row under the content. The default. |
+| `'rail'` | In a block under the rail's last entry, in the rail's width, at the bottom of the frame (`data-part="rail-foot"`); the content takes the frame's whole height beside it. The foot keeps the keys line and the coffee or dev link. The language switch stays a row of the menu, after the rows of the content in the order of the keyboard. A phone has no rail beside the content: both stay in the foot there, and go back to the rail when the window is wide again. |
+| `'none'` | Nowhere: the game builds no foot (no credits, no keys line, no coffee or dev link) and no language row, so the keyboard has no row that nobody sees. The language is still in the settings. |
+
+A value that is none of these leaves the setting as it was and is named on the console. The credit and the privacy and terms links are the player's way to the legal pages: a build that says `'none'` shows them itself (`setLegalPages` gives it the texts), or leaves its players without them.
+
+```ts
+import { setTitleFootPlace } from '../api';
+
+setTitleFootPlace('rail');
+```
+
 **Statistics, help and settings in the header.** A build that embeds the game can say `setUtilityPlace('header')` (from `api.ts`, before the title screen is built). The three entries leave the rail and are the icons beside the wordmark on every width, as they are on a phone. The default is `'rail'`. A page of an extension can open the pages itself: `openStatistics(app)` (nothing opens in a build without a relay, which has no statistics), `openHelp(app)` and `openSettings(app)`.
 
 **Small entries.** `section.size` and `page.size` take `'small'`: the entry is drawn like statistics and help (small type, no capitals, a quiet colour). It keeps its kind: its place in the rail, its tab on a phone and what choosing it does.
@@ -461,7 +477,7 @@ defineExtension({
 | `data-entry` | Every row of the rail, tab of a phone and card. The id of the extension (a section's rail entry and its cards carry the same one), or of the game's own entry (`local`, `online`, `stats`, `help`, `settings`, a mode such as `classic`). |
 | `data-kind` | The kind of the rail entry it stands for: `half`, `section`, `page` or `utility`. |
 | `data-size` | `small` on an entry whose extension asked for it. |
-| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `wordmark`, `ticker` (the ticker, wherever it stands and in the one `titleTicker` builds), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room) and `foot`. |
+| `data-part` | `launcher` (the frame), `header`, `brand` (the line of the wordmark), `wordmark`, `ticker` (the ticker, wherever it stands and in the one `titleTicker` builds), `header-parts` and `header-part` (a part of an extension, with its `data-entry`), `rail`, `content`, `content-head`, `blocks`, `block` (with `data-layout`), `block-title`, `cards`, `strips`, `panel` (the element of a section's panel), `room-badge` (the header line of a kept room), `foot` and `rail-foot` (the block of the credits and the language at the bottom of the rail, only with `setTitleFootPlace('rail')`). |
 
 | Custom property | What it sets |
 | --- | --- |

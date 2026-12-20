@@ -41,6 +41,8 @@ export const TITLE_SCREEN_PARTS = {
   'room-badge': 'the room line',
   /** The foot: the keys, the language, the credits. */
   foot: 'the foot',
+  /** The block at the bottom of the rail with the credits and the language switch (`setTitleFootPlace('rail')`); only there, and not on a phone's width. */
+  'rail-foot': 'the foot of the rail',
 } as const;
 
 export type TitleScreenPart = keyof typeof TITLE_SCREEN_PARTS;
