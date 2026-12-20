@@ -46,7 +46,7 @@ export class SnapshotEncoder {
   private readonly sentJson = new Map<string, string>();
   private readonly sentRef = new Map<string, unknown>();
   private readonly cursors = new Map<string, TrailCursor>();
-  private trailsSent: { first: Trail | undefined; length: number } = { first: undefined, length: 0 };
+  private trailsSent: { first: Trail | undefined; last: Trail | undefined; length: number } = { first: undefined, last: undefined, length: 0 };
 
   /** The fields of `snapshot` that differ from what was last encoded. */
   encode(snapshot: object): StatePatch {
@@ -74,10 +74,11 @@ export class SnapshotEncoder {
 
   private trimTrails(trails: Trail[]): TrailsTail {
     const sent = this.trailsSent;
-    // Same round (same first entry) and only appended to: send just the news.
-    const appended = sent.length > 0 && trails.length >= sent.length && trails[0] === sent.first;
+    // Same round (same first and last entry) and only appended to: send just the news. A list with a trail left out or let in between (the
+    // shots a seat may have, a player's oldest trails dropped) is not one, and goes out whole.
+    const appended = sent.length > 0 && trails.length >= sent.length && trails[0] === sent.first && trails[sent.length - 1] === sent.last;
     const from = appended ? sent.length : 0;
-    this.trailsSent = { first: trails[0], length: trails.length };
+    this.trailsSent = { first: trails[0], last: trails[trails.length - 1], length: trails.length };
     return { from, items: trails.slice(from).map((trail) => ({ ...trail, points: trail.points.map(q) })) };
   }
 
@@ -107,6 +108,12 @@ export class SnapshotDecoder {
 
   /** Merges a patch; returns the complete snapshot, or null while the first (full) patch is missing. */
   apply(patch: StatePatch): Record<string, unknown> | null {
+    const fields = this.merge(patch);
+    return 'world' in fields && 'volley' in fields && 'phase' in fields ? fields : null;
+  }
+
+  /** Merges a patch of any part of a snapshot (the shots a seat was sent: `trails` and `volley`); returns every field it has so far. */
+  merge(patch: StatePatch): Record<string, unknown> {
     for (const [key, value] of Object.entries(patch)) {
       if (key === 'trails') {
         const { from, items } = value as TrailsTail;
@@ -121,7 +128,7 @@ export class SnapshotDecoder {
         this.fields[key] = value;
       }
     }
-    return 'world' in this.fields && 'volley' in this.fields && 'phase' in this.fields ? { ...this.fields } : null;
+    return { ...this.fields };
   }
 
   private rebuildVolley(key: string, wire: WireVolley | null): VolleySnapshot | null {

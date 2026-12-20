@@ -1,6 +1,7 @@
 import { isPowerUp } from '../sim/powerups';
 import { BONUS_KINDS, FIELD, KILL_SOURCES, seatLimit, SUDDEN_DEATH_KINDS } from '../sim/config';
 import { Packr, Unpackr } from 'msgpackr';
+import type { StatePatch } from './netsync';
 import { isExtraBonusName, MAX_EXTRA_BONUSES } from '../game/bonuses';
 
 // Records are a msgpackr extension, not plain MessagePack, and rmp-serde cannot decode them.
@@ -48,7 +49,7 @@ export function unpackMessage(bytes: Uint8Array): unknown {
 
 /** Encode state updates with a readable fixed header and opaque MessagePack payload. */
 export function packWireMessage(value: unknown): Uint8Array {
-  if (value && typeof value === 'object' && (value as { type?: unknown }).type === 'seat_state') return packSeatState(value as { seq?: unknown; seat?: unknown; state?: unknown });
+  if (value && typeof value === 'object' && (value as { type?: unknown }).type === 'seat_state') return packSeatState(value as SeatMessage);
   if (!value || typeof value !== 'object' || (value as { type?: unknown }).type !== 'state') {
     return packMessage(value);
   }
@@ -64,13 +65,22 @@ export function packWireMessage(value: unknown): Uint8Array {
   return bytes;
 }
 
+/** What a seat's frame says: its part of the state, the shots it is sent, or both. */
+interface SeatMessage {
+  seq?: unknown;
+  seat?: unknown;
+  state?: unknown;
+  shots?: unknown;
+}
+
 /**
- * A frame for one seat: the readable header (the sequence of the public frame it goes with, and the seat) and the seat's part of the state,
- * which is `null` when the seat has none any more. The relay reads the header to know where to send it and never the payload.
+ * A frame for one seat: the readable header (the sequence of the public frame it goes with, and the seat) and what is the seat's alone:
+ * its part of the state (`null` when the seat has none any more) and the change in the shots it is sent (`null` when it is sent what
+ * everybody is). A frame holds the one, the other or both. The relay reads the header to know where to send it and never the payload.
  */
-function packSeatState(message: { seq?: unknown; seat?: unknown; state?: unknown }): Uint8Array {
+function packSeatState(message: SeatMessage): Uint8Array {
   validateSeatMessage(message);
-  const payload = packMessage({ state: message.state });
+  const payload = packMessage({ state: message.state, shots: message.shots });
   const bytes = new Uint8Array(SEAT_HEADER_BYTES + payload.byteLength);
   bytes.set(STATE_MAGIC, 0);
   bytes[4] = STATE_VERSION;
@@ -82,10 +92,10 @@ function packSeatState(message: { seq?: unknown; seat?: unknown; state?: unknown
   return bytes;
 }
 
-function validateSeatMessage(message: { seq?: unknown; seat?: unknown; state?: unknown }): void {
+function validateSeatMessage(message: SeatMessage): void {
   if (!Number.isSafeInteger(message.seq) || (message.seq as number) < 0) throw new Error('Invalid state sequence');
   if (!Number.isSafeInteger(message.seat) || (message.seat as number) < 0 || (message.seat as number) > MAX_SEAT) throw new Error('Invalid seat');
-  if (message.state === undefined) throw new Error('Invalid seat state');
+  if (message.state === undefined && message.shots === undefined) throw new Error('Invalid seat state');
 }
 
 /** Decode standard MessagePack messages or state envelopes from the relay. */
@@ -111,14 +121,15 @@ export function unpackWireMessage(bytes: Uint8Array): unknown {
   return state;
 }
 
-function unpackSeatState(bytes: Uint8Array): { type: 'seat_state'; seq: number; seat: number; state: unknown } {
+function unpackSeatState(bytes: Uint8Array): { type: 'seat_state'; seq: number; seat: number; state?: unknown; shots?: StatePatch | null } {
   if (bytes.byteLength <= SEAT_HEADER_BYTES) throw new Error('Invalid state envelope header');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const seq = Number(view.getBigUint64(6, false));
   const seat = view.getUint16(14, false);
   const payload = unpackMessage(bytes.subarray(SEAT_HEADER_BYTES));
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('state' in payload)) throw new Error('Invalid state envelope payload');
-  const message = { type: 'seat_state' as const, seq, seat, state: (payload as { state: unknown }).state };
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('state' in payload || 'shots' in payload)) throw new Error('Invalid state envelope payload');
+  const { state, shots } = payload as { state?: unknown; shots?: StatePatch | null };
+  const message = { type: 'seat_state' as const, seq, seat, ...('state' in payload ? { state } : {}), ...('shots' in payload ? { shots } : {}) };
   validateSeatMessage(message);
   return message;
 }

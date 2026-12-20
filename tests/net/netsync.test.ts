@@ -52,6 +52,23 @@ describe('state patches', () => {
   });
 
 
+  it('sends a trail list whole when a trail was left out or let in between, and only the news when trails were added at the end', () => {
+    const trail = (owner: number) => ({ owner, points: [owner, owner], volley: 0 });
+    const [a, b, c, d] = [trail(0), trail(1), trail(2), trail(1)];
+    const encoder = new SnapshotEncoder();
+    const decoder = new SnapshotDecoder();
+    const send = (trails: unknown[]) => {
+      const patch = JSON.parse(JSON.stringify(encoder.encode({ trails, volley: null })));
+      return { from: patch.trails.from as number, items: (decoder.merge(patch).trails as unknown[]).length };
+    };
+    expect(send([a, c])).toEqual({ from: 0, items: 2 });
+    expect(send([a, c, d])).toEqual({ from: 2, items: 3 });
+    // b is let in between the ones the guest has: the list is not the old one with more at the end.
+    expect(send([a, b, c, d])).toEqual({ from: 0, items: 4 });
+    // c is left out in the middle, and the list is as long as it was before the one that came after.
+    expect(send([a, b, d, trail(2)])).toEqual({ from: 0, items: 4 });
+  });
+
   for (const mode of ['classic', 'horizon'] as const) {
     it(`rebuilds the ${mode} host state exactly`, () => {
       sync(mode);

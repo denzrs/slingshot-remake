@@ -948,10 +948,11 @@ A tournament's screens stay the game's: a room that is a tournament's never gets
 | --- | --- | --- |
 | `seatState(seat): unknown` | host, every frame, for each person at the table | What `seat` alone may have, as something JSON carries, or `null` for nothing. It is sent to that seat's connection in a frame of its own, and only when it changed. A part that is made public moves into `snapshot()` and this answers `null` from then on: the seat is sent a `null` once, which takes the part away. |
 | `restoreSeatState(state)` | the seat's own guest | Puts the part back, or `null` when there is none (yet, or any more). Keep it in a field of your own. It may arrive before or after the host's snapshot, and a snapshot never needs it. |
+| `mayHaveShot(seat, owner): boolean` | host, every frame, after `seatState`, for each person at the table and each owner of a shot in the frame | Whether `seat` is sent the shots of `owner`: the finished ones in `trails` and the one in the air in `volley`. Default `true` for everybody. See [Secret shots](#secret-shots). |
 | `receiveSecret(seat, value)` | host | A seat's answer, in the order the host took it in. Nobody else was told it was sent. It is untrusted input: check its shape and whether `seat` may answer now. The host's own answer comes through here too. |
 | `sendSecret(value): boolean` | any seat | Sends an answer. The relay gives it to the host and to nobody else. False when it was not sent: a local game, a replay, the stands, nothing to send (`null`, `undefined`) or more than `MAX_SECRET_BYTES` (2048) of JSON. |
 
-All four default to nothing, so a mode that overrides none of them plays and is sent exactly as before. A mode that sets `secret: true` and overrides none of them is allowed too, and only changes who may sit at its table.
+All five default to nothing (`mayHaveShot` to yes), so a mode that overrides none of them plays and is sent exactly as before. A mode that sets `secret: true` and overrides none of them is allowed too, and only changes who may sit at its table.
 
 What the mode has to get right is where the secret lives:
 
@@ -973,6 +974,23 @@ class SecretPick extends ClassicMatch {
 ```
 
 [`secret-pick.ts`](examples/secret-pick.ts) is the whole mode, with the guest's half (`restoreSeatState`, `restoreSnapshot`, the seat's button calling `sendSecret`). A hide-and-seek mode is the same with a different answer: each hider's place is in a private map and returned from `seatState(hider)`, each turn's `{ stay: true }` or `{ jump: [x, y] }` comes in through `receiveSecret`, and at the end of the shot the host moves the found ships and every answer's outcome into `snapshot()` together.
+
+#### Secret shots
+
+Every shot starts at the ship of whoever fired it. In a mode where a ship's place is secret, `trails` and `volley` in `snapshot()` give it away: the base match puts both into the one snapshot that goes to every client. `mayHaveShot(seat, owner)` says which of them a seat may have, and the net layer does the rest:
+
+```ts
+class MyMatch extends ClassicMatch {
+  // Every seat has its own shots; everybody has all of them once the place is revealed.
+  mayHaveShot(seat: number, owner: number): boolean { return seat === owner || this.revealed; }
+}
+```
+
+- **What a seat is sent.** The public frame holds the shots that every person at the table may have. A seat that may have more is sent the shots it may have in a frame of its own, after the public one (`shots` in the seat's frame, patched the way the public state is), and its screen puts them in place of the public ones. A seat that may have no more than the public frame holds is sent nothing extra. **The stands** get the public frame only, so a shot that some seat may not have is not in what they see until the mode lets every seat have it (and goes out of it again if the mode takes it back).
+- **What is left out.** A finished trail of an owner the seat may not have is not in its `trails`. The shot of such an owner in the air stays in its place in the `volley`, so that the others keep their numbers, but without a trail, a place, a speed or an aim: it has ended, and nothing is drawn or flown. The owner of the shot is still named.
+- **What stays as it is.** The host's own screen has every shot, and so does a replay, which flies the game again from the seed and the shots. `snapshot()`, `seatState` and the rest of the snapshot are not changed by this: the players and the world go to everybody, as above. The killcam and the shot log are not sent per seat, and hold the place of the shot: a mode that keeps shots secret says `killcam: 'off'`. A shot of Fusion that two owners share counts as its first owner's.
+- **What a guest has.** `dark` (Dark Matter) and every screen read the shots the seat has, so a seat sees the matter its own shots cleared and, of the others, what it was sent. `restoreSnapshot` gets a snapshot with fewer trails; nothing needs the others'.
+- **Pure, and cheap.** Asked about 30 times a second for each seat and each owner in the frame: answer from the match's state. A throw counts as no, and is named on the console.
 
 **Online it means:** the relay hands each seat's part to that seat's connection and to nobody else (not the other seats, not the stands, not the host's own seat, which has the match), and a secret to the host only; it keeps neither. A client says it can keep a mode's secrets (`?s=` on its address), and a room whose host's client keeps a mode's secrets is open only to clients that do, at a seat and in the stands. The others are told "This game mode keeps secrets that your version cannot hold". The stands see the public snapshot and the reveals when they are made. The statistics are written down as for any game, and a game of a secret mode is a replay too: the host reports what the seats answered with each round's report, once the round is over, and the replay gives every answer to `receiveSecret` again at the moment it came. Until the round is over the relay holds none. See [multiplayer.md](multiplayer.md#secret-state-of-game-modes).
 
