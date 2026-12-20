@@ -648,6 +648,20 @@ app.openLobby('rooms', { mode: 'my-ext:duel' });
 - the lobby is a page on top of the one that opened it, so Back returns there, also when you leave out `entry`;
 - the player's own pick (what the open lobby had last) and their rules stay as they were. The relay, the name, the room's look, the capacity and the avatar are saved as usual.
 
+**Opening a room on rules of your own: `extra`.** A card that stands for one way to play the mode ("duel, first to three") wants the room its player opens to start on that way, not on the rules the player used last. `options.extra` (with `mode`) gives values for rules the mode's extension registered:
+
+```ts
+app.openLobby('rooms', { mode: 'my-ext:duel', extra: { 'my-ext:objective': 1 } });
+```
+
+- The names are the ones of `rules.extra`: `<extension id>:<rule>`; `ExtraRuleValue` (from `api.ts`) is the type of a value.
+- A room opened during this visit starts on the first preset of the mode with these values on top. The host can still edit them (in the room's rules, as any other rule) before and after the room is open; "Reset" on the card the lobby started on goes back to them, and choosing another card plays that card's rules, as it always does. The values apply again to each room opened from the visit's lobby, the list a match ends in included.
+- Nothing is written to the player's saved rules: they are as they were after the visit, as with `mode` alone.
+- A name that is not a rule listed for the locked mode (unknown, or listed for other modes by its `modes`), and a value its rule does not have (a choice's option it lacks, a flag that is not a boolean), is left out with a message on the console, once, when the lobby is opened; the rest are kept. A value equal to the rule's default is the same as none. Without `mode` (or with a mode this build does not have) there is nothing to start on, and the whole of `extra` is left out the same way. `filter` does not take `extra`.
+- Only the rules of extensions. The game's own table rules (`mayhem`, the number of rounds, …) are not set this way, and a room that is already open is not changed (`setOnlineRoomRules` does that).
+
+`tests/extensions/locked-lobby.test.ts` shows each part.
+
 **Ask before you connect.** `app.openLobby` connects to the relay as soon as the lobby opens, and it does not ask whether the player has turned the online features on. A page that opens the lobby goes through the game's own gate, as the game's online rows do. `onlineItem(app, row)` (from `api.ts`) takes an `action` row and returns it greyed while online is off ("Online ist aus" in the corner of a card); choosing it shows the consent page and runs the row after a yes. With online on the row is returned as it is.
 
 ```ts
@@ -1015,6 +1029,7 @@ Every other guard stays: it does nothing for a seat that is not on turn (in a si
 | `DarkMatter`, `DARK_FOUND_RADIUS` | Dark Matter: the type of the matter that hides the field from each player but where their own shots flew, and how close (in field units) a rival's shot must come to a ship for it to be found. |
 | `aimedSpot(world, from, angle, power, ship?)`, `teleportLanding(world, owner)` | Where an aim reaches, walked back to somewhere a ship may rest (pass `ship` for a teleport and it is also kept clear of the other ships), and the test of where ship `owner` may land, made once and asked of many spots. |
 | `Shot`, `ShotRules`, `StyleKind` | A CPU that plans by itself flies its candidates in the real physics: `new Shot(world, shooter, angle, power, rules)`, then `shot.step()` until it returns an end. Leave out the constructor's other five parameters (style tracking, spared ships, armor piercing, plasma, rider): they are the game's own bookkeeping and may change. A planner that only needs the outcome of a flight may find `cpuLevels` enough. |
+| `Volley`, `VolleyEvent` | The types of a flight and of what happens in it, for a mode that overrides `ClassicMatch.onVolleyEvent(volley, e, live)`: `import { ClassicMatch, type Volley, type VolleyEvent } from '../api'`. Types only: the constructor of `Volley` and anything that changes a flight stay the game's. (`VolleyShot` is the one shot of a flight.) |
 | `PHYSICS`, `POWER_RANGE`, `FIELD` | The scale of the flight (`SHIP_RADIUS`, `MUZZLE`, `DT`, ...) and the ends of a power (`POWER_RANGE.MIN`, `.MAX`), read only. The game's `AIM` is not offered: it holds the menu's lists of caps and steps, and those belong to the game. |
 
 **Where it appears.** In the title screen's mode cards (local half), in the pager of the setup page and of the create-room page (the host of a waiting room pages through the modes and the room follows), in the room list and the room itself, and in the statistics' game list. Its rules page and presets are the family's (`baseMode(mode)`); a custom preset made under it is the family's. The tournament does not offer it (every team plays every match, and only some clients have the mode), nor do the quick game and the preset gallery. `mode` (the older entry above) stays what it was: a card that plays one match on this device, never in a room.

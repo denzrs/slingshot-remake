@@ -9,12 +9,13 @@ import { modeName } from '../menu/mode-name';
 import { codeJoinBlock, onlineConnectionBlock, openRoomBlock, roomActionsBlock, roomBriefingBlock, roomHeadBlock, roomListBlock, roomSeatsBlock } from './blocks';
 import { createLobbyContext } from './context';
 import { canKeepRoom, leaveRoomForMenu } from './keep-room';
-import { lobbyFilter, lobbyLock, lobbyModes, type LobbyOptions, type RoomFilter } from './lock';
+import { lobbyExtra, lobbyFilter, lobbyLock, lobbyModes, type LobbyOptions, type RoomFilter } from './lock';
 import { button } from './widgets';
 import { cap, hintText } from '../../platform/input-device';
 
 /** Direct child views reachable from the Online section of the main launcher. */
 export type LobbyEntry = 'rooms' | 'create' | 'code';
+export { lobbyExtra } from './lock';
 export type { LobbyOptions } from './lock';
 type View = LobbyEntry;
 type OnlineSectionDirection = 'next' | 'previous';
@@ -43,6 +44,7 @@ const ONLINE_SECTION_TITLE: Record<LobbyEntry, Key> = {
  *
  * `options.mode` locks the lobby to one game mode (an extension's own, say): the pager offers that mode only, the list shows its rooms only,
  * a room opened here plays it, and the page is named after it. What the player picked in the open lobby stays as it was ({@link lobbyState}).
+ * `options.extra` gives a room opened there values of the mode's rules to start on ({@link lobbyExtra}); they are not saved either.
  */
 export function lobbyScreen(app: App, session: MultiplayerSession, entry?: LobbyEntry, options?: LobbyOptions): Screen {
   const lock = lobbyLock(options);
@@ -53,7 +55,7 @@ export function lobbyScreen(app: App, session: MultiplayerSession, entry?: Lobby
   // Remove the secret from history immediately; keep the room and relay until the invite is consumed.
   if (invited?.password) history.replaceState(null, '', withoutInvitePassword(location.href));
   /** What the parts of the lobby share: the remembered settings, the name and the connection. The lobby draws its parts itself, from `render`. */
-  const context = createLobbyContext(app, session, { lock, chip, invited, managed: true, render: () => render(), leave: () => goBack() });
+  const context = createLobbyContext(app, session, { lock, extra: lobbyExtra(options), chip, invited, managed: true, render: () => render(), leave: () => goBack() });
   const { prefs, pin, configuredServer, hosted, connection } = context;
   let inviteNote: string | null = invited
     ? invited.server && invited.server !== prefs.server

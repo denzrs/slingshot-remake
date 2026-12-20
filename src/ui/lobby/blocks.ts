@@ -300,7 +300,7 @@ export interface RoomBriefingBlock extends Block {
 export function roomBriefingBlock(app: App, options: RoomBriefingBlockOptions = {}): RoomBriefingBlock {
   return make(app, options, (context) => {
     const { session: s, prefs } = context;
-    const briefing: Briefing = createBriefing({ app, session: s, prefs, save: context.save });
+    const briefing: Briefing = createBriefing({ app, session: s, prefs, save: context.save, ...(context.lock && Object.keys(context.extra).length ? { startWith: { mode: context.lock, extra: context.extra } } : {}) });
     const modes = options.gameModes ?? allGameModes();
     const picker = h('div.briefing__games', { role: 'group', 'aria-label': t('multiplayer.game'), 'data-part': 'game-picker' });
     const el = h('div.room-deck__briefing', { 'data-part': 'room-briefing' }, picker, briefing.el);
