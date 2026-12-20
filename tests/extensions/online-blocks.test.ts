@@ -14,6 +14,9 @@ import { DEFAULT_SERVER, MultiplayerSession, type Transport } from '../../src/ne
 import type { RoomInfo, ServerMessage } from '../../src/net/net';
 import { setLang, t } from '../../src/platform/i18n';
 import { memoryStorage, resetPlatform, setPlatform } from '../../src/platform/ports';
+import { createLobbyContext } from '../../src/ui/lobby/context';
+import { createRoomOptions } from '../../src/ui/lobby/open-room';
+import { lobbyExtra } from '../../src/ui/lobby/lock';
 import { bindOnlineRoom, resetOnlineRoom } from '../../src/ui/lobby/keep-room';
 
 import { setOnlineQuestions } from '../../src/ui/lobby/online-actions';
@@ -467,5 +470,78 @@ describe('the list, the form and the code field while the player waits in a room
     await vi.waitFor(() => expect(relay.of('create_room')).toHaveLength(1));
     expect(relay.sent.findIndex((message) => message.type === 'leave_room')).toBeLessThan(relay.sent.findIndex((message) => message.type === 'create_room'));
     open.dispose();
+  });
+});
+
+describe('a lobby locked to a mode, opened with values for its rules', () => {
+  const DUEL = 'my-ext:duel';
+  const OBJECTIVE = 'my-ext:objective';
+  beforeEach(() => {
+    new ExtensionHost({
+      app: {} as App,
+      extensions: [defineExtension({
+        id: 'my-ext', title: { de: 'Beispiel', en: 'Example' }, description: { de: 'Beispiel', en: 'Example' },
+        gameModes: [{ id: 'duel', title: { de: 'Duell', en: 'Duel' }, hint: { de: 'Ein Spiel', en: 'A game' }, family: 'classic' as const, create: (settings, options) => new ClassicMatch(settings, options) }],
+        rules: [{ id: 'objective', kind: 'choice', default: 0, options: [0, 1, 2], label: { de: 'Ziel', en: 'Objective' }, hint: { de: 'Was zählt.', en: 'What counts.' }, group: 'match', modes: [DUEL] },
+          { id: 'wild', kind: 'flag', default: false, options: [], label: { de: 'Wild', en: 'Wild' }, hint: { de: 'Wild.', en: 'Wild.' }, group: 'twists' },
+        ],
+      })],
+    }).start();
+  });
+  afterEach(() => {
+    for (const id of registeredGameModes()) unregisterGameMode(id);
+    for (const id of registeredRuleIds()) unregisterRule(id);
+  });
+
+  /** The briefing of a lobby opened with these options, as the lobby screen makes it. */
+  const open = (options: Parameters<typeof lobbyExtra>[0]) => {
+    const context = createLobbyContext(app, session, { lock: options?.mode ?? null, extra: lobbyExtra(options) });
+    return { context, briefing: roomBriefingBlock(app, { context, picker: false }) };
+  };
+
+  it('starts the room it opens on those values', () => {
+    saveLobbyPrefs({ ...loadLobbyPrefs(DEFAULT_SERVER), name: 'Ben', rules: { ...defaultRoomRules(), mayhem: 2 } });
+    const { context, briefing } = open({ mode: DUEL, extra: { [OBJECTIVE]: 1, 'my-ext:wild': true } });
+    expect(context.prefs.gameMode).toBe(DUEL);
+    expect(context.prefs.rules.extra).toEqual({ [OBJECTIVE]: 1, 'my-ext:wild': true });
+    expect(createRoomOptions(context.prefs, 'Ben', 'Room', '').rules.extra).toEqual({ [OBJECTIVE]: 1, 'my-ext:wild': true });
+    expect(parts(briefing.el, 'preset-cards')[0]?.hidden).toBeFalsy();
+    briefing.dispose();
+    context.dispose();
+  });
+
+  it('leaves the saved rules of the player as they were, also when the lobby saves', () => {
+    const own = { ...defaultRoomRules(), mayhem: 2 };
+    saveLobbyPrefs({ ...loadLobbyPrefs(DEFAULT_SERVER), name: 'Ben', gameMode: 'solar', rules: own });
+    const before = loadLobbyPrefs(DEFAULT_SERVER);
+    const { context, briefing } = open({ mode: DUEL, extra: { [OBJECTIVE]: 2 } });
+    context.prefs.capacity = 3;
+    context.save();
+    const after = loadLobbyPrefs(DEFAULT_SERVER);
+    expect(after.gameMode).toBe('solar');
+    expect(after.rules).toEqual(before.rules);
+    expect(after.rules.extra).toBeUndefined();
+    expect(after.capacity).toBe(3);
+    briefing.dispose();
+    context.dispose();
+  });
+
+  it('starts on the same values again when the game restarts in the same mode, and on none for a lobby without values', () => {
+    const { context, briefing } = open({ mode: DUEL, extra: { [OBJECTIVE]: 1 } });
+    briefing.startGame();
+    expect(context.prefs.rules.extra).toEqual({ [OBJECTIVE]: 1 });
+    briefing.dispose();
+    context.dispose();
+    const plain = open({ mode: DUEL });
+    expect(plain.context.prefs.rules.extra).toBeUndefined();
+    plain.briefing.dispose();
+    plain.context.dispose();
+  });
+
+  it('starts the room on a rule that is no rule of the mode with the default, and leaves the rest', () => {
+    const { context, briefing } = open({ mode: DUEL, extra: { 'my-ext:gone': true, [OBJECTIVE]: 1 } });
+    expect(context.prefs.rules.extra).toEqual({ [OBJECTIVE]: 1 });
+    briefing.dispose();
+    context.dispose();
   });
 });

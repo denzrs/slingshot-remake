@@ -55,7 +55,7 @@ import { firstDuelSettings, Training } from './game/training';
 import { finishOnboarding, introSkipped, needsOnboarding } from './data/onboarding';
 import { allowOnlineForVisit, keepOnlineForReturningPlayer, onlineAllowed, onlineDecided, onOnlineChange, setOnline } from './data/online';
 import { requireOnline } from './ui/screens/online';
-import { lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
+import { lobbyExtra, lobbyScreen, type LobbyEntry, type LobbyOptions } from './ui/lobby';
 import { bindOnlineRoom, canKeepRoom, onOnlineRoomChange } from './ui/lobby/keep-room';
 import { createOnlineRoute } from './ui/lobby/online-route';
 import { setOnlineSessionFactory } from './ui/lobby/online-state';
@@ -651,7 +651,8 @@ const app: App = {
   openLobby(entry?: LobbyEntry, options?: LobbyOptions) {
     // Whatever opens the lobby next decides again; the lock follows the player to the room list a match ends in.
     // The lobby writes the chip a visit has chosen into its options, so the visit has a copy of its own.
-    lobbyOptions = options && { ...options };
+    // The values asked for are checked here, once, so that a rule that is not there is named once and the lobby a match ends in has the same.
+    lobbyOptions = options && { ...options, ...(options.extra ? { extra: lobbyExtra(options, (message) => console.error(message)) } : {}) };
     onlineRoute.open(entry, lobbyOptions);
   },
   backToLobby() {

@@ -1,4 +1,5 @@
 import { t, type Key } from '../../platform/i18n';
+import type { ExtraRuleValue } from '../../data/extraRules';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
 import type { RoomInfo, RoomRules, TableCuts } from '../../net/net';
@@ -35,6 +36,11 @@ export interface BriefingContext {
   selection?: PresetSelection;
   /** Shows the game and its rules locked, outside any room: a tournament level for everybody but its organizers. */
   readonly?: boolean;
+  /**
+   * Values of an extension's rules the game of `mode` starts on, in place of the rules' defaults (a locked lobby's `extra`). They are part of what
+   * the first card gave, so resetting the card returns to them; choosing another card plays that card's rules, as always. Another game starts as it always does.
+   */
+  startWith?: { mode: AnyGameMode; extra: Readonly<Record<string, ExtraRuleValue>> };
 }
 
 export interface Briefing {
@@ -64,7 +70,7 @@ export interface Briefing {
  * The briefing of an online game: the preset cards, the quick controls and the page with all the rules. The host sets the
  * game up here, and everybody else sees the same page locked, following the host.
  */
-export function createBriefing({ app, session, prefs, save, finiteRounds = false, selection, readonly = false }: BriefingContext): Briefing {
+export function createBriefing({ app, session, prefs, save, finiteRounds = false, selection, readonly = false, startWith }: BriefingContext): Briefing {
   const sound = app.menu.sound;
   const createPresetCards = h('div.items.items--row.briefing__cards', { role: 'group', 'aria-label': t('preset.choose'), 'data-part': 'preset-cards' });
   const carousel = presetCarousel(createPresetCards);
@@ -357,6 +363,15 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     ),
   );
 
+  /** What a game starts on: its first preset, with the values the lobby was opened with when it is the game that was asked for. */
+  const startRules = (): RoomRules => {
+    const rules = presetCards.startRules();
+    if (!startWith || startWith.mode !== prefs.gameMode) return rules;
+    const started: RoomRules = { ...rules, extra: { ...rules.extra, ...startWith.extra } };
+    presetState.current = { ...presetState.current!, rules: rulesOf(started) };
+    return started;
+  };
+
   /** The host's own game and rules, kept aside while the room's are on show; they come back when the room is left. */
   let ownGame: { gameMode: AnyGameMode; rules: RoomRules } | null = null;
   let followed = '';
@@ -369,11 +384,11 @@ export function createBriefing({ app, session, prefs, save, finiteRounds = false
     el: createSetupMain,
     setRulesLabel: (text) => { rulesLinkLabel.textContent = text; },
     begin: () => {
-      prefs.rules = presetCards.startRules();
+      prefs.rules = startRules();
       rebuild();
     },
     startGame: () => {
-      presetCards.start();
+      playRules(startRules());
       rebuild();
     },
     rebuild,

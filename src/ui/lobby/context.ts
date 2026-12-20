@@ -1,5 +1,6 @@
 import { platform } from '../../platform/ports';
 import { t } from '../../platform/i18n';
+import type { ExtraRuleValue } from '../../data/extraRules';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { Invite } from '../../net/invite';
 import { DEFAULT_SERVER, isSecureRelay, type MultiplayerSession } from '../../net/multiplayer';
@@ -25,6 +26,8 @@ export interface LobbyContext {
   pin(mode: AnyGameMode | null): void;
   /** The game mode the lobby is locked to, or none. */
   readonly lock: AnyGameMode | null;
+  /** The values of the locked mode's rules a room opened here starts on (`LobbyOptions.extra`, checked); none for a lobby without. */
+  readonly extra: Readonly<Record<string, ExtraRuleValue>>;
   /** The build was given a relay to use: there is no address to type. */
   readonly configuredServer: boolean;
   /** The relay is a secure one: the build connects on its own. */
@@ -52,6 +55,8 @@ export interface LobbyContext {
 
 export interface LobbyContextOptions {
   lock?: AnyGameMode | null;
+  /** What `lobbyExtra` made of the options: values of the locked mode's rules for the rooms opened here. */
+  extra?: Readonly<Record<string, ExtraRuleValue>>;
   /** The chip a filtered lobby starts on. */
   chip?: RoomFilter | null;
   invited?: Invite | null;
@@ -92,7 +97,7 @@ export function createLobbyContext(app: App, session: MultiplayerSession, option
   };
 
   const context: LobbyContext = {
-    app, session, prefs, save, pin, lock, configuredServer, hosted, invited, connection, layer,
+    app, session, prefs, save, pin, lock, extra: options.extra ?? {}, configuredServer, hosted, invited, connection, layer,
     managed: !!options.managed,
     hostPassword: '',
     copyText: async (text, what, target) => {

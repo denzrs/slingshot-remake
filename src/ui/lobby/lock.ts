@@ -1,3 +1,4 @@
+import { isExtraLegal, ruleDefinition, ruleListedIn, withExtraValue, type ExtraRuleValue } from '../../data/extraRules';
 import { loadLobbyPrefs, saveLobbyPrefs, type LobbyPrefs } from '../../data/lobbyPrefs';
 import type { LobbyRoom } from '../../net/net';
 import { allGameModes, isAnyGameMode, type AnyGameMode } from '../../sim/modes';
@@ -16,6 +17,13 @@ export interface LobbyOptions {
    * saved. With `mode` the lobby is locked and has no chips. A mode this build does not have counts as `'all'`.
    */
   filter?: AnyGameMode | 'all';
+  /**
+   * Values of an extension's room rules (`<extension id>:<rule>`, as in `rules.extra`) for the rooms opened during this visit of a locked
+   * lobby: the room starts on them, not on the rules the player used last, and the card the lobby starts on is chosen with them (its "Reset" goes
+   * back to them). Needs `mode`; a name that is not a rule listed for that mode, or a value its rule does not have, is dropped with a message on
+   * the console. The player's saved rules stay as they were.
+   */
+  extra?: Record<string, ExtraRuleValue>;
 }
 
 /** What the chips of a filtered lobby choose between: a game mode, or all of them. */
@@ -50,6 +58,30 @@ export const roomsOfFilter = (rooms: LobbyRoom[], chip: RoomFilter | null): Lobb
  */
 export function lobbyLock(options?: LobbyOptions): AnyGameMode | null {
   return options?.mode && isAnyGameMode(options.mode) ? options.mode : null;
+}
+
+/**
+ * The values `options.extra` gives that the lobby can use: rules of the locked mode, with legal values that differ from the rule's default
+ * (a value at its default is the same as none), in each rule's own shape. What is left out is told to `report`, a sentence each.
+ */
+export function lobbyExtra(options?: LobbyOptions, report: (message: string) => void = () => {}): Record<string, ExtraRuleValue> {
+  const given = options?.extra;
+  if (!given || typeof given !== 'object') return {};
+  const entries = Object.entries(given);
+  if (!entries.length) return {};
+  const lock = lobbyLock(options);
+  if (!lock) {
+    report(`openLobby: extra needs a mode this build has (options.mode); ${entries.map(([id]) => id).join(', ')} left out.`);
+    return {};
+  }
+  let extra: Record<string, ExtraRuleValue> = {};
+  for (const [id, value] of entries) {
+    const definition = ruleDefinition(id);
+    if (!definition || !ruleListedIn(definition, lock)) report(`openLobby: ${id} is not a rule of ${lock}; left out.`);
+    else if (!isExtraLegal(definition, value)) report(`openLobby: ${JSON.stringify(value)} is not a value of ${id}; left out.`);
+    else extra = withExtraValue(extra, id, value);
+  }
+  return extra;
 }
 
 /** The modes the pager offers: all of them, or the one the lobby is locked to. */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registeredRuleIds, unregisterRule } from '../../src/data/extraRules';
 import { loadLobbyPrefs, saveLobbyPrefs } from '../../src/data/lobbyPrefs';
 import { ROOM_COLORS, ROOM_SYMBOLS } from '../../src/data/roomLook';
 import { defineExtension } from '../../src/extensions/api';
@@ -7,7 +8,7 @@ import { ClassicMatch, unregisterGameMode } from '../../src/game';
 import type { LobbyRoom } from '../../src/net/net';
 import { memoryStorage, resetPlatform, setPlatform } from '../../src/platform/ports';
 import { GAME_MODES, registeredGameModes } from '../../src/sim/modes';
-import { lobbyLock, lobbyModes, lobbyState, roomsOfLock } from '../../src/ui/lobby/lock';
+import { lobbyExtra, lobbyLock, lobbyModes, lobbyState, roomsOfLock, type LobbyOptions } from '../../src/ui/lobby/lock';
 import { createRoomOptions } from '../../src/ui/lobby/open-room';
 import type { App } from '../../src/ui/screens';
 
@@ -26,6 +27,11 @@ const myExt = defineExtension({
     family: 'classic',
     create: (settings, options) => new ClassicMatch(settings, options),
   }],
+  rules: [
+    { id: 'objective', kind: 'choice', default: 0, options: [0, 1, 2], label: { de: 'Ziel', en: 'Objective' }, hint: { de: 'Was zählt.', en: 'What counts.' }, group: 'match', modes: [DUEL] },
+    { id: 'fog', kind: 'flag', default: false, options: [], label: { de: 'Nebel', en: 'Fog' }, hint: { de: 'Nebel.', en: 'Fog.' }, group: 'field', modes: ['horizon'] },
+    { id: 'tags', kind: 'set', default: [], options: ['a', 'b', 'c'], label: { de: 'Marken', en: 'Tags' }, hint: { de: 'Marken.', en: 'Tags.' }, group: 'twists' },
+  ],
 });
 
 const room = (id: string, gameMode: LobbyRoom['gameMode']): LobbyRoom => ({
@@ -39,6 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const id of registeredGameModes()) unregisterGameMode(id);
+  for (const id of registeredRuleIds()) unregisterRule(id);
   resetPlatform();
 });
 
@@ -91,5 +98,52 @@ describe('a lobby locked to the game mode of an extension', () => {
     open.prefs.gameMode = 'horizon';
     open.save();
     expect(loadLobbyPrefs(RELAY).gameMode).toBe('horizon');
+  });
+});
+
+describe('the values a locked lobby opens its rooms with', () => {
+  const told = (options: Parameters<typeof lobbyExtra>[0]) => {
+    const messages: string[] = [];
+    return { extra: lobbyExtra(options, (message) => messages.push(message)), messages };
+  };
+
+  it('keeps the values of the rules of the locked mode, in the shape of the rule', () => {
+    const { extra, messages } = told({ mode: DUEL, extra: { 'my-ext:objective': 1, 'my-ext:tags': ['c', 'a'] } });
+    expect(extra).toEqual({ 'my-ext:objective': 1, 'my-ext:tags': ['a', 'c'] });
+    expect(messages).toEqual([]);
+  });
+
+  it('is nothing for a lobby without values, and leaves a value at the rule\'s default out', () => {
+    expect(told({ mode: DUEL })).toEqual({ extra: {}, messages: [] });
+    expect(told({ mode: DUEL, extra: {} })).toEqual({ extra: {}, messages: [] });
+    expect(told({ mode: DUEL, extra: { 'my-ext:objective': 0 } })).toEqual({ extra: {}, messages: [] });
+    expect(lobbyExtra()).toEqual({});
+  });
+
+  it('drops a name that is no rule of the mode, and a value the rule does not have, and says so', () => {
+    const { extra, messages } = told({ mode: DUEL, extra: { 'my-ext:objective': 2, 'my-ext:gone': true, 'my-ext:fog': true, 'my-ext:tags': ['z'] } });
+    expect(extra).toEqual({ 'my-ext:objective': 2 });
+    expect(messages).toHaveLength(3);
+    expect(messages.join('\n')).toMatch(/my-ext:gone is not a rule of my-ext:duel/);
+    expect(messages.join('\n')).toMatch(/my-ext:fog is not a rule of my-ext:duel/);
+    expect(messages.join('\n')).toMatch(/\["z"\] is not a value of my-ext:tags/);
+    expect(told({ mode: DUEL, extra: { 'my-ext:objective': 7 } }).extra).toEqual({});
+    expect(told({ mode: DUEL, extra: { 'my-ext:objective': '1' as never } }).extra).toEqual({});
+  });
+
+  it('needs a locked mode: a filter or a mode this build lacks leaves all of it out', () => {
+    const values = { 'my-ext:objective': 1 };
+    const cases: LobbyOptions[] = [{ extra: values }, { filter: DUEL, extra: values }, { mode: 'my-ext:gone' as never, extra: values }];
+    for (const options of cases) {
+      const { extra, messages } = told(options);
+      expect(extra).toEqual({});
+      expect(messages).toHaveLength(1);
+    }
+  });
+
+  it('does not touch the options it was given', () => {
+    const options: LobbyOptions = { mode: DUEL, extra: { 'my-ext:tags': ['c', 'a'] } };
+    lobbyExtra(options);
+    expect(options.extra).toEqual({ 'my-ext:tags': ['c', 'a'] });
   });
 });

@@ -27,7 +27,8 @@ export type { ClassicSnapshot } from '../game/classic';
 // `Shot` is a value, so a CPU can fly its candidates: `new Shot(world, shooter, angle, power, rules)` and `shot.step()` until it ends. The other
 // parameters of the constructor are the game's own bookkeeping (see "What `api.ts` gives a mode" in docs/extensions.md); an extension leaves them out.
 export { Shot, type ShotRules, type StyleKind, type World } from '../sim/physics';
-export type { VolleyShot } from '../sim/volley';
+// `Volley` and `VolleyEvent` are types only: a mode that overrides `ClassicMatch.onVolleyEvent(volley, e, live)` names its parameters with them.
+export type { Volley, VolleyEvent, VolleyShot } from '../sim/volley';
 // Where a ship may be aimed or teleported to: the spot an aim reaches (`aimedSpot`) and the test of where ship `owner` may land (`teleportLanding`).
 export { aimedSpot, teleportLanding, type CpuPowerUpContext } from '../sim/powerups';
 export type { CpuCandidate } from '../sim/cpu-levels';
@@ -82,6 +83,8 @@ export {
   type OnlineConnection, type OnlineRoom, type OnlineRoomListing, type OnlineRoomsStatus, type OnlineSeat,
 } from '../ui/lobby/online-state';
 export type { RoomRules } from '../data/roomRules';
+// The value of a room rule an extension adds (`LobbyOptions.extra` takes these).
+export type { ExtraRuleValue } from '../data/extraRules';
 // The actions of the online lobby as calls: join a room, open one, and what is done inside it (see "Acting on the online state" in docs/extensions.md).
 export {
   addOnlineCpu, connectOnline, createOnlineRoom, joinOnlineRoom, leaveOnlineRoom, removeOnlineCpu, setOnlineCpu, setOnlineReady, setOnlineRoomLook, setOnlineRoomMode, setOnlineRoomRules, setOnlineTeam, startOnlineGame,
