@@ -8,7 +8,7 @@ import { createCodeJoin } from './code-join';
 import { acquireContext, type LobbyContext } from './context';
 import type { RoomFilter } from './lock';
 import { createOpenRoom } from './open-room';
-import { describeRooms, ensureOnlineSession, watchOnlineRooms, type OnlineRoomListing } from './online-state';
+import { describeRooms, ensureOnlineSession, watchOnlineRooms, watchOnlineRoomsOutsideRoom, type OnlineRoomListing } from './online-state';
 import { createRoomList } from './room-list';
 import { createRoomButtons, createRoomHead, createRoomSeats, type RoomPartContext } from './room';
 
@@ -41,6 +41,16 @@ export interface BlockOptions {
   context?: LobbyContext;
 }
 
+/** What the parts for the time before a room accept: the room list, the form to open a room and the field for a code. */
+export interface InRoomOptions extends BlockOptions {
+  /**
+   * Keeps the part shown and working while the player waits in a room (not in a game, not in a tournament's match, where it is hidden as ever): the
+   * room list is asked for there and drawn, with the player's own room marked and not offered, and a join or an open from the part asks the player
+   * whether to leave the room first. Default `false`: the part is hidden while the player is in a room.
+   */
+  inRoom?: boolean;
+}
+
 function session(): ReturnType<typeof ensureOnlineSession> & object {
   const found = ensureOnlineSession();
   if (!found) throw new Error('The online parts need the game\'s online session: they are for pages of the game, not for a page without one');
@@ -51,7 +61,7 @@ function session(): ReturnType<typeof ensureOnlineSession> & object {
 function make<T extends object>(
   app: App,
   options: BlockOptions | undefined,
-  build: (context: LobbyContext) => { el: HTMLElement; update(): void; dispose?(): void; extra: T; watch?: () => () => void; /** The part is for the time before a room: on its own page it is hidden while the player is in one. */ outsideRoom?: boolean },
+  build: (context: LobbyContext) => { el: HTMLElement; update(): void; dispose?(): void; extra: T; watch?: () => () => void; /** The part is for the time before a room: on its own page it is hidden while the player is in one, unless `inRoom` keeps it in a waiting room. */ outsideRoom?: boolean; inRoom?: boolean },
 ): Block & T {
   const { context, release } = acquireContext(app, session(), options?.context);
   const part = build(context);
@@ -60,7 +70,8 @@ function make<T extends object>(
   if (part.outsideRoom && !context.managed) {
     const draw = part.update;
     part.update = () => {
-      part.el.hidden = !!context.session.room;
+      const { session: s } = context;
+      part.el.hidden = !!s.room && !(part.inRoom && s.inWaitingRoom);
       draw();
     };
   }
@@ -135,7 +146,7 @@ export function onlineConnectionBlock(app: App, options?: BlockOptions): Connect
 
 // ————————————————————————————— Finding a room —————————————————————————————
 
-export interface RoomListBlockOptions extends BlockOptions {
+export interface RoomListBlockOptions extends InRoomOptions {
   /** Shows the chips ("All" and one per game mode, each with its number of rooms) with this one chosen. */
   filter?: RoomFilter;
   /** The player chose another chip. */
@@ -163,17 +174,20 @@ export function roomListBlock(app: App, options: RoomListBlockOptions = {}): Blo
       onOpenCreate: options.onOpen,
       row: options.row ? (room, el) => { const listing = describeRooms(s).find((candidate) => candidate.id === room.id); if (listing) options.row!(listing, el); } : undefined,
       empty: options.empty,
+      ownRoom: () => s.room?.id ?? null,
     });
     const update = (): void => {
       list.onSessionUpdate();
-      // The room list is not what is shown while the player is in a room.
+      // In a room the list is shown only where the part was asked to (`inRoom`) and the room waits; a notice is then the room's, not the list's.
       if (!s.room) list.renderRooms(s.rooms, s.roomListLoaded, !s.roomListLoaded && !!s.notice);
+      else if (options.inRoom && s.inWaitingRoom) list.renderRooms(s.rooms, s.roomListLoaded, false);
     };
-    return { el: list.roomsView, update, dispose: list.dispose, extra: {}, watch: watchOnlineRooms, outsideRoom: true };
+    // Out of a room the list is asked for as ever; in one only a part that shows it there asks.
+    return { el: list.roomsView, update, dispose: list.dispose, extra: {}, watch: options.inRoom ? watchOnlineRooms : watchOnlineRoomsOutsideRoom, outsideRoom: true, inRoom: options.inRoom };
   });
 }
 
-export interface OpenRoomBlockOptions extends BlockOptions {
+export interface OpenRoomBlockOptions extends InRoomOptions {
   /** The game the room plays, in place of the player's remembered pick; the room starts on that game's first preset. */
   gameMode?: AnyGameMode;
   /** The relay has put the player in the room they opened. */
@@ -212,7 +226,7 @@ export function openRoomBlock(app: App, options: OpenRoomBlockOptions = {}): Ope
     });
     const el = form.el;
     el.append(form.createButton);
-    return { el, update: form.refresh, dispose: () => waitingFor?.(), extra: { create: form.createButton, dialogOpen: () => form.dialog.isOpen(), closeDialog: () => form.dialog.close() }, outsideRoom: true };
+    return { el, update: form.refresh, dispose: () => waitingFor?.(), extra: { create: form.createButton, dialogOpen: () => form.dialog.isOpen(), closeDialog: () => form.dialog.close() }, outsideRoom: true, inRoom: options.inRoom };
   });
 }
 
@@ -223,7 +237,7 @@ export interface CodeJoinBlock extends Block {
   notice(): string | null;
 }
 
-export interface CodeJoinBlockOptions extends BlockOptions {
+export interface CodeJoinBlockOptions extends InRoomOptions {
   /** Draws the picture beside the field (the `code-art` part). Off, the field stands alone, for a narrow box. Default on. */
   art?: boolean;
 }
@@ -234,7 +248,7 @@ export function codeJoinBlock(app: App, options?: CodeJoinBlockOptions): CodeJoi
     const code = createCodeJoin({ app, session: context.session, prefs: context.prefs, invited: context.invited, withName: context.connection.withName, art: options?.art });
     const el = code.codeView;
     el.append(code.codeJoin);
-    return { el, update: code.onSessionUpdate, extra: { join: code.codeJoin, notice: () => code.codeNotice }, outsideRoom: true };
+    return { el, update: code.onSessionUpdate, extra: { join: code.codeJoin, notice: () => code.codeNotice }, outsideRoom: true, inRoom: options?.inRoom };
   });
 }
 

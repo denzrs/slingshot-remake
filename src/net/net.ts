@@ -51,7 +51,10 @@ export type ClientInput =
   | { kind: 'call'; call: 'hit' | 'miss' | 'hitBy' };
 
 type ClientMessage =
+  /** The room list. From a waiting room it is answered with `live`, and the relay then sends every change of the list until `lobby_stop`. */
   | { type: 'lobby' }
+  /** From a room: no more room lists, after a `lobby` there. Nothing is answered, and it is no error to say it without having asked. */
+  | { type: 'lobby_stop' }
   | ({ type: 'create_room'; name: string; roomName?: string; mode: RoomMode; gameMode: AnyGameMode; rules: RoomRules; maxPlayers: number; password?: string; avatar?: Avatar } & Partial<RoomLook>)
   /** `spectate` takes a place in the stands instead of a seat: it works for a running game of a public room without a password, too. */
   | { type: 'join_room'; roomId: string; name: string; password?: string; avatar?: Avatar; spectate?: boolean }
@@ -390,8 +393,12 @@ export interface RoomInfo extends RoomLook {
 }
 
 export type ServerMessage =
-  /** `maxSeats`: the most seats a room may have on this relay (its operator's `MAX_SEATS`); a relay that does not say seats six. */
-  | { type: 'lobby_update'; rooms: LobbyRoom[]; maxSeats?: number }
+  /**
+   * `maxSeats`: the most seats a room may have on this relay (its operator's `MAX_SEATS`); a relay that does not say seats six.
+   * `live`: only in the answer to a `lobby` sent from a waiting room, when the relay will send every change of the list there until `lobby_stop`,
+   * until the player leaves the room or until it starts a game. A relay that does not say it answers the one `lobby` and sends nothing after it.
+   */
+  | { type: 'lobby_update'; rooms: LobbyRoom[]; maxSeats?: number; live?: boolean }
   | {
       type: 'room_update';
       room: RoomInfo;

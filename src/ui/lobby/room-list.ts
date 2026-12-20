@@ -9,6 +9,7 @@ import { modeName } from '../menu/mode-name';
 import { isAnyGameMode, type AnyGameMode } from '../../sim/modes';
 import { roomIcon } from '../room/roomLook';
 import type { App } from '../screens';
+import { afterLeaving } from './leave-first';
 import { filterChips, roomsOfFilter, roomsOfLock } from './lock';
 import { createRoomFilter, type RoomFilterSource } from './room-filter';
 import { button, fieldError, lockIcon, matchTypeName, passwordInput, pips, secretField, showFieldError } from './widgets';
@@ -30,6 +31,8 @@ export interface RoomListContext {
   row?: (room: LobbyRoom, el: HTMLElement) => void;
   /** Shown in place of "no open rooms" when the list is loaded and has none. */
   empty?: HTMLElement;
+  /** The room the player sits in, while the list is shown in a room: its row says so and offers nothing. A join from another row asks the player to leave first. */
+  ownRoom?: () => string | null;
 }
 
 export interface RoomList {
@@ -43,7 +46,7 @@ export interface RoomList {
 }
 
 /** Finding a room to join: the list of open rooms, with a button for each. */
-export function createRoomList({ app, session, prefs, lock = null, filter = null, withName, onOpenCreate, row, empty }: RoomListContext): RoomList {
+export function createRoomList({ app, session, prefs, lock = null, filter = null, withName, onOpenCreate, row, empty, ownRoom }: RoomListContext): RoomList {
   const sound = app.menu.sound;
   /** Join passwords typed so far, per room — the room list is rebuilt whenever it changes. */
   const joinPasswords = new Map<string, string>();
@@ -85,22 +88,24 @@ export function createRoomList({ app, session, prefs, lock = null, filter = null
       joinPasswords.set(room.id, pass.value);
       showFieldError(passError, null);
     });
+    // Out of a room this is the join at once; in a waiting room the player is asked to leave it first.
     const doJoin = (spectate = false) => {
-      withName((name) => {
+      afterLeaving(app, session, room.name, () => withName((name) => {
         showFieldError(passError, null);
         passwordTarget = { error: passError, input: pass };
         session.joinRoom(room.id, name, pass.value, prefs.avatar, spectate);
         joinPasswords.delete(room.id);
-      });
+      }));
     };
     join.addEventListener('click', () => doJoin());
     watch.addEventListener('click', () => doJoin(true));
     pass.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') doJoin(running);
     });
+    const yours = room.id === ownRoom?.();
     const li = h(
       'li.lobby-room',
-      { 'data-part': 'room-row', 'data-room': room.id },
+      { 'data-part': 'room-row', 'data-room': room.id, ...(yours ? { 'data-yours': '' } : {}) },
       h(
         'div.lobby-room__info',
         null,
@@ -108,8 +113,8 @@ export function createRoomList({ app, session, prefs, lock = null, filter = null
         h('span.lobby-room__host', null, t('multiplayer.hostedBy', { name: room.host })),
         h('span.lobby-room__tags', null, h('span.lobby__tag', null, modeName(room.gameMode, room.mayhem > 0)), ...(lacksMode ? [h('span.lobby__tag.lobby__tag--missing', { title: t('multiplayer.modeMissing.hint') }, t('multiplayer.modeMissing'))] : []), h('span.lobby__tag', null, matchTypeName(room.mode)), pips(room.players, room.maxPlayers), ...(running ? [h('span.lobby__tag.lobby__tag--live', null, t('multiplayer.inProgress'))] : []), ...(room.spectators ? [h('span.lobby__tag.lobby__tag--watchers', null, eyeIcon(), String(room.spectators))] : [])),
       ),
-      ...(room.locked ? [secretField(pass), passError] : []),
-      h('div.lobby-room__actions', null, ...(running ? [] : [join]), watch),
+      ...(room.locked && !yours ? [secretField(pass), passError] : []),
+      h('div.lobby-room__actions', null, ...(yours ? [h('span.lobby__tag', { 'data-part': 'room-yours' }, t('multiplayer.yourRoom'))] : [...(running ? [] : [join]), watch])),
     );
     row?.(room, li);
     return li;
@@ -124,7 +129,7 @@ export function createRoomList({ app, session, prefs, lock = null, filter = null
   retryRooms.addEventListener('click', () => session.requestRooms());
   const renderRooms = (all: LobbyRoom[], loaded: boolean, failed: boolean) => {
     const open = roomsOfFilter(roomsOfLock(all, lock), filter?.chosen() ?? null);
-    const key = `${loaded}:${failed}:${filter?.chosen() ?? ''}:${filter ? JSON.stringify(filterChips(all).map((chip) => chip.count)) : ''}:${JSON.stringify(open)}`;
+    const key = `${loaded}:${failed}:${ownRoom?.() ?? ''}:${filter?.chosen() ?? ''}:${filter ? JSON.stringify(filterChips(all).map((chip) => chip.count)) : ''}:${JSON.stringify(open)}`;
     if (key === shownRooms) return;
     shownRooms = key;
     chips.paint(all);

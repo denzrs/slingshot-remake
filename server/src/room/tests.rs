@@ -591,6 +591,198 @@ fn asking_for_the_room_list_over_and_over_gets_only_a_few_answers() {
     assert_eq!(answers, MAX_LOBBY_REQUESTS);
 }
 
+/// How many room lists a connection was sent, and the rooms of the last one.
+fn lists(rx: &mut mpsc::Receiver<crate::codec::WireMessage>) -> Vec<Value> {
+    drain_json(rx)
+        .into_iter()
+        .filter(|m| m["type"] == "lobby_update")
+        .collect()
+}
+
+/// A player in a waiting room of their own, and a second connection outside any room.
+fn player_in_a_waiting_room() -> (
+    RoomManager,
+    mpsc::Receiver<crate::codec::WireMessage>,
+    mpsc::Receiver<crate::codec::WireMessage>,
+) {
+    let mut rooms = RoomManager::new();
+    let mut player = connect(&mut rooms, 1);
+    let mut other = connect(&mut rooms, 2);
+    drain_json(&mut player);
+    drain_json(&mut other);
+    rooms.handle(1, &create("Ada", None));
+    drain_json(&mut player);
+    drain_json(&mut other);
+    (rooms, player, other)
+}
+
+#[test]
+fn a_player_in_a_waiting_room_who_asked_for_the_list_gets_every_change_of_it() {
+    let (mut rooms, mut player, mut other) = player_in_a_waiting_room();
+    rooms.handle(1, &json!({"type":"lobby"}));
+    let answer = lists(&mut player);
+    assert_eq!(answer.len(), 1);
+    assert_eq!(answer[0]["rooms"].as_array().unwrap().len(), 1);
+    // The answer says the list follows from now on, so a client knows it has to say when it is done.
+    assert_eq!(answer[0]["live"], true);
+
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    let pushed = lists(&mut player);
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(pushed[0]["rooms"].as_array().unwrap().len(), 2);
+    // A push carries no `live`: it is the answer that says so.
+    assert!(pushed[0].get("live").is_none());
+}
+
+#[test]
+fn a_player_in_a_room_who_never_asked_for_the_list_gets_none() {
+    let (mut rooms, mut player, mut other) = player_in_a_waiting_room();
+    rooms.handle(2, &create("Grace", None));
+    assert_eq!(lists(&mut player).len(), 0);
+    assert_eq!(lists(&mut other).len(), 0);
+}
+
+#[test]
+fn lobby_stop_ends_the_list_in_a_room_and_asking_again_brings_it_back() {
+    let (mut rooms, mut player, mut other) = player_in_a_waiting_room();
+    rooms.handle(1, &json!({"type":"lobby"}));
+    drain_json(&mut player);
+    rooms.handle(1, &json!({"type":"lobby_stop"}));
+    // It is no error to stop, and nothing is answered.
+    assert!(drain_json(&mut player).is_empty());
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut player).len(), 0);
+    // A second stop is no error either.
+    rooms.handle(1, &json!({"type":"lobby_stop"}));
+    assert!(drain_json(&mut player).is_empty());
+
+    rooms.handle(1, &json!({"type":"lobby"}));
+    assert_eq!(lists(&mut player).len(), 1);
+    rooms.handle(2, &json!({"type":"leave_room"}));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut player).len(), 1);
+}
+
+#[test]
+fn a_player_who_leaves_the_room_is_sent_the_list_as_any_outsider_and_asks_again_in_the_next_room() {
+    let (mut rooms, mut player, mut other) = player_in_a_waiting_room();
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    drain_json(&mut player);
+    rooms.handle(1, &json!({"type":"lobby"}));
+    drain_json(&mut player);
+    rooms.handle(1, &json!({"type":"leave_room"}));
+    // Outside a room the list is sent as ever.
+    assert!(!lists(&mut player).is_empty());
+    rooms.handle(2, &json!({"type":"leave_room"}));
+    drain_json(&mut other);
+    assert!(!lists(&mut player).is_empty());
+
+    // The new room was not asked in: the earlier request ended with the earlier room.
+    rooms.handle(1, &create("Ada again", None));
+    drain_json(&mut player);
+    rooms.handle(2, &create("Linus", None));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut player).len(), 0);
+}
+
+#[test]
+fn a_player_whose_connection_dropped_is_not_sent_the_list() {
+    let (mut rooms, mut player, mut other) = player_in_a_waiting_room();
+    rooms.handle(1, &json!({"type":"lobby"}));
+    drain_json(&mut player);
+    rooms.disconnect(1);
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut player).len(), 0);
+    assert!(rooms.lobby_followers.is_empty());
+}
+
+#[test]
+fn the_list_stops_while_the_room_plays_and_comes_back_when_it_waits_again() {
+    let (mut rooms, mut host, mut other) = player_in_a_waiting_room();
+    let mut guest = connect(&mut rooms, 3);
+    drain_json(&mut guest);
+    rooms.handle(1, &json!({"type":"lobby"}));
+    let id = {
+        let listed = lists(&mut host);
+        listed[0]["rooms"][0]["id"].as_str().unwrap().to_owned()
+    };
+    rooms.handle(3, &json!({"type":"join_room","roomId":id,"name":"Guest"}));
+    rooms.handle(3, &json!({"type":"ready","ready":true}));
+    rooms.handle(1, &json!({"type":"start_game"}));
+    drain_json(&mut host);
+    drain_json(&mut guest);
+
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut host).len(), 0, "no list during a game");
+
+    rooms.handle(1, &json!({"type":"end_game"}));
+    drain_json(&mut host);
+    rooms.handle(2, &json!({"type":"leave_room"}));
+    drain_json(&mut other);
+    assert!(
+        !lists(&mut host).is_empty(),
+        "the list is back once the room waits"
+    );
+}
+
+#[test]
+fn asking_for_the_list_in_a_running_game_is_answered_once_and_not_followed() {
+    let (mut rooms, mut host, mut other) = player_in_a_waiting_room();
+    let mut guest = connect(&mut rooms, 3);
+    drain_json(&mut guest);
+    rooms.handle(1, &json!({"type":"lobby"}));
+    let id = lists(&mut host)[0]["rooms"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    rooms.handle(1, &json!({"type":"lobby_stop"}));
+    rooms.handle(3, &json!({"type":"join_room","roomId":id,"name":"Guest"}));
+    rooms.handle(3, &json!({"type":"ready","ready":true}));
+    rooms.handle(1, &json!({"type":"start_game"}));
+    drain_json(&mut host);
+    drain_json(&mut guest);
+
+    rooms.handle(1, &json!({"type":"lobby"}));
+    let answer = lists(&mut host);
+    assert_eq!(answer.len(), 1);
+    assert!(answer[0].get("live").is_none());
+    rooms.handle(2, &create("Grace", None));
+    drain_json(&mut other);
+    assert_eq!(lists(&mut host).len(), 0);
+}
+
+#[test]
+fn the_list_in_a_room_is_throttled_and_limited_as_everywhere() {
+    let interval = std::time::Duration::from_secs(10);
+    let mut rooms = RoomManager::new().with_lobby_interval(interval);
+    let mut player = connect(&mut rooms, 1);
+    let mut other = connect(&mut rooms, 2);
+    drain_json(&mut player);
+    drain_json(&mut other);
+    rooms.handle(1, &create("Ada", None));
+    drain_json(&mut player);
+    for _ in 0..MAX_LOBBY_REQUESTS * 3 {
+        rooms.handle(1, &json!({"type":"lobby"}));
+    }
+    assert_eq!(lists(&mut player).len(), MAX_LOBBY_REQUESTS);
+
+    let start = std::time::Instant::now();
+    rooms.handle(2, &create("Grace", None));
+    rooms.handle(2, &json!({"type":"leave_room"}));
+    rooms.handle(2, &create("Linus", None));
+    rooms.flush_lobby_at(start);
+    assert_eq!(lists(&mut player).len(), 0);
+    rooms.flush_lobby_at(start + interval);
+    let held = lists(&mut player);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["rooms"].as_array().unwrap().len(), 2);
+}
+
 #[test]
 fn outbound_queue_overflow_signals_immediate_disconnect_without_dropping_silently() {
     let mut rooms = RoomManager::new();

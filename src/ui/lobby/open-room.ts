@@ -9,6 +9,7 @@ import { sliderControl, type Env } from '../menu/controls';
 import { h } from '../menu/menu';
 import { lookDialog, roomIcon, visibilityControl, type LookDialog } from '../room/roomLook';
 import type { App } from '../screens';
+import { afterLeaving } from './leave-first';
 import { button, field, iconButton, passwordInput, secretField, textInput } from './widgets';
 
 /** What opening a room needs of the lobby around it. */
@@ -99,13 +100,14 @@ export function createOpenRoom({ app, session, prefs, save, playerName, withName
   );
 
   createButton.addEventListener('click', () => {
-    withName((name) => {
+    // Out of a room this opens the room at once; in a waiting room the player is asked to leave it first.
+    afterLeaving(app, session, null, () => withName((name) => {
       // An empty field names the room as its placeholder promised, in the player's language — not the relay's English default.
       const form = gameMode && gameMode !== prefs.gameMode ? { ...prefs, gameMode, rules: startingRules(baseMode(gameMode), prefs.rules).rules } : prefs;
       session.createRoom(createRoomOptions(form, name, roomName.value.trim() || roomName.placeholder, password.value, session.seatLimit));
       onCreated(password.value);
       password.value = '';
-    });
+    }));
   });
 
   return { el, createButton, dialog, refresh: drawCapacity };

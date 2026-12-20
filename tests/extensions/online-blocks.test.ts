@@ -366,3 +366,106 @@ describe('blocks in any container', () => {
     });
   });
 });
+
+describe('the list, the form and the code field while the player waits in a room', () => {
+  const listed = (id: string, name: string, number: number) => ({ id, name, host: name, number, symbol: 'planet', color: '#ff8660', mode: 'ffa', gameMode: 'classic', mayhem: 0, players: 1, cpus: 0, maxPlayers: 4, locked: false, status: 'waiting', spectators: 0 });
+  const rows = (el: object) => parts(el, 'room-row');
+  /** How many lists were asked for since the player sat down in the room. */
+  let askedInRoom = 0;
+  const inWaitingRoom = async (change: Partial<RoomInfo> = {}) => {
+    await session.connect(DEFAULT_SERVER);
+    relay.say({ type: 'lobby_update', rooms: [listed('K7QX', 'Ada', 1), listed('ZZ99', 'Grace', 2)] } as ServerMessage);
+    const before = relay.of('lobby').length;
+    relay.say({ type: 'room_update', room: roomOf(change), you: { playerId: 0, host: true } });
+    askedInRoom = relay.of('lobby').length - before;
+  };
+
+  it('hide in a room, as they always did, and ask the relay for nothing there', async () => {
+    const blocks = [roomListBlock(app), openRoomBlock(app), codeJoinBlock(app)];
+    await inWaitingRoom();
+    for (const block of blocks) expect(block.el.hidden).toBe(true);
+    // The room is not a place to ask for the list.
+    expect(askedInRoom).toBe(0);
+    for (const block of blocks) block.dispose();
+  });
+
+  it('stay shown with `inRoom`, and the list draws the rows of the list, the player\'s own room marked and not offered', async () => {
+    const list = roomListBlock(app, { inRoom: true });
+    const open = openRoomBlock(app, { inRoom: true });
+    const code = codeJoinBlock(app, { inRoom: true });
+    await inWaitingRoom();
+    for (const block of [list, open, code]) expect(block.el.hidden).toBe(false);
+    // Asked for in the room, once.
+    expect(askedInRoom).toBe(1);
+    relay.say({ type: 'lobby_update', rooms: [listed('K7QX', 'Ada', 1), listed('ZZ99', 'Grace', 2), listed('AB12', 'Linus', 3)], live: true } as ServerMessage);
+    expect(rows(list.el).map((row) => row.attributes.get('data-room'))).toEqual(['K7QX', 'ZZ99', 'AB12']);
+    const own = rows(list.el)[0];
+    expect(own.attributes.has('data-yours')).toBe(true);
+    expect(parts(own, 'room-join')).toHaveLength(0);
+    expect(parts(own, 'room-watch')).toHaveLength(0);
+    expect(parts(rows(list.el)[1], 'room-join')).toHaveLength(1);
+    // The list follows what the relay sends.
+    relay.say({ type: 'lobby_update', rooms: [listed('K7QX', 'Ada', 1)] } as ServerMessage);
+    expect(rows(list.el)).toHaveLength(1);
+    for (const block of [list, open, code]) block.dispose();
+  });
+
+  it('hide again while a game is on or in a tournament\'s match, and the list is not asked for there', async () => {
+    const list = roomListBlock(app, { inRoom: true });
+    const open = openRoomBlock(app, { inRoom: true });
+    await inWaitingRoom({ status: 'playing' });
+    expect(list.el.hidden).toBe(true);
+    expect(open.el.hidden).toBe(true);
+    expect(askedInRoom).toBe(0);
+    relay.say({ type: 'room_update', room: roomOf({ tournament: true } as Partial<RoomInfo>), you: { playerId: 0, host: true } });
+    expect(list.el.hidden).toBe(true);
+    list.dispose();
+    open.dispose();
+  });
+
+  it('tell the relay to stop when the page lets go of the list', async () => {
+    const list = roomListBlock(app, { inRoom: true });
+    await inWaitingRoom();
+    relay.say({ type: 'lobby_update', rooms: [], live: true } as ServerMessage);
+    list.dispose();
+    expect(relay.of('lobby_stop')).toHaveLength(1);
+  });
+
+  it('join another room from a row after asking the player to leave this one', async () => {
+    const asked: string[] = [];
+    setOnlineQuestions({ leave: async (_app, { room, other }) => { asked.push(`${room}>${other}`); return true; } });
+    const list = roomListBlock(app, { inRoom: true });
+    await inWaitingRoom();
+    relay.say({ type: 'lobby_update', rooms: [listed('K7QX', 'Ada', 1), listed('ZZ99', 'Grace', 2)], live: true } as ServerMessage);
+    click(part(rows(list.el)[1], 'room-join'));
+    await vi.waitFor(() => expect(relay.of('join_room')).toHaveLength(1));
+    expect(asked).toEqual(["Ada's room>Grace"]);
+    expect(relay.sent.map((message) => message.type)).toEqual(expect.arrayContaining(['leave_room', 'join_room']));
+    expect(relay.sent.findIndex((message) => message.type === 'leave_room')).toBeLessThan(relay.sent.findIndex((message) => message.type === 'join_room'));
+    expect(relay.of('join_room')[0]).toMatchObject({ roomId: 'ZZ99' });
+    list.dispose();
+  });
+
+  it('stay in the room when the player says no', async () => {
+    setOnlineQuestions({ leave: async () => false });
+    const open = openRoomBlock(app, { inRoom: true });
+    await inWaitingRoom();
+    click(open.create);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(relay.of('leave_room')).toEqual([]);
+    expect(relay.of('create_room')).toEqual([]);
+    expect(session.room?.id).toBe('K7QX');
+    open.dispose();
+  });
+
+  it('open a room from the form after asking, and leave the old one first', async () => {
+    setOnlineQuestions({ leave: async () => true });
+    const open = openRoomBlock(app, { inRoom: true });
+    await inWaitingRoom();
+    click(open.create);
+    await vi.waitFor(() => expect(relay.of('create_room')).toHaveLength(1));
+    expect(relay.sent.findIndex((message) => message.type === 'leave_room')).toBeLessThan(relay.sent.findIndex((message) => message.type === 'create_room'));
+    open.dispose();
+  });
+});

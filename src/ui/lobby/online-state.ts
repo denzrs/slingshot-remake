@@ -101,13 +101,15 @@ export interface OnlineRoomListing {
   status: 'waiting' | 'playing';
   /** The number of people in the stands. */
   spectators: number;
+  /** The room the player is in: it is in the list, and not offered. */
+  yours: boolean;
   /** A seat can be taken here: the room waits, has a free seat (or one a CPU gives up), is not laid out for more ships than this build holds, and plays a mode this build has. */
   joinable: boolean;
   /** Somebody can watch from the stands: there is room in them, and the room is one this build can show. */
   watchable: boolean;
 }
 
-/** Where the list of open rooms stands: `idle` while there is no connection (or the player is in a room), `loading`, `loaded`, or `failed` (the relay said something instead of a list). */
+/** Where the list of open rooms stands: `idle` while there is no connection (or the player is in a room and no page there asked for the list), `loading`, `loaded`, or `failed` (the relay said something instead of a list). */
 export type OnlineRoomsStatus = 'idle' | 'loading' | 'loaded' | 'failed';
 
 /** The connection to the relay: `off` before one is made and after it is ended on purpose, `failed` after an attempt that did not work. */
@@ -128,7 +130,10 @@ const connectionListeners = new Set<() => void>();
 let shownRoom = '';
 let shownRooms = '';
 let shownConnection = '';
+/** Pages that show the list wherever the player is, a waiting room too (`watchOnlineRooms`). */
 let watchers = 0;
+/** Pages that show it outside a room only: they have nothing to show in one, so a room is not where they ask for it. */
+let outsideWatchers = 0;
 /** The list was asked for since the player last had a loaded one or sat in a room: it is asked for once, not on every answer. */
 let listAsked = false;
 
@@ -183,6 +188,7 @@ export function describeRooms(from: MultiplayerSession | null = session): Online
     const known = isAnyGameMode(room.gameMode);
     const fits = room.maxPlayers <= seatLimit();
     const waiting = room.status === 'waiting';
+    const yours = from.room?.id === room.id;
     return {
       id: room.id,
       number: room.number,
@@ -200,14 +206,17 @@ export function describeRooms(from: MultiplayerSession | null = session): Online
       status: room.status,
       spectators: room.spectators,
       // A room whose seats are CPUs still has room for a person: the newest CPU gives its seat up.
-      joinable: waiting && known && fits && (room.players < room.maxPlayers || room.cpus > 0),
-      watchable: known && fits && room.spectators < GALLERY.MAX_SPECTATORS,
+      yours,
+      joinable: !yours && waiting && known && fits && (room.players < room.maxPlayers || room.cpus > 0),
+      watchable: !yours && known && fits && room.spectators < GALLERY.MAX_SPECTATORS,
     };
   });
 }
 
 export function describeRoomsStatus(from: MultiplayerSession | null = session): OnlineRoomsStatus {
-  if (!from || !from.connected || from.room) return 'idle';
+  if (!from || !from.connected) return 'idle';
+  // In a room the list is only there when a page asked for it; the room's own notices are not the list's.
+  if (from.room) return from.watchingRooms ? (from.roomListLoaded ? 'loaded' : 'loading') : 'idle';
   if (from.roomListLoaded) return 'loaded';
   return from.notice ? 'failed' : 'loading';
 }
@@ -235,7 +244,7 @@ function announce(): void {
       tell(roomListeners, 'onOnlineRoomChange');
     }
   }
-  if (watchers > 0) askForList();
+  if (watchers + outsideWatchers > 0) askForList();
   if (roomsListeners.size) {
     const now = JSON.stringify([describeRooms(), describeRoomsStatus()]);
     if (now !== shownRooms) {
@@ -280,26 +289,47 @@ export const onOnlineRoomsChange = (listener: () => void): (() => void) => liste
 export const onOnlineConnectionChange = (listener: () => void): (() => void) => listen(connectionListeners, listener, () => { shownConnection = JSON.stringify(describeConnection()); });
 
 /**
- * Asks for the list of open rooms while a page shows it, and keeps it current until every watcher has stopped. Without a watcher the
- * relay is not asked for anything by this module: `onlineRooms()` is then the last list the session heard, or an empty one. Call the
- * returned function once, when the page closes; a second call does nothing.
+ * Asks for the list of open rooms while a page shows it, and keeps it current until every watcher has stopped: outside a room the relay sends
+ * every change anyway, and in a waiting room (not a game, not a tournament's match) it is asked for there, and the relay sends the changes there
+ * too. Without a watcher the relay is not asked for anything by this module: `onlineRooms()` is then the last list the session heard, or an
+ * empty one. Call the returned function once, when the page closes; a second call does nothing.
  */
 export function watchOnlineRooms(): () => void {
+  return watch(false);
+}
+
+/** As `watchOnlineRooms`, for a page that has nothing to show while the player is in a room: nothing is asked for there. */
+export function watchOnlineRoomsOutsideRoom(): () => void {
+  return watch(true);
+}
+
+function watch(outsideOnly: boolean): () => void {
   let stopped = false;
-  watchers++;
-  if (watchers === 1) listAsked = false;
+  const before = watchers + outsideWatchers;
+  if (outsideOnly) outsideWatchers++;
+  else watchers++;
+  if (before === 0) listAsked = false;
   askForList();
   return () => {
     if (stopped) return;
     stopped = true;
-    watchers--;
+    if (outsideOnly) outsideWatchers--;
+    else watchers--;
+    // The last page to show the list in a room is gone: the relay has no more use for sending it there.
+    if (!outsideOnly && watchers === 0) session?.stopRooms();
   };
 }
 
-/** The list is not here and nobody asked yet: asks the relay for it, as the lobby's retry button does. */
+/** The list is not here and nobody asked yet: asks the relay for it, as the lobby's retry button does. In a waiting room it asks once there, and the relay keeps it current. */
 function askForList(): void {
-  if (!session || !session.connected || session.room) {
+  if (!session || !session.connected) {
     listAsked = false;
+    return;
+  }
+  if (session.room) {
+    // Not in a game, not in a tournament's match: there the list is not asked for, and a room that waits again asks anew.
+    listAsked = false;
+    if (watchers > 0 && session.inWaitingRoom && !session.watchingRooms) session.requestRooms();
     return;
   }
   if (session.roomListLoaded) {
@@ -346,7 +376,7 @@ export function resetOnlineState(): void {
   unwatchSession = unwatchPrefs = null;
   session = null;
   shownRoom = shownRooms = shownConnection = '';
-  watchers = 0;
+  watchers = outsideWatchers = 0;
   listAsked = false;
   factory = null;
   roomListeners.clear();
