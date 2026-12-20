@@ -2,7 +2,10 @@ import { addLookName, getLook, isExtraLookName, type BuiltInLook, type Look, typ
 import { classic } from './classic';
 import { forged } from './forged';
 import { holo } from './holo';
-import type { Planet } from '../../sim/physics';
+import type { Planet, PlanetStyle } from '../../sim/physics';
+import { fallbackStyle, isExtraPlanetStyle } from '../../sim/planet-styles';
+import { PLANET_TINTS } from '../../sim/world';
+import { planetStyleArt } from '../planet-style-art';
 import type { PlanetSprite } from '../planet-common';
 import type { FrameInfo, LookPainter } from './painter';
 
@@ -26,7 +29,17 @@ export interface LookOverlay {
    * Painted once over every planet's sprite, in field units with the planet's middle at (0, 0) and room to `radius * 1.25`
    * round it; cached with the sprite, so a frame pays one `drawImage` a planet for it.
    */
-  planet?(ctx: CanvasRenderingContext2D, planet: { radius: number; seed: number; style: string }, ps: number): void;
+  planet?(ctx: CanvasRenderingContext2D, planet: { radius: number; seed: number; style: string; tint: string }, ps: number): void;
+  /**
+   * As which of the game's own styles (`PLANET_TINTS`, but `star`) this planet is drawn on this device: the look draws it as it
+   * would a planet of that style, over the same place, size and seed (so a locked world stays locked, by the seed), with a tint of
+   * that style's own set chosen by the seed. The planet in the world keeps its style, mass, durability and hit box. `style` is the
+   * style the look would draw it as (a world of an extension arrives as the game style it is drawn like). A name the game does
+   * not draw, a non-string or `null` keeps the planet as it is; a throw is named once and takes the overlay away. Asked again each
+   * time the planet is drawn, so the answer may change; keep it cheap and decide from the planet alone, so every screen agrees.
+   * The overlay's own `planet` is handed the style shown.
+   */
+  planetStyle?(planet: { radius: number; seed: number; style: string; tint: string }): PlanetStyle | null;
 }
 
 let overlay: LookOverlay | null = null;
@@ -53,6 +66,82 @@ function guarded(ctx: CanvasRenderingContext2D, draw: () => void, drop: () => vo
 
 const dropOverlay = (): void => setLookOverlay(null);
 
+/** The styles `planetStyle` may name: the game's own, bar the sun. */
+const isDrawnStyle = (name: unknown): name is Exclude<PlanetStyle, 'star'> => typeof name === 'string' && name !== 'star' && Object.hasOwn(PLANET_TINTS, name);
+
+/** The style the look draws a planet as before any overlay: its own, or for a world of an extension the game style it is drawn like. */
+const likeOf = (style: Planet['style']): string => (isExtraPlanetStyle(style) ? (planetStyleArt(style)?.art.like ?? fallbackStyle(style)) : style);
+
+/** A tint of `style`'s own set, from the seed alone so it is the same on every frame and every screen. */
+const tintOf = (style: Exclude<PlanetStyle, 'star'>, seed: number): string => {
+  const tints = PLANET_TINTS[style];
+  return tints[(Math.imul(seed ^ 0x3c6ef372, 0x9e3779b1) >>> 8) % tints.length];
+};
+
+/** Whether an overlay's `planetStyle` has thrown, and what takes the overlay away then: one painter's, so a throw is named once. */
+interface Guard {
+  drop: () => void;
+  thrown: boolean;
+}
+
+/** `p` as the overlay says it is drawn: the planet itself when it names nothing else, anything wrong with its answer, or `planetStyle` threw. */
+function restyled(over: LookOverlay, p: Planet, guard: Guard): Planet {
+  if (!over.planetStyle || guard.thrown) return p;
+  let answer: unknown;
+  try {
+    answer = over.planetStyle(Object.freeze({ radius: p.radius, seed: p.seed, style: likeOf(p.style), tint: p.tint }));
+  } catch (error) {
+    console.error('The look overlay was taken away: it threw.', error);
+    guard.thrown = true;
+    guard.drop();
+    return p;
+  }
+  if (!isDrawnStyle(answer) || answer === likeOf(p.style)) return p;
+  return { ...p, style: answer, tint: tintOf(answer, p.seed) };
+}
+
+/** `base`'s sprite of `p` with the overlay's own layer over it, made once. */
+function layered(base: LookPainter, over: LookOverlay, p: Planet, ps: number, drop: () => void): PlanetSprite {
+  const sprite = base.planet(p, ps);
+  if (!over.planet || typeof document === 'undefined') return sprite;
+  const size = Math.ceil(p.radius * 1.25 * ps * 2 + 4);
+  const layer = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const c = layer.getContext('2d');
+  if (!c) return sprite;
+  c.setTransform(ps, 0, 0, ps, size / 2, size / 2);
+  guarded(c, () => over.planet!(c, p, ps), drop);
+  return {
+    size: Math.max(sprite.size, size),
+    draw(ctx, x, y, scale, time, planet, scars, turn) {
+      sprite.draw(ctx, x, y, scale, time, planet, scars, turn);
+      ctx.drawImage(layer, x - layer.width / scale / 2, y - layer.height / scale / 2, layer.width / scale, layer.height / scale);
+    },
+  };
+}
+
+/**
+ * The sprite of a planet when the overlay names its style. What is made depends on the answer, which is asked each time the planet is
+ * drawn (a sprite of one style is kept while the answer stays); the live planet the look is handed is the style shown, so what it reads
+ * from it at draw time agrees with what it painted.
+ */
+function restyledSprite(base: LookPainter, over: LookOverlay, p: Planet, ps: number, guard: Guard): PlanetSprite {
+  let shown = restyled(over, p, guard);
+  let made = layered(base, over, shown, ps, guard.drop);
+  const sprite: PlanetSprite = {
+    size: made.size,
+    draw(ctx, x, y, scale, time, planet, scars, turn) {
+      const now = restyled(over, p, guard);
+      if (now.style !== shown.style || now.tint !== shown.tint) {
+        shown = now;
+        made = layered(base, over, shown, ps, guard.drop);
+        sprite.size = made.size;
+      }
+      made.draw(ctx, x, y, scale, time, planet && shown !== p ? { ...planet, style: shown.style, tint: shown.tint } : planet, scars, turn);
+    },
+  };
+  return sprite;
+}
+
 /**
  * `base` with `over` drawn over it. `cache` keeps the result per base painter, so a frame asks for the same painter every time; whoever
  * owns an overlay owns its cache (the game's own is `wrapped`, a field view's is its own).
@@ -60,6 +149,7 @@ const dropOverlay = (): void => setLookOverlay(null);
 export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: WeakMap<LookPainter, LookPainter> = wrapped, drop: () => void = dropOverlay): LookPainter {
   let painter = cache.get(base);
   if (painter) return painter;
+  const guard: Guard = { drop, thrown: false };
   painter = Object.create(base) as LookPainter;
   Object.assign(painter, {
     sky(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
@@ -75,27 +165,20 @@ export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: Wea
       if (over.trail) guarded(args[0], () => over.trail!(...args), drop);
     },
     planet(p: Planet, ps: number): PlanetSprite {
-      const sprite = base.planet(p, ps);
-      if (!over.planet || typeof document === 'undefined') return sprite;
-      const size = Math.ceil(p.radius * 1.25 * ps * 2 + 4);
-      const layer = Object.assign(document.createElement('canvas'), { width: size, height: size });
-      const c = layer.getContext('2d');
-      if (!c) return sprite;
-      c.setTransform(ps, 0, 0, ps, size / 2, size / 2);
-      guarded(c, () => over.planet!(c, p, ps), drop);
-      return {
-        size: Math.max(sprite.size, size),
-        draw(ctx, x, y, scale, time, planet, scars, turn) {
-          sprite.draw(ctx, x, y, scale, time, planet, scars, turn);
-          ctx.drawImage(layer, x - layer.width / scale / 2, y - layer.height / scale / 2, layer.width / scale, layer.height / scale);
-        },
-      };
+      return over.planetStyle ? restyledSprite(base, over, p, ps, guard) : layered(base, over, p, ps, drop);
     },
     liveTrail(...args: Parameters<LookPainter['liveTrail']>) {
       base.liveTrail(...args);
       if (over.liveTrail) guarded(args[0], () => over.liveTrail!(...args), drop);
     },
   });
+  if (over.planetStyle) {
+    Object.assign(painter, {
+      planetInstability(ctx: CanvasRenderingContext2D, planet: Planet, time: number) {
+        base.planetInstability(ctx, restyled(over, planet, guard), time);
+      },
+    });
+  }
   cache.set(base, painter);
   return painter;
 }
