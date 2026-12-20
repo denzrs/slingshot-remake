@@ -1244,7 +1244,8 @@ A look replaces the player's choice. An overlay keeps it and draws on top of it,
 
 ```ts
 setLookOverlay({
-  planet(ctx, { radius, seed }, ps) { … },       // once per planet, cached with its sprite
+  planetStyle({ radius, seed, style, tint }) { … }, // as which style a planet is drawn on this device
+  planet(ctx, { radius, seed, style, tint }, ps) { … }, // once per planet, cached with its sprite
   trail(ctx, points, wormholes, color, rank, fade) { … },
   liveTrail(ctx, points, wormholes, color, plasma, time, ended) { … },
   sky(ctx, frame) { … },                          // every frame, under the field
@@ -1254,10 +1255,24 @@ setLookOverlay({
 
 - Every part is optional and is drawn after the look's own, with the same arguments (`LookPainter` in [`painter.ts`](../src/render/looks/painter.ts)). Each runs between `save` and `restore`.
 - `planet` paints once into a layer over the planet's sprite, in field units round (0, 0), with room to `radius * 1.25`. The renderer keeps it with the sprite, so a frame pays one `drawImage` a planet. Putting an overlay on or off makes the sprites again.
+- `planetStyle({ radius, seed, style, tint })` names the style a planet is drawn as on this device: one of the game's own (the keys of `PLANET_TINTS`, but `star`), or `null` to leave it. The look then draws the planet as it would one of that style, in the same place, size and seed, with its textures, light and variants and a tint from that style's own set, picked by the seed. A seed that locks an ice or lava world gives its locked variant. Your `planet` part is handed the style that is shown. Decide from the planet alone, as the example does, so every screen agrees.
+- A name the game does not draw (a style of an extension, `star`, a misspelling), a non-string or `null` keeps the planet as it is; a throw is named once and takes the overlay away. A world of an extension is asked about as the game style it is drawn like. The answer is asked each time the planet is drawn, and the sprite is made again when it changes, so keep it cheap. The planet in the world is untouched: its style, mass, durability (`tough`) and hit box stay what every client at the table shares, and the simulation never asks. Changing those is `worldStyles`.
 - `sky`, `post`, `trail` and `liveTrail` run every frame. Keep them cheap. Something that does not move belongs in a DOM layer of your own over the canvas, which the compositor lays on for nothing. `strokePolyline(ctx, points, wormholes)` strokes a track and breaks it at a wormhole or a loop, as the looks do.
 - A part that throws is named once on the console and the overlay is taken away; the frame goes on.
-- With no overlay, `painterFor` returns the look's painter as before and a frame costs nothing more.
+- With no overlay, `painterFor` returns the look's painter as before and a frame costs nothing more; an overlay that leaves `planetStyle` out adds nothing for planets either.
 - Like a look, it changes pixels on this device only. Nothing is sent to the relay or the other players.
+
+```ts
+import { setLookOverlay, type LookOverlay } from '@core/extensions/api';
+
+const overlay: LookOverlay = {
+  // Every second world is ice, the rest lava; the planet's seed decides, so every screen agrees.
+  planetStyle(planet) {
+    return (planet.seed & 1) === 0 ? 'ice' : 'lava';
+  },
+};
+setLookOverlay(overlay);
+```
 
 `choosePalette(name)` (see [colour sets](#colour-sets-and-ship-designs)) and `extensionStore` (see [remembering things](#remembering-things)) go with it: the [`winter`](../src/extensions/local/winter.ts) extension in `local/` lays ice on the planets and sparkles on the tracks, dresses the players in its colours, puts its own CSS on the menu and remembers whether the player turned it off. It is on for everybody in December; `?season=winter` turns it on outside December, `?season=off` keeps it off for a visit.
 
