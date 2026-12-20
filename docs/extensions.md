@@ -1232,6 +1232,7 @@ looks: [{
 - `title` is the name in the picker, in both languages. A `note` in the painter is the line in the gallery; left out, it is the extended look's.
 - Draw cheap. Whatever is painted once belongs in `backdropArt` and `border` (they are built into the plate when the window is sized, so a frame pays nothing for them); `sky` and `post` run every frame. A ship runs for every ship every frame. Sprites over live drawing: the game's own looks cache what they can.
 - Look at it beside the others on `/dev/looks.html?ext=name` and in a game with `?ext=name`.
+- To show your look on a page of your own before it is chosen, draw a scene in it with [a field of your own](#a-field-of-your-own); the player's look stays as it is.
 
 **A look is a device preference and nothing else.** It changes pixels only, in the player's own window. It is never sent to the relay or to the other players, no room rule, message or statistic carries it, and the simulation never reads it (`Settings.look` stays in this device's storage; the `RoomLook` of the lobby is a room's emblem and colour, another thing). Two players at one table can each play in a different look, and a client without your extension plays any game as before.
 
@@ -1259,6 +1260,43 @@ setLookOverlay({
 - Like a look, it changes pixels on this device only. Nothing is sent to the relay or the other players.
 
 `choosePalette(name)` (see [colour sets](#colour-sets-and-ship-designs)) and `extensionStore` (see [remembering things](#remembering-things)) go with it: the [`winter`](../src/extensions/local/winter.ts) extension in `local/` lays ice on the planets and sparkles on the tracks, dresses the players in its colours, puts its own CSS on the menu and remembers whether the player turned it off. It is on for everybody in December; `?season=winter` turns it on outside December, `?season=off` keeps it off for a visit.
+
+## A field of your own
+
+An overlay and a look change the player's field. To show planets, ships and shots on a page of your own, such as a look picker that shows each look before it is chosen, `createFieldView(host, options)` (from [`api.ts`](../src/extensions/api.ts); it lives in [`render/field-view.ts`](../src/render/field-view.ts)) adds a canvas to `host` and draws a scene you describe with the same painters the game's field uses, in any look this build has. It is an export, not a field of `Extension`.
+
+```ts
+import { createFieldView } from '../api';
+
+const view = createFieldView(host, { look: 'forged', width: 640 });     // `host` is an element; the view adds and sizes its canvas
+view.setScene({
+  planets: [{ x: 580, y: 460, radius: 90, style: 'crystal', seed: 3 }],
+  ships: [{ x: 300, y: 300, angle: -0.2, seat: 0, design: 'my-ext:falcon', thrust: 0.4 }],
+  shots: [
+    { seat: 0, points: [320, 300, 360, 270, 410, 255], live: true },     // in the air: a live track and a head
+    { seat: 1, points: [880, 300, 800, 280, 700, 300] },                 // finished: a trail
+  ],
+});
+view.setLook('holo');                                                    // any look by name; the player's setting stays
+view.setOverlay({ sky(ctx, frame) { … } });                              // a `LookOverlay` for this view only
+view.setColours(['#ff8660', '#6fe3c8']);                                 // seat colours for this view only
+view.start();                                                            // its own loop, paused while the host is hidden
+view.dispose();                                                          // when the page goes
+```
+
+- **The scene is plain data**, in field units (`FIELD.width` by `FIELD.height`, 1280 by 800). It is drawn in this order: the plate, planets, finished trails, shots in the air, ships. Every list may be left out. A view has no match: no HUD, no camera, no sun, no black hole, no pointer handling.
+- **Planets** take `x`, `y`, `radius` and optionally a `style` (the game's own or an extension's; a name this build does not have is a rocky world), a `seed` (the same style and seed make the same world in a look; 1 by default) and a `tint`. Sprites are made once per planet and kept by the view, so two views in two looks do not evict each other.
+- **Ships** take `x`, `y`, an `angle` in radians as a canvas turns (0 points right, positive turns down the screen), a `seat` (the colour), a `thrust` from 0 to 1 and a `design`, the full name of a [ship design](#colour-sets-and-ship-designs) (`my-ext:falcon`). Without one, or with a name no design has, the look draws its own ship. A design named here is drawn whatever `chooseShipDesigns` says: the choice stays the player's.
+- **Shots** take a `seat` and `points`, flat `x, y, x, y, …` with the oldest first. `live: true` draws what the game draws for a shot in the air (the live track and its head at the last point); otherwise the track is a finished trail. Keep the points as close as a flight's are: a step of more than 60 field units is taken for a portal jump, and the line breaks there. A track of fewer than two points is left out.
+- **`look`** is any look this build has, an extension's too (`allLooks()` lists them). A name it does not have is drawn as the Simple look. Without one the view follows the player's own look. `setLook(null)` goes back to that.
+- **`setOverlay(overlay)`** takes a [`LookOverlay`](#an-overlay-over-every-look) for this view alone, and nothing else is laid over it: the game's own overlay (`setLookOverlay`) is for the player's field and is not drawn in a view. An overlay that throws is named once on the console and taken off this view.
+- **`setColours(list)`** gives the colour of each seat by index for this view alone. A seat the list does not reach has the colour of the player's palette. `choosePalette` is not called and nothing of the player's is changed.
+- **`width`** is the canvas's width in CSS pixels, its height follows the field's proportions (`setWidth(n)` changes it, `setWidth()` fits the host). The canvas never grows past its host (`max-width: 100%`). `frame: false` leaves out the plate's border.
+- **The loop.** `start()` draws on the animation clock; the look's `time` is the seconds the view has run, so everything that moves does. It pauses while the host is hidden, off the page or in a tab that is not shown. `stop()` leaves the last frame standing. A view that is not running draws one frame after each change, so a still needs no loop. `draw()` draws one frame at once.
+- **`view.canvas`** is the canvas the view added to its host, for a snapshot or a style of your own.
+- **`fieldPoint(clientX, clientY)`** says where a pointer is on the field, in field units (it may lie outside it). Pointer handling is yours: the view listens to nothing.
+- **It writes nothing global.** The player's look, overlay, palette and ship chooser stay as they were. A view is always drawn straight, even while the game's own field is turned on a phone held upright, and the game's turn is put back after each frame. It is a device matter like a look: nothing reaches the relay or another player.
+- **Cost.** A view draws what the look draws, so a view in Forged runs its shaders. Keep few views running; `stop()` those that are off screen if the host does not hide them, and `dispose()` the ones a page leaves. `createFieldView` throws where there is no document.
 
 ## A setting of your own
 

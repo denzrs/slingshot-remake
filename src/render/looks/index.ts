@@ -38,35 +38,41 @@ export function setLookOverlay(next: LookOverlay | null): void {
   wrapped = new WeakMap();
 }
 
-/** Runs a part of the overlay; one that throws is named once on the console and the overlay is taken away, so the frame goes on. */
-function guarded(ctx: CanvasRenderingContext2D, draw: () => void): void {
+/** Runs a part of the overlay; one that throws is named once on the console and the overlay is taken away (`drop`), so the frame goes on. */
+function guarded(ctx: CanvasRenderingContext2D, draw: () => void, drop: () => void): void {
   ctx.save();
   try {
     draw();
   } catch (error) {
     console.error('The look overlay was taken away: it threw.', error);
-    setLookOverlay(null);
+    drop();
   } finally {
     ctx.restore();
   }
 }
 
-function withOverlay(base: LookPainter, over: LookOverlay): LookPainter {
-  let painter = wrapped.get(base);
+const dropOverlay = (): void => setLookOverlay(null);
+
+/**
+ * `base` with `over` drawn over it. `cache` keeps the result per base painter, so a frame asks for the same painter every time; whoever
+ * owns an overlay owns its cache (the game's own is `wrapped`, a field view's is its own).
+ */
+export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: WeakMap<LookPainter, LookPainter> = wrapped, drop: () => void = dropOverlay): LookPainter {
+  let painter = cache.get(base);
   if (painter) return painter;
   painter = Object.create(base) as LookPainter;
   Object.assign(painter, {
     sky(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
       base.sky(ctx, frame);
-      if (over.sky) guarded(ctx, () => over.sky!(ctx, frame));
+      if (over.sky) guarded(ctx, () => over.sky!(ctx, frame), drop);
     },
     post(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
       base.post(ctx, frame);
-      if (over.post) guarded(ctx, () => over.post!(ctx, frame));
+      if (over.post) guarded(ctx, () => over.post!(ctx, frame), drop);
     },
     trail(...args: Parameters<LookPainter['trail']>) {
       base.trail(...args);
-      if (over.trail) guarded(args[0], () => over.trail!(...args));
+      if (over.trail) guarded(args[0], () => over.trail!(...args), drop);
     },
     planet(p: Planet, ps: number): PlanetSprite {
       const sprite = base.planet(p, ps);
@@ -76,7 +82,7 @@ function withOverlay(base: LookPainter, over: LookOverlay): LookPainter {
       const c = layer.getContext('2d');
       if (!c) return sprite;
       c.setTransform(ps, 0, 0, ps, size / 2, size / 2);
-      guarded(c, () => over.planet!(c, p, ps));
+      guarded(c, () => over.planet!(c, p, ps), drop);
       return {
         size: Math.max(sprite.size, size),
         draw(ctx, x, y, scale, time, planet, scars, turn) {
@@ -87,17 +93,20 @@ function withOverlay(base: LookPainter, over: LookOverlay): LookPainter {
     },
     liveTrail(...args: Parameters<LookPainter['liveTrail']>) {
       base.liveTrail(...args);
-      if (over.liveTrail) guarded(args[0], () => over.liveTrail!(...args));
+      if (over.liveTrail) guarded(args[0], () => over.liveTrail!(...args), drop);
     },
   });
-  wrapped.set(base, painter);
+  cache.set(base, painter);
   return painter;
 }
 
+/** The look's own painter, with no overlay: what a field view of an extension draws with (it has an overlay of its own, or none). A look this build does not have is the fallback. */
+export const ownPainterFor = (look: Look): LookPainter => painters.get(look) ?? classic;
+
 /** The painter of `look`: how every element of the field is drawn in it. A look this build does not have is drawn as the fallback is. */
 export const painterFor = (look: Look): LookPainter => {
-  const base = painters.get(look) ?? classic;
-  return overlay ? withOverlay(base, overlay) : base;
+  const base = ownPainterFor(look);
+  return overlay ? overlaidPainter(base, overlay) : base;
 };
 
 /** What an extension hands over to add a look (see `registerLook`). */

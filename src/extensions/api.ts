@@ -51,6 +51,10 @@ export { getLang, getLangCode, pick, t, tn, type Lang } from '../platform/i18n';
 // Drawing: colours, the ship's hull, which seat flies which ship design, and the registered kinds of world and sun, for a page that lists them.
 export { rgba } from '../render/color';
 export { setLookOverlay, type LookOverlay } from '../render/looks';
+// A small live field of your own, drawn by the game's painters in any look, with an overlay and seat colours for itself (see "A field of your own" in docs/extensions.md).
+// `allLooks()` lists the looks this build has (the game's own, then the extensions') for a page that shows one view in each.
+export { createFieldView, type FieldPlanet, type FieldScene, type FieldShip, type FieldShot, type FieldView, type FieldViewOptions } from '../render/field-view';
+export { allLooks, type Look } from '../data/look';
 export type { FrameInfo } from '../render/looks/painter';
 export { strokePolyline } from '../render/polyline';
 export { hullPath } from '../render/ship';

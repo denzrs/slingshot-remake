@@ -35,3 +35,6 @@ export function shipDesignFor(seat: number): ShipDesign | null {
   const id = choice(seat);
   return id === null ? null : designs.get(id) ?? null;
 }
+
+/** A design by its full name, whatever `chooseShipDesigns` says: for a picture that names the ship it shows (a field view); null when no design has the name. */
+export const shipDesignById = (id: string): ShipDesign | null => designs.get(id) ?? null;
