@@ -155,6 +155,18 @@ describe('the frame for one seat', () => {
     expect(unpackWireMessage(frame)).toEqual(seat);
   });
 
+  it('carries the shots a seat is sent with or without its part of the state, and takes them away with null', () => {
+    const shots = { trails: { from: 0, items: [{ owner: 3, points: [1, 2, 3, 4], volley: 0 }] }, volley: null };
+    const both = { ...seat, shots };
+    expect(unpackWireMessage(packWireMessage(both))).toEqual(both);
+    const only = { type: 'seat_state', seq: 7, seat: 3, shots };
+    expect(unpackWireMessage(packWireMessage(only))).toEqual(only);
+    expect('state' in (unpackWireMessage(packWireMessage(only)) as object)).toBe(false);
+    expect(unpackWireMessage(packWireMessage({ type: 'seat_state', seq: 7, seat: 3, shots: null }))).toEqual({ type: 'seat_state', seq: 7, seat: 3, shots: null });
+    // A frame that says nothing is none.
+    expect(() => packWireMessage({ type: 'seat_state', seq: 7, seat: 3 })).toThrow();
+  });
+
   it('is not a public state frame: the readable header of the one the relay hands to everybody refuses it', () => {
     expect(() => readStateEnvelope(packWireMessage(seat))).toThrow();
   });

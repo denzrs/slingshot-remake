@@ -15,7 +15,8 @@ import { Banter } from '../game/banter';
 import { setTeamNames } from '../game/match-types';
 import { setTeamColors } from '../data/palette';
 import { roundReport, turnReport } from '../game/roundReport';
-import { SnapshotDecoder, SnapshotEncoder } from './netsync';
+import { SnapshotDecoder, SnapshotEncoder, type StatePatch } from './netsync';
+import { onlyShotsOf, shotOwners, type ShotsOfSnapshot } from './shot-view';
 import { netMatch, type NetMatch } from './netMatch';
 import type { Settings } from '../data/settings';
 
@@ -179,8 +180,16 @@ export class MultiplayerSession {
   private decoder = new SnapshotDecoder();
   /** Host, in a mode that keeps secrets: what each seat was last sent of its own part, as JSON, so only a change goes out again. */
   private readonly seatSent = new Map<number, string>();
+  /** Host, in a mode that withholds shots: the encoder of the shots each seat is sent in place of the public ones, for the seats that are. */
+  private readonly shotsSent = new Map<number, SnapshotEncoder>();
+  /** Host: the seats that were told of shots of their own and not yet told to go back to the public ones (an encoder starting over does not forget it). */
+  private readonly shotsTold = new Set<number>();
   /** Guest: the sequence of the last part this seat was given, so an older one is not put back over a newer. */
   private seatSeq = -1;
+  /** Guest: the shots this seat was sent in place of the public ones, with the decoder that builds them, and the last public snapshot they go into. */
+  private ownShots: ShotsOfSnapshot | null = null;
+  private shotsDecoder = new SnapshotDecoder();
+  private publicSnapshot: Record<string, unknown> | null = null;
   /** The game's mode keeps part of its state for one seat: the host sends each seat its own part. Off for every mode of the game's own. */
   private secretMode = false;
   private seq = 0;
@@ -576,9 +585,12 @@ export class MultiplayerSession {
     const events = this.pendingEvents.splice(0);
     const seq = this.seq + 1;
     try {
-      this.send({ type: 'state', seq, patch: this.encoder.encode(match.snapshot()), events });
+      const snapshot = match.snapshot();
+      // A mode that keeps shots from some seat: the public frame holds the shots every seat may have, the others are sent to each seat that may.
+      const shots = this.secretMode ? this.shotViews(match, snapshot) : null;
+      this.send({ type: 'state', seq, patch: this.encoder.encode(shots ? { ...snapshot, ...shots.public } : snapshot), events });
       this.seq = seq;
-      if (this.secretMode) this.sendSeatStates(match, seq);
+      if (this.secretMode) this.sendSeatStates(match, seq, shots);
     } catch (error) {
       // A failed patch may have advanced the encoder's deltas; restart from a full snapshot.
       this.resetEncoder();
@@ -587,14 +599,53 @@ export class MultiplayerSession {
     }
   }
 
+  /** The people at the table that are sent a frame of their own: not the host, who has the match, a CPU or a seat that has left. */
+  private seatsAtTable(match: NetMatch): number[] {
+    return (this.room?.players ?? []).filter((seat) => seat.id !== 0 && !seat.cpu && !seat.left && match.players[seat.id]).map((seat) => seat.id);
+  }
+
+  /**
+   * The shots of this frame as each seat may have them (`Match.mayHaveShot`), or null when every seat may have every one, which is all a mode
+   * that does not say gets. `public` holds the shots that every seat may have, and is what the stands and every seat are sent in the public
+   * frame; a seat that may have more than that is given the shots it may have in a frame of its own (`seats`). Nothing here changes the match.
+   */
+  private shotViews(match: NetMatch, snapshot: ShotsOfSnapshot): { public: ShotsOfSnapshot; seats: Map<number, ShotsOfSnapshot> } | null {
+    const owners = shotOwners(snapshot);
+    const seats = this.seatsAtTable(match);
+    if (!owners.size || !seats.length) return null;
+    const may = new Map<number, Set<number>>();
+    for (const seat of seats) {
+      const own = new Set<number>();
+      for (const owner of owners) {
+        try {
+          if (match.mayHaveShot(seat, owner)) own.add(owner);
+        } catch (error) {
+          console.error('Match.mayHaveShot failed:', error);
+        }
+      }
+      may.set(seat, own);
+    }
+    const everyone = new Set([...owners].filter((owner) => seats.every((seat) => may.get(seat)!.has(owner))));
+    if (everyone.size === owners.size) return null;
+    const views = new Map<number, ShotsOfSnapshot>();
+    for (const seat of seats) {
+      const own = may.get(seat)!;
+      // A seat that may have no more than the stands do needs no frame of its own.
+      if ([...own].some((owner) => !everyone.has(owner))) views.set(seat, onlyShotsOf(snapshot, own));
+    }
+    return { public: onlyShotsOf(snapshot, everyone), seats: views };
+  }
+
   /**
    * The host gives every person at the table the part of the state that is theirs alone, in a frame of its own that the relay hands to
    * that seat's connection and nobody else's (`seat_state`). It follows the public frame of the same sequence, and only what changed is sent:
    * a seat whose part was made public, or taken away, is sent `null` once. The host's own seat has the whole match and is sent nothing.
+   * The same frame carries the change in the shots the seat is sent in place of the public ones, when the mode withholds shots (`shots`).
    */
-  private sendSeatStates(match: NetMatch, seq: number): void {
+  private sendSeatStates(match: NetMatch, seq: number, shots: { seats: Map<number, ShotsOfSnapshot> } | null): void {
     for (const seat of this.room?.players ?? []) {
       if (seat.id === 0 || seat.cpu || seat.left || !match.players[seat.id]) continue;
+      const frame: { type: 'seat_state'; seq: number; seat: number; state?: unknown; shots?: StatePatch | null } = { type: 'seat_state', seq, seat: seat.id };
       let state: unknown = null;
       try {
         state = match.seatState(seat.id) ?? null;
@@ -602,9 +653,22 @@ export class MultiplayerSession {
         console.error('Match.seatState failed:', error);
       }
       const json = JSON.stringify(state) ?? 'null';
-      if ((this.seatSent.get(seat.id) ?? 'null') === json) continue;
-      this.send({ type: 'seat_state', seq, seat: seat.id, state });
-      this.seatSent.set(seat.id, json);
+      if ((this.seatSent.get(seat.id) ?? 'null') !== json) {
+        frame.state = state;
+        this.seatSent.set(seat.id, json);
+      }
+      const own = shots?.seats.get(seat.id);
+      if (own) {
+        const encoder = this.shotsSent.get(seat.id) ?? new SnapshotEncoder();
+        this.shotsSent.set(seat.id, encoder);
+        const patch = encoder.encode(own);
+        if (Object.keys(patch).length) frame.shots = patch;
+        this.shotsTold.add(seat.id);
+      } else if (this.shotsTold.delete(seat.id)) {
+        this.shotsSent.delete(seat.id);
+        frame.shots = null;
+      }
+      if ('state' in frame || 'shots' in frame) this.send(frame);
     }
   }
 
@@ -612,6 +676,7 @@ export class MultiplayerSession {
   private resetEncoder(): void {
     this.encoder = new SnapshotEncoder();
     this.seatSent.clear();
+    this.shotsSent.clear();
   }
 
   /**
@@ -881,17 +946,42 @@ export class MultiplayerSession {
   /**
    * Guest: this seat's own part of the state. The relay hands it to this connection alone, so it is ours by the way it came; a frame that names
    * another seat is dropped all the same. The match keeps it in a field of its own: the public snapshot is applied without it, and may be
-   * applied before it or after.
+   * applied before it or after. The shots this seat is sent in place of the public ones come the same way, and are put into the snapshot.
    */
   private applySeatState(message: Extract<ServerMessage, { type: 'seat_state' }>): void {
     const match = this.match;
     if (!match || this.isHost || this.isSpectator || message.seat !== this.you.playerId || message.seq < this.seatSeq) return;
     this.seatSeq = message.seq;
-    try {
-      match.restoreSeatState(message.state ?? null);
-    } catch (error) {
-      console.error('Match.restoreSeatState failed:', error);
+    if ('state' in message) {
+      try {
+        match.restoreSeatState(message.state ?? null);
+      } catch (error) {
+        console.error('Match.restoreSeatState failed:', error);
+      }
     }
+    if ('shots' in message) this.applySeatShots(match, message.shots ?? null);
+  }
+
+  /**
+   * Guest: the change in the shots this seat is sent, or `null` for the public ones again. The frame comes after the public one it belongs to, so
+   * the snapshot that was just restored is restored again with the shots in it.
+   */
+  private applySeatShots(match: NetMatch, patch: StatePatch | null): void {
+    if (patch === null) {
+      this.shotsDecoder = new SnapshotDecoder();
+      this.ownShots = null;
+    } else {
+      this.ownShots = this.shotsDecoder.merge(patch) as unknown as ShotsOfSnapshot;
+    }
+    if (this.publicSnapshot) this.restoreFrom(match, this.withOwnShots(this.publicSnapshot));
+  }
+
+  /** The public snapshot with this seat's own shots in the place of the public ones. A volley of another flight is not put in (the frame is a moment late). */
+  private withOwnShots(snapshot: Record<string, unknown>): Record<string, unknown> {
+    const own = this.ownShots;
+    if (!own) return snapshot;
+    const volley = snapshot.volley as ShotsOfSnapshot['volley'] | undefined;
+    return { ...snapshot, trails: own.trails ?? snapshot.trails, volley: own.volley && volley && own.volley.id === volley.id ? own.volley : snapshot.volley };
   }
 
   /** Host: a seat's secret answer, for the mode to take in. The relay told nobody else it was sent. */
@@ -912,12 +1002,9 @@ export class MultiplayerSession {
     const snapshot = this.decoder.apply(message.patch);
     if (!snapshot) return;
 
-    // Our own aim is ahead of the host's copy; don't let a snapshot drag the crosshair back.
-    const id = this.you.playerId;
-    const own = match.canAim(id) ? { angle: match.players[id].angle, power: match.players[id].power } : null;
     const previousPhase = match.phase;
-    match.restoreSnapshot(snapshot as unknown as ClassicSnapshot & HorizonSnapshot);
-    if (own && match.canAim(id)) Object.assign(match.players[id], own);
+    this.publicSnapshot = snapshot;
+    this.restoreFrom(match, this.withOwnShots(snapshot));
     for (const event of message.events) {
       if (!isEventForMatch(event, match.players.length)) continue;
       try {
@@ -927,6 +1014,15 @@ export class MultiplayerSession {
       }
     }
     if (previousPhase === 'gameOver' && match.phase !== 'gameOver') this.hooks.matchRestarted();
+  }
+
+  /** Guest: the host's snapshot is the match's now. */
+  private restoreFrom(match: NetMatch, snapshot: Record<string, unknown>): void {
+    // Our own aim is ahead of the host's copy; don't let a snapshot drag the crosshair back.
+    const id = this.you.playerId;
+    const own = match.canAim(id) ? { angle: match.players[id].angle, power: match.players[id].power } : null;
+    match.restoreSnapshot(snapshot as unknown as ClassicSnapshot & HorizonSnapshot);
+    if (own && match.canAim(id)) Object.assign(match.players[id], own);
   }
 
   private flushAim(): void {
@@ -1018,6 +1114,10 @@ export class MultiplayerSession {
   private resetSync(): void {
     this.resetEncoder();
     this.seatSeq = -1;
+    this.shotsTold.clear();
+    this.ownShots = null;
+    this.shotsDecoder = new SnapshotDecoder();
+    this.publicSnapshot = null;
     this.secretMode = false;
     this.decoder = new SnapshotDecoder();
     this.pendingEvents.length = 0;

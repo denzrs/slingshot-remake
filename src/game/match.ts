@@ -402,6 +402,18 @@ export abstract class Match {
   restoreSeatState(_state: unknown): void {}
 
   /**
+   * Host, in a mode that keeps secrets: whether `seat` is sent the shots of `owner`, those in `trails` and those in the volley in the air.
+   * Every shot starts at its owner's ship, so a mode that keeps a ship's place from the other seats keeps the shot from them too. The net
+   * layer sends each seat a snapshot with only the shots it may have; a shot withheld from some seat is left out of the frame the stands get.
+   * The default is `true` for everybody, which sends exactly what `snapshot()` holds. Asked about 30 times a second for each person at the
+   * table and each owner of a shot, after `seatState`: a pure function of the match. A throw counts as no. The host's own screen has
+   * every shot, a recording of the game too, and the killcam and the shot log are not sent per seat (a mode that keeps shots secret turns them off).
+   */
+  mayHaveShot(_seat: number, _owner: number): boolean {
+    return true;
+  }
+
+  /**
    * Host: the secret answer of `seat`, a person at the table (the host's own comes here too, straight from `sendSecret`). Nobody else was
    * told it was sent. The value is whatever the seat's screen gave `sendSecret`: check its shape, and whether this seat may answer now.
    * The host decides the order simultaneous answers take effect in, by the order they arrive here; keep the answers, then act on them

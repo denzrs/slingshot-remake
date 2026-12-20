@@ -86,8 +86,11 @@ type ClientMessage =
    * Host only, in a game whose mode keeps secrets: the part of the state that `seat` alone may have, sent after the public frame it goes with
    * (`seq` is that frame's). The relay gives it to that seat's connection and to nobody else: not the other seats, not the stands, and it is
    * kept nowhere. `null` takes the part away again (it was made public, or the round is over).
+   * `shots`, when the mode withholds shots from some seat (`Match.mayHaveShot`): the change in the `trails` and the `volley` this seat is sent
+   * in place of the public frame's, as a state patch is made; `null` once the seat is sent what everybody is again. A frame holds `state`,
+   * `shots` or both.
    */
-  | { type: 'seat_state'; seq: number; seat: number; state: unknown }
+  | { type: 'seat_state'; seq: number; seat: number; state?: unknown; shots?: StatePatch | null }
   /**
    * A seat's answer that only the host may read: a choice for the mode to take in (stay or jump). The relay hands it to the host, with the seat
    * it came from, and to nobody else; it is kept nowhere. What the others learn of it is what the host's mode makes public later.
@@ -431,8 +434,11 @@ export type ServerMessage =
   /** To the host: someone joined the stands mid-game; the next state frame has to be a complete one. */
   | { type: 'keyframe' }
   | { type: 'state'; seq: number; patch: StatePatch; events: GameEvent[] }
-  /** Your own part of the state, from the host: nobody else at the table was sent it. `null`: you have none now. */
-  | { type: 'seat_state'; seq: number; seat: number; state: unknown }
+  /**
+   * Your own part of the state, from the host: nobody else at the table was sent it. `state` `null`: you have none now. `shots`: the change
+   * in the shots you are sent in place of the public ones, `null` when you are sent the public ones again; each is absent when it did not change.
+   */
+  | { type: 'seat_state'; seq: number; seat: number; state?: unknown; shots?: StatePatch | null }
   /** Host only: a seat's secret answer, as the seat sent it. */
   | { type: 'secret'; from: number; value: unknown }
   | {
@@ -495,7 +501,7 @@ export type ServerMessage =
  * by hand: a test notices when the wire changed (the messages, the state patches, the rules) and `npm run protocol` raises it here, in
  * `server/src/protocol.rs` and in `server/protocol-contract.json`.
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /**
  * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)
