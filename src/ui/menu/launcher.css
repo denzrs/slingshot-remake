@@ -529,6 +529,33 @@
   border-top: 1px solid rgb(91 125 179 / 0.2);
 }
 
+/* `setTitleFootPlace('rail')`: the credits and the language switch stand under the rail's last entry, in the rail's width, at the bottom of the
+ * body; the content takes the height of both rows. A phone's width has no such block: the game puts both back in the foot. */
+.launcher--foot-rail .launcher__body { grid-template-rows: auto minmax(0, 1fr); }
+.launcher--foot-rail .launcher__nav { grid-column: 1; grid-row: 1; }
+.launcher--foot-rail .launcher__content { grid-column: 2; grid-row: 1 / -1; }
+.launcher__rail-foot {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 0 max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(91 125 179 / 0.2);
+}
+.launcher__rail-foot .launcher__language { margin: 0; }
+.launcher__rail-foot .version { font-size: 9px; }
+.launcher__rail-foot .credits {
+  position: static;
+  transform: none;
+  align-items: flex-start;
+}
+.launcher__rail-foot .credits__line { white-space: normal; text-align: left; }
+.launcher__rail-foot .credits__foot { flex-wrap: wrap; }
+
 .launcher__debug {
   display: inline-flex;
   align-items: center;
@@ -1195,6 +1222,7 @@
   .launcher__modes .item--card { padding: 12px; }
   .launcher__modes .item__title { font-size: 24px; }
   .launcher__foot { margin-top: auto; padding-top: 16px; gap: 10px; }
+  .launcher__rail-foot { display: none; }
   .launcher__foot .keys { display: none; }
   .launcher__language { margin-left: 0; width: auto; }
   .launcher__language .item { width: auto; justify-content: flex-start; padding-left: 0; }

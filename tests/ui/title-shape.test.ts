@@ -9,13 +9,15 @@ import type { App } from '../../src/ui/screens';
 import { resetEntryFilter } from '../../src/ui/screens/launcher-entries';
 import { TITLE_SCREEN_ATTRIBUTES, TITLE_SCREEN_KINDS, TITLE_SCREEN_PARTS, TITLE_SCREEN_PROPERTIES } from '../../src/ui/screens/title-parts';
 import { gameTitleScreen } from '../../src/ui/screens/title';
+import { setTitleFootPlace } from '../../src/extensions/api';
+import { resetTitleFootPlace } from '../../src/ui/screens/title-foot';
 import { resetTickerPlace, setTickerPlace } from '../../src/ui/screens/title-ticker';
 import { resetUtilityPlace, setUtilityPlace } from '../../src/ui/screens/utilities';
 import { FakeElement, installFakeDom, removeFakeDom } from '../fake-dom';
 
 vi.mock('../../src/ui/presets/quick-game', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/presets/quick-game')>()), prepareQuickGame: () => undefined }));
 vi.mock('../../src/ui/stats/facts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/ui/stats/facts')>()), menuTicker: () => document.createElement('div') }));
-vi.mock('../../src/ui/screens/credits', () => ({ creditsBadge: () => document.createElement('div'), coffeeButton: () => document.createElement('div') }));
+vi.mock('../../src/ui/screens/credits', () => ({ creditsBadge: () => Object.assign(document.createElement('div'), { className: 'credits' }), coffeeButton: () => document.createElement('div') }));
 
 const both = (text: string) => ({ de: text, en: text });
 const card = (label: string, extra: Partial<Extract<MenuItem, { kind: 'action' }>> = {}): MenuItem => ({ kind: 'action', label, run: () => undefined, ...extra });
@@ -76,6 +78,7 @@ describe('the title screen an extension shapes', () => {
     resetEntryFilter();
     resetUtilityPlace();
     resetTickerPlace();
+    resetTitleFootPlace();
     removeFakeDom();
   });
 
@@ -259,6 +262,110 @@ describe('the title screen an extension shapes', () => {
     });
   });
 
+  describe('the foot', () => {
+    const only = (root: FakeElement, part: string): FakeElement => {
+      const found = withPart(root, part);
+      expect(found, `data-part="${part}"`).toHaveLength(1);
+      return found[0];
+    };
+    const language = (root: FakeElement): FakeElement[] => walk(root).filter((el) => attrOf(el, 'data-section') === 'language');
+    const credits = (root: FakeElement): FakeElement[] => walk(root).filter((el) => el.className === 'credits');
+    /** A window of the phone's width (or not) that a test can change, with the listener the screen keeps for resizes. */
+    const windowOf = (phone: boolean) => {
+      const state = { phone, resize: () => undefined as void };
+      vi.stubGlobal('window', {
+        addEventListener: (type: string, listener: () => void) => { if (type === 'resize') state.resize = listener; },
+        removeEventListener: () => undefined,
+        matchMedia: (query: string) => ({ matches: query.includes('760') && state.phone }),
+      });
+      vi.stubGlobal('requestAnimationFrame', (run: () => void) => { run(); return 0; });
+      return state;
+    };
+    const languageRow = (screen: Screen): MenuItem | undefined => screen.items.find((item) => item.section === 'language');
+
+    it('keeps the credits and the language in the foot, and builds no block at the rail, by default', () => {
+      const { screen, root } = open([shaped]);
+      const foot = only(root, 'foot');
+      expect(walk(foot)).toEqual(expect.arrayContaining([...language(root), ...credits(root)]));
+      expect(withPart(root, 'rail-foot')).toHaveLength(0);
+      expect(only(root, 'launcher').className).not.toContain('launcher--foot-rail');
+      expect(languageRow(screen)).toBeDefined();
+    });
+
+    it('puts the credits and the language in a block at the bottom of the rail with \'rail\', and keeps the rest in the foot', () => {
+      setTitleFootPlace('rail');
+      const { screen, root } = open([shaped]);
+      const railFoot = only(root, 'rail-foot');
+      expect(only(root, 'launcher').className).toContain('launcher--foot-rail');
+      // It stands in the body, after the rail and the content (the order of the keyboard), and not in the foot.
+      expect(only(root, 'launcher').children).not.toContain(railFoot);
+      expect(walk(only(root, 'content')).includes(railFoot)).toBe(false);
+      const body = walk(root).find((el) => el.className === 'launcher__body');
+      expect(body?.children).toEqual([only(root, 'rail'), only(root, 'content'), railFoot]);
+      expect(railFoot.children).toEqual([...language(root), ...credits(root)]);
+      expect(walk(only(root, 'foot'))).not.toEqual(expect.arrayContaining([...language(root)]));
+      expect(walk(only(root, 'foot')).some((el) => el.className === 'credits')).toBe(false);
+      expect(walk(only(root, 'foot')).some((el) => el.className.includes('keys'))).toBe(true);
+      // The language is still a row of the menu, in the place the screen builds: the focus reaches it, and the area it goes into is in the block.
+      const row = languageRow(screen);
+      expect(row).toBeDefined();
+      expect(screen.items.at(-1)).toBe(row);
+      expect(language(root)).toHaveLength(1);
+    });
+
+    it('builds no foot, no credits and no language row with \'none\', so no focus is left on a row nobody sees', () => {
+      setTitleFootPlace('none');
+      const { screen, root } = open([shaped]);
+      expect(withPart(root, 'foot')).toHaveLength(0);
+      expect(withPart(root, 'rail-foot')).toHaveLength(0);
+      expect(credits(root)).toHaveLength(0);
+      expect(language(root)).toHaveLength(0);
+      expect(languageRow(screen)).toBeUndefined();
+      // The rest of the screen is as it was.
+      expect(only(root, 'rail')).toBeDefined();
+      expect(screen.items.filter((item) => item.section === 'navigation').map(labelOf)).toContain('Settings');
+    });
+
+    it('stands the ticker over the foot\'s place with \'foot\' even when there is no foot', () => {
+      setTitleFootPlace('none');
+      setTickerPlace('foot');
+      const { root } = open([]);
+      const launcher = only(root, 'launcher');
+      expect(launcher.children.at(-1)).toBe(only(root, 'ticker'));
+    });
+
+    it('puts both back in the foot on a phone, and out again at the rail when the window is wide', () => {
+      setTitleFootPlace('rail');
+      const win = windowOf(true);
+      const { root } = open([]);
+      const foot = only(root, 'foot');
+      const railFoot = only(root, 'rail-foot');
+      const inFoot = (): boolean => language(root).every((el) => el.parent !== railFoot) && credits(root).every((el) => el.parent !== railFoot);
+      expect(railFoot.children).toEqual([]);
+      expect(inFoot()).toBe(true);
+      // The foot is in its own order: the keys, the language, then the credits with the link.
+      expect(foot.children.map((child) => (typeof child === 'string' ? '' : child.className))).toEqual(['keys', 'items launcher__language', 'title-foot']);
+      expect(walk(foot).filter((el) => el.className === 'credits')).toHaveLength(1);
+      win.phone = false;
+      win.resize();
+      expect(railFoot.children).toEqual([...language(root), ...credits(root)]);
+      win.phone = true;
+      win.resize();
+      expect(railFoot.children).toEqual([]);
+      expect(foot.children.map((child) => (typeof child === 'string' ? '' : child.className))).toEqual(['keys', 'items launcher__language', 'title-foot']);
+      expect(walk(foot).filter((el) => el.className === 'credits')).toHaveLength(1);
+    });
+
+    it('refuses a place that is none of the three, and keeps the one it had', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      setTitleFootPlace('rail');
+      setTitleFootPlace('side' as 'rail');
+      expect(error).toHaveBeenCalledTimes(1);
+      error.mockRestore();
+      expect(withPart(open([]).root, 'rail-foot')).toHaveLength(1);
+    });
+  });
+
   describe('the wordmark and the header parts on a phone', () => {
     const css = readFileSync(new URL('../../src/ui/menu/launcher.css', import.meta.url), 'utf8');
     const ruleOf = (selector: string): string => css.match(new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
@@ -302,10 +409,10 @@ describe('the title screen an extension shapes', () => {
   it('has each name of the contract on the screen or in the stylesheet', () => {
     const { root } = open([shaped]);
     const parts = new Set(walk(root).map((el) => attrOf(el, 'data-part')));
-    // `panel` and `room-badge` need a section with a panel and a kept room; the screen's source sets them.
+    // `panel`, `room-badge` and `rail-foot` need a section with a panel, a kept room and the foot's place `'rail'`; the screen's source sets them.
     const titleSource = readFileSync(new URL('../../src/ui/screens/title.ts', import.meta.url), 'utf8');
     for (const name of Object.keys(TITLE_SCREEN_PARTS)) {
-      if (name === 'panel' || name === 'room-badge') expect(titleSource, `data-part="${name}"`).toContain(`'data-part': '${name}'`);
+      if (name === 'panel' || name === 'room-badge' || name === 'rail-foot') expect(titleSource, `data-part="${name}"`).toContain(`'data-part': '${name}'`);
       else expect(parts, `data-part="${name}"`).toContain(name);
     }
     const css = readFileSync(new URL('../../src/ui/menu/launcher.css', import.meta.url), 'utf8');
