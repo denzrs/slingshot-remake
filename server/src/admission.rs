@@ -207,3 +207,36 @@ mod tests {
         assert!(!guard.try_admit(clients[2]), "the /64 is at its cap");
     }
 }
+
+/// Proofs for `cargo kani`: every IPv4 and IPv6 address.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[kani::proof]
+    fn an_ipv4_client_is_itself_also_when_it_arrives_mapped() {
+        let v4 = Ipv4Addr::from(kani::any::<u32>());
+        assert_eq!(client_of(IpAddr::V4(v4)), IpAddr::V4(v4));
+        assert_eq!(client_of(IpAddr::V6(v4.to_ipv6_mapped())), IpAddr::V4(v4));
+    }
+
+    #[kani::proof]
+    fn an_ipv6_client_is_its_slash_64_and_every_address_in_it_is_the_same_client() {
+        let address = Ipv6Addr::from(kani::any::<u128>());
+        kani::assume(address.to_ipv4_mapped().is_none());
+        let IpAddr::V6(client) = client_of(IpAddr::V6(address)) else {
+            panic!("an IPv6 address stays IPv6");
+        };
+        assert_eq!(u128::from(client) >> 64, u128::from(address) >> 64);
+        assert_eq!(u128::from(client) as u64, 0);
+        // A neighbour in the same /64 counts as the same client, and the client is its own client.
+        // (`::/64` also holds the IPv4-mapped addresses, which are IPv4 clients, as proved above.)
+        let neighbour = Ipv6Addr::from(
+            (u128::from(address) & !(u128::from(u64::MAX))) | u128::from(kani::any::<u64>()),
+        );
+        kani::assume(neighbour.to_ipv4_mapped().is_none());
+        assert_eq!(client_of(IpAddr::V6(neighbour)), IpAddr::V6(client));
+        assert_eq!(client_of(IpAddr::V6(client)), IpAddr::V6(client));
+    }
+}

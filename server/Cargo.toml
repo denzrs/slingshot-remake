@@ -22,3 +22,7 @@ rustls-pemfile = "2"
 rmp-serde = "1"
 turso = { version = "0.8.4", default-features = false }
 rustrict = "0.7"
+
+[lints.rust]
+# `cargo kani` sets `cfg(kani)` for the proofs next to the tests (see AGENTS.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

@@ -234,12 +234,16 @@ pub fn check_password(password: &str, salt: &[u8], expected: &[u8]) -> bool {
     timing_safe_eq(&actual, expected)
 }
 
+/// Whether two byte strings are equal, in a time that depends on their length alone. The length is
+/// no secret, so strings of two lengths differ at once: folding the lengths into the byte compared
+/// would lose every difference that is a multiple of 256.
 fn timing_safe_eq(left: &[u8], right: &[u8]) -> bool {
-    let mut difference = (left.len() ^ right.len()) as u8;
-    let max_len = left.len().max(right.len());
-    for index in 0..max_len {
-        difference |=
-            left.get(index).copied().unwrap_or(0) ^ right.get(index).copied().unwrap_or(0);
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0;
+    for (a, b) in left.iter().zip(right) {
+        difference |= a ^ b;
     }
     difference == 0
 }
@@ -297,5 +301,33 @@ mod tests {
         assert!(slots.acquire(a).await.is_none());
         slots.add_permits(1);
         assert!(slots.acquire(a).await.is_some());
+    }
+
+    #[test]
+    fn strings_whose_lengths_differ_by_256_are_not_equal() {
+        // What `cargo kani` found: the lengths' difference folded into a byte came out as nothing.
+        assert!(!timing_safe_eq(&[], &[0; 256]));
+        assert!(!timing_safe_eq(&[7], &[7; 257]));
+        assert!(timing_safe_eq(&[1, 2, 3], &[1, 2, 3]));
+        assert!(!timing_safe_eq(&[1, 2, 3], &[1, 2, 4]));
+    }
+}
+
+/// Proofs for `cargo kani`: every pair of byte strings up to `MAX_COMPARED` long.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Past 256, where a length difference stops fitting in a byte.
+    const MAX_COMPARED: usize = 257;
+
+    #[kani::proof]
+    #[kani::unwind(258)]
+    fn the_constant_time_comparison_is_equality() {
+        let left: [u8; MAX_COMPARED] = kani::any();
+        let right: [u8; MAX_COMPARED] = kani::any();
+        let left = &left[..kani::any_where(|len: &usize| *len <= MAX_COMPARED)];
+        let right = &right[..kani::any_where(|len: &usize| *len <= MAX_COMPARED)];
+        assert_eq!(timing_safe_eq(left, right), left == right);
     }
 }
