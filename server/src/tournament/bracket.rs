@@ -82,6 +82,11 @@ impl Bracket {
         assert!(teams.len() >= 2, "a bracket needs two teams");
         let mut order = teams.to_vec();
         order.shuffle(rng);
+        Self::seed(order)
+    }
+
+    /// A bracket with the teams in this order, the byes already through.
+    fn seed(order: Vec<TeamId>) -> Self {
         let size = order.len().next_power_of_two();
         let first = size / 2;
         let byes = size - order.len();
@@ -193,5 +198,98 @@ impl Bracket {
         if m.teams.iter().all(Option::is_some) {
             m.state = MatchState::Ready;
         }
+    }
+}
+
+/// Not samples but every case there is: a bracket's inputs are few enough to try them all, which
+/// proves as much as `cargo kani` would, in a fraction of a second where its proofs took hours.
+#[cfg(test)]
+mod tests {
+    use super::super::MAX_TEAMS;
+    use super::*;
+
+    /// Every first level up to 16 matches (a bracket of 32, twice `MAX_TEAMS`) with every number of byes.
+    #[test]
+    fn the_byes_take_distinct_places_in_pairs_side_by_side() {
+        for first in [1, 2, 4, 8, 16] {
+            for byes in 0..first {
+                let places = bye_places(first, byes);
+                assert_eq!(places.len(), byes);
+                let mut taken = vec![false; first];
+                for (k, &place) in places.iter().enumerate() {
+                    assert!(place < first, "{byes} byes among {first}");
+                    // At most one bye per first-level match.
+                    assert!(!taken[place], "{byes} byes among {first}");
+                    taken[place] = true;
+                    // An odd bye sits next to the one before it, so the two feed one next-level match.
+                    if k % 2 == 1 {
+                        assert_eq!(place, places[k - 1] + 1, "{byes} byes among {first}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every number of teams a tournament takes, and every way its matches can end: each bit of
+    /// `outcome` names the winner of one played match, so the outcomes are all 2^(teams - 1) of them.
+    #[test]
+    fn every_way_a_bracket_is_played_crowns_one_of_its_teams_after_one_match_less() {
+        for teams in 2..=MAX_TEAMS {
+            for outcome in 0..1u32 << (teams - 1) {
+                play(teams, outcome);
+            }
+        }
+    }
+
+    fn play(teams: usize, outcome: u32) {
+        let mut bracket = Bracket::seed((0..teams).collect());
+
+        // Every team is drawn into exactly one first-level match, and every such match starts ready or decided.
+        for team in 0..teams {
+            let seats = bracket.levels[0]
+                .iter()
+                .flat_map(|m| m.teams)
+                .filter(|&t| t == Some(team))
+                .count();
+            assert_eq!(seats, 1, "team {team} of {teams}");
+        }
+        for m in &bracket.levels[0] {
+            assert!(m.teams[0].is_some());
+            if m.bye {
+                assert!(m.teams[1].is_none() && m.state == MatchState::Done);
+                assert_eq!(m.winner, m.teams[0]);
+            } else {
+                assert!(m.teams[1].is_some() && m.state == MatchState::Ready);
+            }
+        }
+
+        // Play it level by level, each match won by the side its bit of `outcome` names.
+        let mut played = 0;
+        for level in 0..bracket.depth() {
+            for index in 0..bracket.levels[level].len() {
+                let id = MatchId { level, index };
+                let m = bracket.get(id);
+                if m.bye {
+                    continue;
+                }
+                // The level before has finished, so both sides are known.
+                assert_eq!(
+                    m.state,
+                    MatchState::Ready,
+                    "{id:?} of {teams}, outcome {outcome:b}"
+                );
+                let winner = m.teams[(outcome >> played & 1) as usize].unwrap();
+                bracket.start(id);
+                assert_eq!(bracket.current_match(winner), Some(id));
+                bracket.decide(id, winner);
+                played += 1;
+            }
+        }
+        assert_eq!(played, teams - 1);
+        assert!(bracket.matches().all(|(_, m)| m.state == MatchState::Done));
+        let champion = bracket.champion().unwrap();
+        assert!(champion < teams);
+        // Nothing is left for the champion to play.
+        assert_eq!(bracket.current_match(champion), None);
     }
 }

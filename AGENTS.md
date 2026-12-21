@@ -59,3 +59,7 @@ A new rule idea starts as an experiment, not as a rule: [`src/game/experiments.t
 ## Wire
 
 For any change to what client and relay say to each other (messages, state patches and their events, room rules, `server/protocol-contract.json`, or relay code that builds or validates them), follow [`change-wire-protocol`](.agents/skills/change-wire-protocol/SKILL.md). `tests/protocol-wire.test.ts` is red until the change is recorded with `npm run protocol`.
+
+## Relay proofs
+
+A few small functions of the relay are proved for every input with [Kani](https://model-checking.github.io/kani/): the state frame headers (`codec.rs`), who counts as one client (`admission.rs`), the constant-time comparison of a password hash (`auth.rs`) and a client's calendar day (`protocol.rs`), each in a `#[cfg(kani)] mod proofs` beside its tests. `cargo kani` in `server/` runs them (`--harness <part of a name>` for some); they take about eight minutes, nearly all of it the comparison, and `cargo test` does not build them. Give a proof whose input has a length left open a `#[kani::unwind]` bound, or it unrolls for ever. Kani suits a function of numbers and bytes; where the inputs are few, as in the bracket (`tournament/bracket.rs`), a test that tries every one of them proves as much in a fraction of the time.

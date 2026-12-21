@@ -2258,3 +2258,34 @@ mod tests {
         assert_eq!(daily["shotTrail"], MAX_SHOT_TRAIL);
     }
 }
+
+/// Proofs for `cargo kani`: every string of ten bytes.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(11)]
+    fn a_date_key_never_panics_and_names_a_day_that_exists() {
+        let bytes: [u8; 10] = kani::any();
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            return;
+        };
+        if is_date_key(&Value::String(text.to_owned())) {
+            let month: u32 = text[5..7].parse().unwrap();
+            let day: u32 = text[8..10].parse().unwrap();
+            assert!((1..=12).contains(&month) && (1..=31).contains(&day));
+        }
+    }
+
+    #[kani::proof]
+    fn a_month_has_28_to_31_days_and_february_29_only_in_a_leap_year() {
+        let year: i32 = kani::any();
+        let month: u32 = kani::any_where(|month| (1..=12).contains(month));
+        let days = days_in_month(year, month);
+        assert!((28..=31).contains(&days));
+        let leap =
+            year.rem_euclid(4) == 0 && (year.rem_euclid(100) != 0 || year.rem_euclid(400) == 0);
+        assert_eq!(days == 29, month == 2 && leap);
+    }
+}

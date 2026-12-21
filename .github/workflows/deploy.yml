@@ -128,6 +128,31 @@ jobs:
           name: server-x86_64
           path: server/target/x86_64-unknown-linux-musl/release/slingshot-server
 
+  relay-proofs:
+    # The relay's Kani proofs (`cargo kani`, see AGENTS.md → Relay proofs). Beside the tests and not before the deploy:
+    # they take about eight minutes on a fast machine, more here, and the functions they cover change seldom, so a red
+    # run here asks for a fix without holding a release up.
+    needs: scope
+    if: >-
+      needs.scope.outputs.relay == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          cache-workspaces: server
+      # Kani brings its own nightly toolchain and CBMC; `setup` fetches them for the version installed.
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.68.0
+          cargo kani setup
+      # Two at a time: the constant-time comparison peaks at about 7.5 GB of the runner's sixteen, the rest far below.
+      - name: Prove the relay's proofs
+        working-directory: server
+        run: cargo kani --output-format terse -j 2
+
   relay-changes:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||

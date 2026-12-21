@@ -61,7 +61,7 @@ pub fn state_frame_kind(bytes: &[u8]) -> Option<StateFrame> {
     seat_header(bytes).map(|(seq, seat, _)| StateFrame::Seat { seq, seat })
 }
 
-#[cfg(test)]
+#[cfg(any(test, kani))]
 pub fn seat_frame(seq: u64, seat: u16, payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(SEAT_HEADER_BYTES + payload.len());
     bytes.extend_from_slice(&STATE_MAGIC);
@@ -73,7 +73,7 @@ pub fn seat_frame(seq: u64, seat: u16, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
-#[cfg(test)]
+#[cfg(any(test, kani))]
 pub fn state_frame(seq: u64, payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(STATE_HEADER_BYTES + payload.len());
     bytes.extend_from_slice(&STATE_MAGIC);
@@ -243,5 +243,66 @@ mod tests {
         assert_eq!(other.available_permits(), 100);
         drop(held);
         assert_eq!((total.available(), conn.available_permits()), (100, 60));
+    }
+}
+
+/// Proofs for `cargo kani`: every frame up to a few bytes past the seat header, not a sample of them.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Room for both headers and a payload byte, so every branch of the parsers is reached.
+    const MAX_FRAME: usize = SEAT_HEADER_BYTES + 2;
+
+    #[kani::proof]
+    #[kani::unwind(19)] // MAX_FRAME + 1: the slice comparisons loop over a length the proof leaves open.
+    fn the_header_parsers_take_any_bytes_and_hand_on_the_rest_untouched() {
+        let bytes: [u8; MAX_FRAME] = kani::any();
+        let len: usize = kani::any_where(|len| *len <= MAX_FRAME);
+        let frame = &bytes[..len];
+        if let Some((seq, payload)) = state_header(frame) {
+            assert!(is_state_frame(frame) && !payload.is_empty());
+            assert_eq!(seq.to_be_bytes(), frame[6..14]);
+            assert_eq!(payload, &frame[STATE_HEADER_BYTES..]);
+        }
+        if let Some((seq, seat, payload)) = seat_header(frame) {
+            assert!(is_state_frame(frame) && !payload.is_empty());
+            assert_eq!(seq.to_be_bytes(), frame[6..14]);
+            assert!(seat <= usize::from(u16::MAX));
+            assert_eq!(payload, &frame[SEAT_HEADER_BYTES..]);
+        }
+        // A frame is meant for everybody or for one seat, never both.
+        assert!(state_header(frame).is_none() || seat_header(frame).is_none());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(5)] // The four bytes of `STATE_MAGIC` compared, and one more.
+    fn a_frame_the_host_builds_is_read_back_as_the_kind_it_is() {
+        let seq: u64 = kani::any();
+        let seat: u16 = kani::any();
+        let bytes: [u8; 2] = kani::any();
+        let payload = &bytes[..kani::any_where(|len: &usize| *len <= 2)];
+
+        let public = state_frame(seq, payload);
+        let for_seat = seat_frame(seq, seat, payload);
+        if payload.is_empty() {
+            // A header without a payload is nothing the relay forwards.
+            assert!(state_frame_kind(&public).is_none());
+            assert!(state_frame_kind(&for_seat).is_none());
+        } else {
+            assert_eq!(state_header(&public), Some((seq, payload)));
+            assert_eq!(state_frame_kind(&public), Some(StateFrame::Public { seq }));
+            assert_eq!(
+                seat_header(&for_seat),
+                Some((seq, usize::from(seat), payload))
+            );
+            let seat = usize::from(seat);
+            assert_eq!(
+                state_frame_kind(&for_seat),
+                Some(StateFrame::Seat { seq, seat })
+            );
+        }
+        assert!(seat_header(&public).is_none());
+        assert!(state_header(&for_seat).is_none());
     }
 }
