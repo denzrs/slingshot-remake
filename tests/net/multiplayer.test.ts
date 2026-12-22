@@ -1395,10 +1395,13 @@ describe('statistics and replays', () => {
         match.setPlayerAim(p.id, bearing(p.id) + (((n * 37 + p.id * 91) % 41) - 20), 35 + ((n * 13 + p.id * 29) % 55));
         match.commitPlayer(p.id);
       }
-      // The guest's connection is cut while the second turn of the game is being aimed: the room tells the host, which passes the seat over.
-      if (dropGuest && !dropped && match.phase === 'aiming' && match.round === 1 && match.shotLog.turn === 2) {
+      // The guest's connection is cut while a turn after the first volley is being aimed: the room tells the host, which passes the
+      // seat over. The worlds are new each run and the first round may be over after one volley, so round 2 counts as well; and the
+      // host is waited for, or the game could be over before the room's word of it has arrived.
+      if (dropGuest && !dropped && match.phase === 'aiming' && (match.round > 1 || match.shotLog.turn > 0)) {
         dropped = true;
         (guestSession.client as RustTransport).rawSocket!.terminate();
+        await waitForSession(hostSession, () => changes.some((c) => c.change === 'away'));
       }
       match.update(dt);
       hostSession.update(dt);

@@ -15,12 +15,18 @@ export type { LookPainter } from './painter';
 const painters = new Map<string, LookPainter>(Object.entries({ classic, forged, holo } satisfies Record<BuiltInLook, LookPainter>));
 
 /**
- * Something drawn over every look at once, such as a season's snow: after the look's own `sky` and `post`. It changes pixels
+ * Something drawn over every look at once, such as a season's snow: each part after the look's own of that name. It changes pixels
  * only, like a look. Null (the default) leaves every painter as it is, so a frame without one costs nothing more.
  */
 export interface LookOverlay {
   sky?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
   post?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+  /**
+   * Every frame after the game's rings, blasts, beams and sparks and before its callouts; the pods and the dark matter are drawn
+   * over it too. In field units, with the frame's camera and shake applied and a killcam's clip to the plate. Read once, when the
+   * overlay is first drawn with a look: a part added to the object later is not seen until the overlay is set again.
+   */
+  effects?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
   /** Drawn over the look's own finished trail, with the same arguments (`LookPainter.trail`). */
   trail?: LookPainter['trail'];
   /** Drawn over the look's own track of a shot in flight (`LookPainter.liveTrail`). */
@@ -143,14 +149,22 @@ function restyledSprite(base: LookPainter, over: LookOverlay, p: Planet, ps: num
 }
 
 /**
+ * A look's painter with an overlay over it. The overlay's `effects` has a name of its own here: a painter's `effects` is the style of
+ * the game's own effects, not something called once a frame.
+ */
+export interface OverlaidPainter extends LookPainter {
+  overEffects?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+}
+
+/**
  * `base` with `over` drawn over it. `cache` keeps the result per base painter, so a frame asks for the same painter every time; whoever
  * owns an overlay owns its cache (the game's own is `wrapped`, a field view's is its own).
  */
-export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: WeakMap<LookPainter, LookPainter> = wrapped, drop: () => void = dropOverlay): LookPainter {
-  let painter = cache.get(base);
+export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: WeakMap<LookPainter, LookPainter> = wrapped, drop: () => void = dropOverlay): OverlaidPainter {
+  let painter: OverlaidPainter | undefined = cache.get(base);
   if (painter) return painter;
   const guard: Guard = { drop, thrown: false };
-  painter = Object.create(base) as LookPainter;
+  painter = Object.create(base) as OverlaidPainter;
   Object.assign(painter, {
     sky(ctx: CanvasRenderingContext2D, frame: FrameInfo) {
       base.sky(ctx, frame);
@@ -172,6 +186,11 @@ export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: Wea
       if (over.liveTrail) guarded(args[0], () => over.liveTrail!(...args), drop);
     },
   });
+  if (over.effects) {
+    painter.overEffects = (ctx, frame) => {
+      if (over.effects) guarded(ctx, () => over.effects!(ctx, frame), drop);
+    };
+  }
   if (over.planetStyle) {
     Object.assign(painter, {
       planetInstability(ctx: CanvasRenderingContext2D, planet: Planet, time: number) {
@@ -187,7 +206,7 @@ export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: Wea
 export const ownPainterFor = (look: Look): LookPainter => painters.get(look) ?? classic;
 
 /** The painter of `look`: how every element of the field is drawn in it. A look this build does not have is drawn as the fallback is. */
-export const painterFor = (look: Look): LookPainter => {
+export const painterFor = (look: Look): OverlaidPainter => {
   const base = ownPainterFor(look);
   return overlay ? overlaidPainter(base, overlay) : base;
 };

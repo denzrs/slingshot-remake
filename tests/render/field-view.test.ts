@@ -242,6 +242,32 @@ describe('a field view', () => {
     view.dispose();
   });
 
+  it('calls the overlay\'s effects once a frame, after the ships and before post, in field units', () => {
+    setLook('classic');
+    const order: string[] = [];
+    const ship = vi.spyOn(classic, 'ship').mockImplementation(() => void order.push('ship'));
+    const view = api.createFieldView(fakeHost(), { look: 'classic', width: 320 });
+    const canvas = canvases.at(-1)!;
+    let frame: unknown;
+    view.setOverlay({
+      sky: (_ctx, info) => void (frame = info),
+      effects: (_ctx, info) => {
+        expect(info).toBe(frame);
+        order.push('effects');
+        canvas.calls.push('effects');
+      },
+      post: () => void order.push('post'),
+    });
+    view.setScene(scene);
+    view.draw();
+    expect(errors).not.toHaveBeenCalled();
+    expect(order).toEqual(['ship', 'effects', 'post']);
+    // Inside the save that holds the field's transform: a ship without a design is the last thing drawn before it.
+    expect(canvas.calls.slice(canvas.calls.indexOf('effects') + 1)).toContain('restore');
+    ship.mockRestore();
+    view.dispose();
+  });
+
   it('takes an overlay away for itself when it throws, and names it', () => {
     const view = api.createFieldView(fakeHost(), { look: 'classic', width: 320 });
     view.setOverlay({ sky: () => { throw new Error('nope'); } });
