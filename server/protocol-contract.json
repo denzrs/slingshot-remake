@@ -1,6 +1,6 @@
 {
-  "protocolVersion": 17,
-  "wireFingerprint": "570d2a108c312192",
+  "protocolVersion": 18,
+  "wireFingerprint": "696228095d3ca30b",
   "defaults": {
     "rounds": 5,
     "maxPlanets": 4,

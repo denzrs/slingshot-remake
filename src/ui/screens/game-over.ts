@@ -1,4 +1,5 @@
 import { COLORS, type AnyBonus } from '../../sim/config';
+import { badgeIcon } from '../room/badges';
 import { teamColor } from '../../data/palette';
 import { teamTitle, type Match } from '../../game';
 import { fmtInt, t, tn } from '../../platform/i18n';
@@ -39,6 +40,8 @@ export function gameOverScreen(app: App, match: Match, view: ResultPage = 'resul
     label.style.color = color;
     const row = h('li', null, h('span.ranking__place', null, `${place}.`), label, h('span.ranking__score', null, typeof score === 'number' ? fmtInt(score) : score));
     row.style.setProperty('--player', color);
+    const badge = player === undefined ? null : badgeIcon(match.players[player]?.badge, color);
+    if (badge) label.append(badge);
     if (player !== undefined && match.viewer === player) label.append(h('span.result-standing__you', null, t('over.you')));
     return row;
   };

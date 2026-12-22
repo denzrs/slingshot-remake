@@ -1,4 +1,5 @@
 import { COLORS } from '../../sim/config';
+import { badgeIcon } from '../room/badges';
 import { teamColor } from '../../data/palette';
 import { ChallengeMatch, ShotReplay, teamTitle, type Match } from '../../game';
 import { oddsOf, PICK_DRAW } from '../../game/bets';
@@ -121,9 +122,11 @@ function pauseBody(match: Match, online: boolean): HTMLElement[] {
 
 /** The pause menu's middle: where the match stands right now. */
 function pauseStanding(match: Match, online: boolean): Node[] {
-  const row = (place: number, name: string, color: string, score: number | string) => {
+  const row = (place: number, name: string, color: string, score: number | string, player?: number) => {
     const label = h('span.ranking__name', null, name);
     label.style.color = color;
+    const badge = player === undefined ? null : badgeIcon(match.players[player]?.badge, color);
+    if (badge) label.append(badge);
     return h('li', null, h('span.ranking__place', null, `${place}.`), label, h('span.ranking__score', null, String(score)));
   };
   if (match instanceof ChallengeMatch) {
@@ -139,9 +142,9 @@ function pauseStanding(match: Match, online: boolean): Node[] {
   if (match.teamMode) {
     nodes.push(h('ol.ranking', null, ...match.teamRanking().map((r, i) => row(i + 1, teamTitle(r.team), teamColor(r.team), r.score))));
     nodes.push(h('p.ranking-label', null, t('over.players')));
-    nodes.push(h('ol.ranking.ranking--small', null, ...match.ranking().map((p, i) => row(i + 1, p.name, p.color, p.score))));
+    nodes.push(h('ol.ranking.ranking--small', null, ...match.ranking().map((p, i) => row(i + 1, p.name, p.color, p.score, p.id))));
   } else {
-    nodes.push(h('ol.ranking', null, ...match.ranking().map((p, i) => row(i + 1, p.name, p.color, p.score))));
+    nodes.push(h('ol.ranking', null, ...match.ranking().map((p, i) => row(i + 1, p.name, p.color, p.score, p.id))));
   }
   if (online && match.bettingOn && match.canSeeBets) {
     const book = match.betBook;

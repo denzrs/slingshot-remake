@@ -295,6 +295,12 @@ interface ExtensionShape extends ExtensionCosmetic {
 }
 
 export type ExtensionAvatar = ExtensionShape;
+
+/** A badge beside a player's name: a shape like an avatar's, with a colour of its own if it wants one. */
+export type ExtensionBadge = ExtensionShape & {
+  /** `#rrggbb`; without it the badge takes the player's colour. */
+  color?: string;
+};
 export type ExtensionEmblem = ExtensionShape;
 export type ExtensionRoomSymbol = ExtensionShape;
 export interface ExtensionRoomColor extends ExtensionCosmetic {
@@ -541,6 +547,12 @@ export interface Extension {
    * name it (`EXTRA_AVATARS`), or it is refused (see `docs/extensions.md`).
    */
   avatars?: ExtensionAvatar[];
+  /**
+   * Badges of your own, named `<extension id>:<id>`: a small mark a player's seat shows beside the name, in addition to the avatar, in the
+   * room, the HUD and the results of an online game. `setOnlineBadge` says which one this player wears. It is the client's own claim and
+   * only decorates. A client without the extension draws nothing. Online the relay's operator must name it (`EXTRA_BADGES`).
+   */
+  badges?: ExtensionBadge[];
   /** Emblems of your own for tournament teams (same rules as `avatars`; `EXTRA_EMBLEMS`). */
   emblems?: ExtensionEmblem[];
   /** Symbols of your own for a room in the lobby (same rules as `avatars`; `EXTRA_ROOM_SYMBOLS`). */

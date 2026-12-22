@@ -32,6 +32,8 @@ export interface PlayerState {
   name: string;
   /** The symbol the player picked for an online game; null offline. */
   avatar: Avatar | null;
+  /** The badge the player's client claims (`extension:name`), for decoration only; null for none, and in every game that is not online. */
+  badge: string | null;
   cpu: CpuLevel | null;
   /** Follows from the seat, the team and its shade, so a different palette shows at once. */
   readonly color: string;
@@ -292,6 +294,8 @@ export interface MatchOptions {
   names?: string[];
   /** The symbol each player picked, by player index (online matches). */
   avatars?: Avatar[];
+  /** Each seat's badge in an online game, in the same order. */
+  badges?: (string | null)[];
   /** Fixed team per player index (online matches); `settings.teamMode` is the team count. */
   teams?: number[];
   /** Event Horizon online: every human aims at once instead of one after another at a shared keyboard. */
@@ -348,12 +352,13 @@ export function shotDown(p: PlayerState): boolean {
   return !p.alive && !p.cpu && atTable(p);
 }
 
-export function newPlayer(id: number, seat: number, kind: Exclude<Seat, 'off'>, team: number | null, target = false, fixedName?: string, avatar: Avatar | null = null): PlayerState {
+export function newPlayer(id: number, seat: number, kind: Exclude<Seat, 'off'>, team: number | null, target = false, fixedName?: string, avatar: Avatar | null = null, badge: string | null = null): PlayerState {
   const cpu = kind === 'human' ? null : kind;
   return {
     id,
     seat,
     avatar,
+    badge,
     // A getter, so the name follows the UI language when it is switched mid-match.
     get name() {
       if (fixedName) return fixedName;

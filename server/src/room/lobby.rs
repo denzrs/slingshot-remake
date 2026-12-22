@@ -629,6 +629,7 @@ impl RoomManager {
             );
             return;
         };
+        let badge = self.net.badge(conn);
         let room = self.rooms.get_mut(&room_id).unwrap();
         let playing = room.status == RoomStatus::Playing;
         let player = room
@@ -640,6 +641,8 @@ impl RoomManager {
         let old = player.conn.replace(conn);
         player.lost_at = None;
         player.seat_grace = None;
+        // The new connection said what it wears before it asked for the seat.
+        player.badge = badge;
         let notice = format!("{} is back", player.name);
         if let Some(old) = old {
             self.memberships.remove(&old);

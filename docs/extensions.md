@@ -25,6 +25,7 @@ An extension has an id, a title and a description in both languages, and any of 
 | `rules` | Rules of your own for the rules of a game: a switch, a choice or a set, on the rules page and in a room's rules (see below). | [`thick-air`](../src/extensions/bundled/thick-air.ts) |
 | `palettes`, `ships` | Colour sets for the players and ship designs, added when the game starts (see below). | |
 | `avatars`, `emblems`, `roomSymbols`, `roomColors` | The symbol a player shows, a tournament team's emblem, a room's symbol and colour, which other players see online (see below). | [`badge-pack`](../src/extensions/bundled/badge-pack.ts) |
+| `badges` | A small mark beside a player's name, in addition to the avatar, which other players see online ([Badges](#badges)). | [`badge.ts`](examples/badge.ts) |
 | `planetStyles`, `sunKinds` | Kinds of world and of sun of your own: how a planet or a sun looks in every look, where it turns up, what it plays like (see below). | [`prism-worlds`](../src/extensions/bundled/prism-worlds.ts) |
 | `looks` | A look of your own: how the playing field is drawn, chosen in Settings → Graphics (see below). | [`radar-look`](../src/extensions/bundled/radar-look.ts) |
 | `settingsRows` | A row for the settings page, in one of its groups, that works like the game's own: a device preference of the extension's, never on the wire (see below). | [`settings-row`](examples/settings-row.ts) |
@@ -717,7 +718,7 @@ onlineConnection().state;                     // 'off' | 'connecting' | 'connect
 **The room.** `onlineRoom()` keeps the fields of the section below and adds:
 
 - `code` (what joins the room; it is `id`), `number`, `visibility` (`'public'` or `'private'`), `locked`, `mode` (`'ffa'` or `'team'`), `rules` (the host's rules for the game, a copy);
-- `seats`: everybody in the room in seat order, `{ id, name, avatar, color, team, ready, cpu, host, you }`. `cpu` is the CPU's level, or `null` for a person; `color` is the colour the lobby draws the seat in (its team's in a team game); `host` marks the host's seat and `you` the player's own;
+- `seats`: everybody in the room in seat order, `{ id, name, avatar, badge, color, team, ready, cpu, host, you }`. `badge` is the seat's [badge](#badges) as `extension:name`, or `null`; `cpu` is the CPU's level, or `null` for a person; `color` is the colour the lobby draws the seat in (its team's in a team game); `host` marks the host's seat and `you` the player's own;
 - `spectators`: the people in the stands, `{ id, name }`;
 - `you`: `{ host, spectator }`, who the player is here; somebody in the stands has no seat, so no seat has `you` set;
 - `table`: what of the host's choice the people here cannot play, as the lines the briefing shows (in the language in force, empty when nothing falls away; only while the room waits);
@@ -1219,6 +1220,29 @@ avatars: [
 While it returns false the cosmetic is in no picker, is not announced in the connection address, and a saved choice of it goes out as the game's default (as a choice whose extension is missing does); when it returns true again the saved name goes out as it is. The game asks each time it builds a list (a picker opens, a message is sent, a connection is made), so a change needs no restart. `available` is synchronous and must not throw: a throw counts as false and is named on the console once. It is local to the client and never sent, and it never affects drawing: a client that has the extension still draws the cosmetic when another player wears it, whatever `available` says here. The relay does not know about it and keeps checking names against the operator's list only. Without `available` a cosmetic is always on offer. The names go to the relay in the connection address, so one that becomes available while a connection is open is announced from the next connection on, and the relay refuses it until then ("That symbol is not one your game has").
 
 **Why a ship design or a colour set is not sent.** Both stay a choice of this device, like a look. A ship design is drawn in the field for every ship every frame, so showing a stranger's would need its drawing in every client (or a stand-in per frame) and a new field on every seat in `room_update`, `game_start` and the host's snapshots: a wire change across the relay's room code for something no rule depends on. A colour set is worse: the seat colours are what a game reads players by (teams, the kill ticker, a colour-blind setting that always wins), and two clients that paint the same seat in two colours would make a table's talk of "the red one" wrong. The avatar and the room's colour already tell others who you are; a design or a set is for your own eyes.
+
+## Badges
+
+A badge is a small mark a player's seat shows beside the name, **in addition to** the avatar: an achievement, a skill tier, a club sign. It is for any extension; the game has none of its own.
+
+```ts
+defineExtension({
+  id: 'my-ext',
+  badges: [{ id: 'gold', name: { de: 'Gold', en: 'Gold' }, color: '#ffd27a', paths: ['M12 2 …Z'] }],
+  // ...
+});
+
+import { setOnlineBadge } from '@core/extensions/api';
+setOnlineBadge('my-ext:gold'); // or null for none
+```
+
+- `id` (the extension's id goes in front), a `name` in both languages and `paths` on the 24 × 24 grid, as for [avatars](#avatars-emblems-and-room-looks). `color` is `#rrggbb`; without it the badge takes the player's colour. `available` works as it does there.
+- `setOnlineBadge(badge)` says which one this player wears. Call it before joining a room or while in one. It is kept while the page is open and not saved, so call it from `start`.
+- The game draws it in the room's seats, the HUD, the standings of the pause menu and the result of an online match. It is not in the tournament's roster, the room list or the statistics. A seat wears at most one.
+- Your own screens and HUD parts read it from `OnlineSeat.badge` and from `PlayerState.badge` of an online match. A running match keeps the badges it started with; the room's seats change at once, and the next game is made with them.
+- **It is the client's own claim and decorates only.** No rule, score, order or matchmaking reads it, and nothing checks that the player earned it. Do not build on it as proof of anything.
+- **Online** the relay's operator lists the names (`EXTRA_BADGES`, or `badges` in the [relay manifest](multiplayer.md)). The relay refuses any other, and the seat has no badge.
+- **A client without the extension draws nothing.** Unlike an avatar there is no stand-in, and nobody is turned away for another's badge.
 
 ## Planet styles and sun kinds
 

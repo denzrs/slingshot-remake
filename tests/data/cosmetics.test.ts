@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { badgeDefinition } from '../../src/data/badges';
 import { AVATAR_PATHS, AVATARS, DEFAULT_AVATAR, avatarFrom, avatarPaths, drawnAvatar, extensionAvatarName, ownAvatar, ownedExtensionAvatars, registerAvatar, resetAvatars } from '../../src/data/avatars';
 import { EMBLEM_PATHS, EMBLEMS, DEFAULT_EMBLEM, drawnEmblem, emblemFrom, emblemPaths, ownEmblem, registerEmblem, resetEmblems } from '../../src/data/emblems';
 import { hashOf, isExtensionName, pathProblems, placeholderFor } from '../../src/data/cosmetics';
@@ -168,5 +169,22 @@ describe('an extension that brings cosmetics', () => {
     expect(cosmeticProblems(example!)).toEqual([]);
     expect(example!.avatars).toHaveLength(1);
     expect(example!.emblems).toHaveLength(1);
+  });
+});
+
+describe('a badge', () => {
+  const withBadges = (extra: Partial<Extension>): Extension => ({ id: 'mine', title: name('m'), description: name('m'), ...extra });
+  const badge = (over: object) => cosmeticProblems(withBadges({ badges: [{ id: 'gold', name: name('Gold'), paths: ['M1 1h2v2Z'], ...over }] })).join();
+
+  it('may leave its colour out, and is held to #rrggbb when it has one', () => {
+    expect(badge({})).toBe('');
+    expect(badge({ color: '#ffd27a' })).toBe('');
+    expect(badge({ color: 'gold' })).toContain('#rrggbb');
+    expect(badge({ paths: [] })).toContain('paths');
+  });
+
+  it('a client does not have has no stand-in', () => {
+    expect(badgeDefinition('nobody:gold')).toBeNull();
+    expect(badgeDefinition(null)).toBeNull();
   });
 });

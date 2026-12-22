@@ -3,6 +3,7 @@ import { createMatch, type ClassicMatch, type HorizonMatch, type MatchOptions } 
 import type { ReplayScript } from '../game/replay';
 import { roomRulesFrom } from '../data/roomRules';
 import type { Avatar } from '../data/avatars';
+import { badgeFrom } from '../data/badges';
 import type { NetworkCpuLevel, RoomMode, RoomRules } from './net';
 import { registeredPlanetStyles, registeredSunKindIds } from '../sim/planet-styles';
 import { allPowerUps } from '../sim/powerups';
@@ -24,7 +25,7 @@ export interface NetGame {
   planetStyles?: readonly string[];
   sunKinds?: readonly string[];
   seed: number;
-  players: { cpu: NetworkCpuLevel | null; team: 0 | 1 | null; name?: string; avatar?: Avatar }[];
+  players: { cpu: NetworkCpuLevel | null; team: 0 | 1 | null; name?: string; avatar?: Avatar; badge?: string }[];
 }
 
 /**
@@ -81,6 +82,7 @@ export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions
     // A replay does not know the names: the seats are called what they are called without one.
     names: names.every((name) => name !== undefined) ? (names as string[]) : undefined,
     avatars: game.players.every((p) => p.avatar !== undefined) ? game.players.map((p) => p.avatar!) : undefined,
+    badges: game.players.map((p) => badgeFrom(p.badge)),
     teams: game.mode === 'team' ? game.players.map((p) => p.team ?? 0) : undefined,
     simultaneous: baseMode(game.gameMode) === 'horizon' || settings.simultaneousShots || settings.anomalies.includes('fusion'),
     seed: game.seed,

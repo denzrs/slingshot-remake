@@ -8,6 +8,7 @@ import type { RoomMode } from '../../net/net';
 import type { RoomVisibility } from '../../data/roomLook';
 import { optionSelector, segmentedControl, type Control } from '../menu/controls';
 import { playerIcon } from '../room/avatars';
+import { badgeIcon } from '../room/badges';
 import { h } from '../menu/menu';
 import { lookDialog, roomIcon, type LookDialog } from '../room/roomLook';
 import type { App } from '../screens';
@@ -217,6 +218,8 @@ export function createRoomSeats(context: RoomPartContext): RoomSeats {
         const removeButton = cpu === null || !cpuEdits ? null : iconButton(t('multiplayer.removeCpu'), ICON_CLOSE);
         removeButton?.addEventListener('click', () => acts.removeCpu(player.id));
         if (removeButton) removeButton.dataset.part = 'seat-remove';
+        const nameEl = h('span.lobby__player-name', { title: player.name, 'data-part': 'seat-name' }, player.name);
+        const badge = badgeIcon(player.badge, seatColor(player.id));
         const card = h('li.slot-card.player-slot', { 'aria-label': t('players.player', { n: player.id + 1 }), 'data-part': 'seat', 'data-seat': String(player.id) },
           h('div.slot-card__head', null,
             h('span.slot-card__number', null, `P${player.id + 1}`),
@@ -225,7 +228,7 @@ export function createRoomSeats(context: RoomPartContext): RoomSeats {
           ),
           h('div.slot-card__portrait', { 'aria-hidden': 'true' }, playerIcon(player.avatar, seatColor(player.id))),
           h('div.player-slot__identity', null,
-            h('span.lobby__player-name', { title: player.name, 'data-part': 'seat-name' }, player.name),
+            badge ? h('span.player-slot__name', null, nameEl, badge) : nameEl,
             ...(mine ? [h('span.lobby__tag', null, t('multiplayer.you'))] : []),
             ...(player.id === 0 ? [h('span.lobby__tag.lobby__tag--host', null, t('multiplayer.host'))] : []),
             ...cpuTag,

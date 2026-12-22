@@ -23,6 +23,8 @@ pub(super) struct Player {
     pub(super) name: String,
     /// The symbol the player shows in an online game.
     pub(super) avatar: Avatar,
+    /// The badge beside the name, as the player's client claims it; a CPU has none.
+    pub(super) badge: Option<&'static str>,
     pub(super) ready: bool,
     pub(super) team: u8,
     /// The connection of a human. A CPU seat has none: the host's game runs it.
@@ -48,6 +50,14 @@ pub(super) struct Player {
 }
 
 impl Player {
+    /// A seat as a message names it, with the badge when the seat has one: a table without badges is sent nothing new.
+    pub(super) fn with_badge(&self, mut seat: serde_json::Value) -> serde_json::Value {
+        if let Some(badge) = self.badge {
+            seat["badge"] = serde_json::json!(badge);
+        }
+        seat
+    }
+
     pub(super) fn is_cpu(&self) -> bool {
         self.cpu.is_some()
     }

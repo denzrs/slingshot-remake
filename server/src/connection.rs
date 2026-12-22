@@ -328,7 +328,7 @@ async fn accept_with_negotiation<S>(
         Vec<String>,
         Vec<String>,
         Vec<String>,
-        [Vec<String>; 4],
+        [Vec<String>; crate::cosmetics::COUNT],
         [Vec<String>; 2],
     ),
     WsError,
@@ -345,7 +345,7 @@ where
     let mut rules = Vec::new();
     let mut game_modes = Vec::new();
     let mut secret_modes = Vec::new();
-    let mut cosmetics: [Vec<String>; 4] = Default::default();
+    let mut cosmetics: [Vec<String>; crate::cosmetics::COUNT] = Default::default();
     let mut bonuses = Vec::new();
     let mut worlds: [Vec<String>; 2] = Default::default();
     let ws = accept_hdr_async_with_config(

@@ -353,6 +353,7 @@ impl RoomManager {
             RoomCommand::SetRoom(look) => self.set_room(conn, look),
             RoomCommand::SetMode(mode) => self.set_mode(conn, mode),
             RoomCommand::SetAvatar(avatar) => self.set_avatar(conn, avatar),
+            RoomCommand::SetBadge(badge) => self.set_badge(conn, badge),
             RoomCommand::SetName(name) => self.set_name(conn, name),
             RoomCommand::SetTeam(team) => self.set_team(conn, team),
             RoomCommand::ResetTeams => self.reset_teams(conn),
@@ -410,8 +411,8 @@ impl RoomManager {
     }
 
     /// What a client says it has of the game modes the relay was told about.
-    /// What a client says it has of the cosmetics of extensions (avatars, emblems, room symbols and colours).
-    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; 4]) {
+    /// What a client says it has of the cosmetics of extensions (avatars, emblems, room symbols and colours, badges).
+    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; crate::cosmetics::COUNT]) {
         self.net.set_cosmetics(conn, lists);
     }
 

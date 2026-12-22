@@ -15,7 +15,7 @@ function extensionFields(): string[] {
 const IDENTITY = ['id', 'title', 'description', 'optIn', 'requires'];
 
 /** The fields a room can share, which the relay's manifest lists (`server/src/manifest.rs`). */
-const ONLINE = ['powerUps', 'anomalies', 'rules', 'gameModes', 'cpuLevels', 'avatars', 'emblems', 'roomSymbols', 'roomColors', 'planetStyles', 'sunKinds', 'bonuses'];
+const ONLINE = ['powerUps', 'anomalies', 'rules', 'gameModes', 'cpuLevels', 'avatars', 'emblems', 'roomSymbols', 'roomColors', 'badges', 'planetStyles', 'sunKinds', 'bonuses'];
 
 /** The fields that stay on the device, or reach a room through another field. A new field has to be put in one of the two lists, on purpose. */
 const LOCAL = ['observe', 'page', 'palettes', 'ships', 'looks', 'settingsRows', 'mechanics', 'fieldLayers', 'worldObjects', 'sounds', 'languages', 'start', 'helpPages', 'mode', 'section', 'header'];

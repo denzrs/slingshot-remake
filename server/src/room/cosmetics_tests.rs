@@ -16,7 +16,12 @@ fn connect(manager: &mut RoomManager, id: u64, has: [&[&str]; 4]) -> Rx {
     let (tx, rx) = mpsc::channel(128);
     let (slow, _) = tokio::sync::watch::channel(false);
     manager.connect(id, IpAddr::V4(Ipv4Addr::LOCALHOST), tx, slow);
-    let lists = has.map(|names| names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+    // The four kinds a test names, and the badges every client of these tests claims.
+    let mut lists: [Vec<String>; crate::cosmetics::COUNT] = Default::default();
+    for (list, names) in lists.iter_mut().zip(has) {
+        *list = names.iter().map(|n| n.to_string()).collect();
+    }
+    lists[Kind::Badge as usize] = vec!["mine:gold".into()];
     manager.set_cosmetics(id, &lists);
     rx
 }
@@ -239,4 +244,63 @@ fn a_tournament_asks_for_the_same_claims() {
         RoomCommand::parse(&json!({"type":"tournament_enter","avatar":"made:up"})),
         RoomCommand::Tournament(TournamentCommand::Enter(Err(_)))
     ));
+}
+
+#[test]
+fn a_badge_is_kept_by_the_connection_and_shown_on_the_seats_it_takes() {
+    allow_test_cosmetics();
+    let mut rooms = RoomManager::new();
+    let mut host = connect(&mut rooms, 1, NOTHING);
+    let mut guest = connect(&mut rooms, 2, NOTHING);
+    drain(&mut host);
+    drain(&mut guest);
+    // Said before there is a room.
+    rooms.handle(1, &json!({"type":"set_badge","badge":"mine:gold"}));
+    rooms.handle(1, &create("Host"));
+    let room = last(&drain(&mut host), "room_update").unwrap()["room"].clone();
+    assert_eq!(room["players"][0]["badge"], "mine:gold");
+
+    // A seat without one is sent no such field.
+    let id = room["id"].as_str().unwrap().to_owned();
+    rooms.handle(2, &json!({"type":"join_room","roomId":id,"name":"Guest"}));
+    let players = last(&drain(&mut guest), "room_update").unwrap()["room"]["players"].clone();
+    assert_eq!(players[0]["badge"], "mine:gold");
+    assert!(players[1].get("badge").is_none());
+
+    // Changed in the room, everybody hears it.
+    drain(&mut host);
+    rooms.handle(2, &json!({"type":"set_badge","badge":"mine:gold"}));
+    let players = last(&drain(&mut host), "room_update").unwrap()["room"]["players"].clone();
+    assert_eq!(players[1]["badge"], "mine:gold");
+    rooms.handle(2, &json!({"type":"set_badge","badge":null}));
+    let players = last(&drain(&mut host), "room_update").unwrap()["room"]["players"].clone();
+    assert!(players[1].get("badge").is_none());
+
+    // The game is made with it.
+    rooms.handle(2, &json!({"type":"ready","ready":true}));
+    rooms.handle(1, &json!({"type":"start_game"}));
+    let start = last(&drain(&mut guest), "game_start").unwrap();
+    assert_eq!(start["players"][0]["badge"], "mine:gold");
+    assert!(start["players"][1].get("badge").is_none());
+}
+
+#[test]
+fn a_badge_the_operator_did_not_list_or_the_client_did_not_claim_is_refused() {
+    allow_test_cosmetics();
+    let mut rooms = RoomManager::new();
+    // The tests' clients claim `mine:gold`; `pro:silver` is listed and not claimed.
+    let mut host = connect(&mut rooms, 1, NOTHING);
+    rooms.handle(1, &json!({"type":"set_badge","badge":"mine:gold"}));
+    rooms.handle(1, &create("Host"));
+    drain(&mut host);
+    for refused in [json!("made:up"), json!("pro:silver"), json!(7)] {
+        rooms.handle(1, &json!({"type":"set_badge","badge":"mine:gold"}));
+        drain(&mut host);
+        rooms.handle(1, &json!({"type":"set_badge","badge":refused}));
+        let said = drain(&mut host);
+        assert!(last(&said, "badge_refused").is_some(), "{refused}");
+        assert!(last(&said, "error").is_none());
+        let players = last(&said, "room_update").unwrap()["room"]["players"].clone();
+        assert!(players[0].get("badge").is_none(), "{refused}");
+    }
 }

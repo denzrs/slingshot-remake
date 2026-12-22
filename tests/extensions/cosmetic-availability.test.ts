@@ -53,7 +53,7 @@ describe('a cosmetic an extension offers only when `available` says so', () => {
     expect(ownedExtensionEmblems()).toEqual([]);
     expect(ownedExtensionRoomSymbols()).toEqual([]);
     expect(ownedExtensionRoomColors()).toEqual([]);
-    expect(cosmeticClaims()).toEqual({ av: ['my-ext:plain'], em: [], sy: [], co: [] });
+    expect(cosmeticClaims()).toEqual({ av: ['my-ext:plain'], em: [], sy: [], co: [], bd: [] });
     expect(announced('av')).toEqual(['my-ext:plain']);
     expect(announced('em')).toEqual([]);
     // It is still drawn for another player who wears it.

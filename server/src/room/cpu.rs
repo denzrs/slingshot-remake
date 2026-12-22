@@ -61,6 +61,7 @@ impl RoomManager {
             id,
             name,
             avatar,
+            badge: None,
             ready: false,
             team,
             conn: None,

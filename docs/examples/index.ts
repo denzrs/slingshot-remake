@@ -5,6 +5,7 @@
  * joins a build.
  */
 import anomaly from './anomaly';
+import badge from './badge';
 import bonus from './bonus';
 import cosmetics from './cosmetics';
 import cpuLevel from './cpu-level';
@@ -23,4 +24,4 @@ import settingsRow from './settings-row';
 import titleShape from './title-shape';
 import world from './world';
 
-export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces, onlineRooms, onlinePage, titleShape];
+export const exampleExtensions = [powerUp, anomaly, rule, bonus, gameMode, look, cosmetics, badge, world, cpuLevel, language, help, secretPick, settingsRow, section, sectionPlaces, onlineRooms, onlinePage, titleShape];

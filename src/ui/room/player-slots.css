@@ -81,6 +81,13 @@
 .slot-card__add-cpu:hover { border-color: var(--p2); }
 .player-slot__identity { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding-block: 8px; border-block: 1px solid var(--menu-line); }
 .player-slot__identity .lobby__player-name { flex: 1 1 100%; font: 800 23px/1.1 var(--font-display); text-transform: uppercase; }
+/* A seat with a badge: the name and the badge are one line, and a long name is cut before the badge is. */
+.player-slot__identity .player-slot__name { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.player-slot__identity .player-slot__name .lobby__player-name { flex: 0 1 auto; min-width: 0; }
+.player-badge { flex: none; display: inline-flex; width: 1.1em; height: 1.1em; vertical-align: -0.15em; }
+.player-badge svg { width: 100%; height: 100%; }
+.player-slot__name .player-badge { width: 18px; height: 18px; }
+.ranking__name .player-badge { margin-left: 6px; }
 .player-slot__identity .lobby__tag { padding: 2px 5px; font-size: 8px; letter-spacing: .03em; }
 .player-slot__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .player-slot__controls:empty { display: none; }

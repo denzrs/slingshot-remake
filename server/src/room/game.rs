@@ -431,7 +431,7 @@ impl RoomManager {
             "players": room
                 .players
                 .iter()
-                .map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar.as_str(), "team": p.team, "cpu": self.played_level(p).map(CpuLevel::as_str) }))
+                .map(|p| p.with_badge(json!({ "id": p.id, "name": p.name, "avatar": p.avatar.as_str(), "team": p.team, "cpu": self.played_level(p).map(CpuLevel::as_str) })))
                 .collect::<Vec<_>>(),
         });
         // The extras of extensions the table pays; none (the usual) is not said.

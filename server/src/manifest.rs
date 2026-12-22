@@ -1,8 +1,8 @@
-//! What an operator lets extensions add to a relay, in one file instead of twelve variables.
+//! What an operator lets extensions add to a relay, in one file instead of thirteen variables.
 //!
 //! `EXTENSIONS_FILE` names a JSON file, or `EXTENSIONS` holds the JSON itself (a deploy that has no file to put anywhere). It is an
 //! object from a kind of extension content to the list of names the relay lets in (`deploy/extensions.example.json` shows all
-//! twelve kinds). A list is the same list the variable of that kind takes (`EXTRA_POWER_UPS` and the rest), written as an array of
+//! thirteen kinds). A list is the same list the variable of that kind takes (`EXTRA_POWER_UPS` and the rest), written as an array of
 //! strings: the variables stay, for a relay that has set them, and the manifest wins where it names a kind. A mistake stops the relay,
 //! as a wrong `EXTRA_RULES` does: one that misreads what its rooms may have must not start. The relay reads it once, at start.
 
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 /// The kinds of content and the variable each stands for: the one table the parser, the deploy files and their test read.
-pub const KINDS: [(&str, &str); 12] = [
+pub const KINDS: [(&str, &str); 13] = [
     ("powerUps", "EXTRA_POWER_UPS"),
     ("anomalies", "EXTRA_ANOMALIES"),
     ("rules", "EXTRA_RULES"),
@@ -21,6 +21,7 @@ pub const KINDS: [(&str, &str); 12] = [
     ("emblems", "EXTRA_EMBLEMS"),
     ("roomSymbols", "EXTRA_ROOM_SYMBOLS"),
     ("roomColors", "EXTRA_ROOM_COLORS"),
+    ("badges", "EXTRA_BADGES"),
     ("planetStyles", "EXTRA_PLANET_STYLES"),
     ("sunKinds", "EXTRA_SUN_KINDS"),
     ("bonuses", "EXTRA_BONUSES"),

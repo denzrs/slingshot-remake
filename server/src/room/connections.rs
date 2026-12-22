@@ -201,6 +201,8 @@ pub struct Connections {
     secret_modes: HashMap<u64, Vec<&'static str>>,
     /// The avatars, emblems, room symbols and room colours of extensions each client says it has (of those the relay knows).
     cosmetics: HashMap<u64, crate::cosmetics::Claims>,
+    /// The badge each connection's client wears now (`set_badge`); what its seats are made with.
+    badges: HashMap<u64, &'static str>,
     /// The extras of extensions each client says it has (of those the relay knows).
     bonuses: HashMap<u64, Vec<&'static str>>,
     /// The planet styles and sun kinds of extensions each connection's client says it has (and the relay knows).
@@ -238,6 +240,7 @@ impl Default for Connections {
             game_modes: HashMap::new(),
             secret_modes: HashMap::new(),
             cosmetics: HashMap::new(),
+            badges: HashMap::new(),
             bonuses: HashMap::new(),
             worlds: HashMap::new(),
             password_failures: PerBrowser::new(PASSWORD_WINDOW),
@@ -308,6 +311,7 @@ impl Connections {
         self.game_modes.remove(&conn);
         self.secret_modes.remove(&conn);
         self.cosmetics.remove(&conn);
+        self.badges.remove(&conn);
         self.bonuses.remove(&conn);
         self.worlds.remove(&conn);
     }
@@ -407,12 +411,11 @@ impl Connections {
     }
 
     /// What a client says it has of the cosmetics of extensions the relay was told about, one list for each kind (`cosmetics::Kind::ALL`).
-    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; 4]) {
+    pub fn set_cosmetics(&mut self, conn: u64, lists: &[Vec<String>; crate::cosmetics::COUNT]) {
         if !self.connected.contains(&conn) {
             return;
         }
-        let claims =
-            crate::cosmetics::Claims::from_lists([&lists[0], &lists[1], &lists[2], &lists[3]]);
+        let claims = crate::cosmetics::Claims::from_lists(lists);
         self.cosmetics.insert(conn, claims);
     }
 
@@ -427,6 +430,17 @@ impl Connections {
         used.iter()
             .find(|(kind, name)| !claims.has(*kind, name))
             .map(|(kind, _)| *kind)
+    }
+
+    pub fn badge(&self, conn: u64) -> Option<&'static str> {
+        self.badges.get(&conn).copied()
+    }
+
+    pub fn set_badge(&mut self, conn: u64, badge: Option<&'static str>) {
+        match badge {
+            Some(badge) if self.connected.contains(&conn) => self.badges.insert(conn, badge),
+            _ => self.badges.remove(&conn),
+        };
     }
 
     /// What a client says it has of the game modes the relay was told about.
