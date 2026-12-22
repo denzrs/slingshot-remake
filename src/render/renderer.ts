@@ -30,7 +30,7 @@ import { planetSprite } from './planet-style-art';
 import { stormFlare } from './storm';
 import { defensePlanet, defenseView } from './defense';
 import { classic } from './looks/classic';
-import { painterFor, type LookPainter } from './looks';
+import { painterFor, type OverlaidPainter } from './looks';
 import { LOCATE_PING, WHITE_JUMP, type FrameInfo } from './looks/painter';
 import { portalColor, POWER_UP_COLORS, powerUpColor, powerUpName } from './powerup-art';
 import { drawFieldLayers, fieldLayers } from './field-layers';
@@ -101,7 +101,7 @@ export class Renderer {
   /** Suns and black holes counter-turn only in the rotated mobile portrait layout. */
   private keepCelestialArtworkUpright = false;
   /** How the chosen look draws each element, read once a frame so a frame is never drawn in two looks. */
-  private painter: LookPainter = classic;
+  private painter: OverlaidPainter = classic;
   private time = 0;
   /** Where each shot-down player's escape pod set out from, which way, and when: per match, per seat. */
   private pods = new WeakMap<Match, Map<number, Pod>>();
@@ -364,7 +364,8 @@ export class Renderer {
     this.drawSpotlight(match, scene);
     this.drawShips(match, scene, opts.seatNumbers);
     this.drawPowerUps(match, scene);
-    effects.draw(ctx, this.painter.effects, scale * (cam?.zoom ?? 1));
+    const { painter } = this;
+    effects.draw(ctx, painter.effects, scale * (cam?.zoom ?? 1), painter.overEffects && (() => painter.overEffects!(ctx, frame)));
     // The shot-down's escape pods, online: over the blasts, so one is seen flung out of its wreck's fireball; under the dark.
     if (!scene.camera && match.fansOn) this.drawPods(match, scene, effects);
     this.drawDarkMatter(match, scene);

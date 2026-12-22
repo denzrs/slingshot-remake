@@ -5,7 +5,7 @@ import type { Planet } from '../sim/physics';
 import { isExtraPlanetStyle, tintsOf } from '../sim/planet-styles';
 import { PLANET_TINTS } from '../sim/world';
 import { renderBackdrop } from './backdrop';
-import { overlaidPainter, ownPainterFor, type LookOverlay } from './looks';
+import { overlaidPainter, ownPainterFor, type LookOverlay, type OverlaidPainter } from './looks';
 import type { FrameInfo, LookPainter } from './looks/painter';
 import { isTurned, setTurned } from './orientation';
 import type { PlanetSprite } from './planet-common';
@@ -285,7 +285,7 @@ class View implements FieldView {
   }
 
   /** The painter this frame draws with: the look's own, with the view's overlay over it. */
-  private painterOf(look: Look): LookPainter {
+  private painterOf(look: Look): OverlaidPainter {
     const base = ownPainterFor(look);
     return this.overlay ? overlaidPainter(base, this.overlay, this.overlaid, () => this.setOverlay(null)) : base;
   }
@@ -370,6 +370,7 @@ class View implements FieldView {
       ((ship.design ? shipDesignById(ship.design) : null) ?? painter).ship(ctx, this.colourOf(ship.seat), time, thrust, i * 1.7);
       ctx.restore();
     });
+    painter.overEffects?.(ctx, info);
     ctx.restore();
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);

@@ -693,7 +693,8 @@ export class Effects {
     for (const m of arrived) this.ring(m.target.x, m.target.y, 16, 0.28, m.color);
   }
 
-  draw(ctx: CanvasRenderingContext2D, style: EffectStyle, scale = 1): void {
+  /** `beforeCallouts` draws over the pieces and under the text (a look overlay's `effects`). */
+  draw(ctx: CanvasRenderingContext2D, style: EffectStyle, scale = 1, beforeCallouts?: () => void): void {
     for (const nova of this.novas) style.nova(ctx, nova);
     for (const r of this.rings) {
       const t = 1 - r.life / r.max;
@@ -751,6 +752,7 @@ export class Effects {
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+    beforeCallouts?.();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
