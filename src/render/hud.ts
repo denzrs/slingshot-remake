@@ -1516,6 +1516,19 @@ export class Hud {
   // ————————————————————————————— Daily challenge —————————————————————————————
 
   private drawChallenge(match: ChallengeMatch, opts: DrawOptions): void {
+    // As in `draw`: a run with its own overview leaves the top block out.
+    if (!match.ownHud) this.drawChallengeTop(match);
+
+    if (match.phase === 'aiming' && match.current >= 0) this.drawReadout(match, match.pilot, this.shipPos(match.current), opts.aimCardDodge);
+    if (match.phase === 'roundOver' && match.summary) this.drawChallengeBanner(match);
+    if (!match.revealing) this.drawHint(match, opts.touch);
+    if (match.revealing && match.anomalyAlert && anomaliesOf(match.rules).length > 0) {
+      this.drawAnomalyAlert(match);
+    }
+  }
+
+  /** The top block of a run: the heading, the sector with its rules, the score, what is left and the power-up slot. */
+  private drawChallengeTop(match: ChallengeMatch): void {
     const { ctx, k, field } = this;
     // Reserve 60 px for the pause button: its 12 px inset, 36 px body, 6 px
     // touch-target inset, and a 6 px gap before the title.
@@ -1586,13 +1599,6 @@ export class Hud {
     this.drawPipRow(t('daily.hud.targets'), right, top + 54 * k, match.targetsTotal, match.targetsLeft, 'diamond', COLORS.danger);
     this.drawPipRow(t('daily.hud.shots'), right, top + 72 * k, match.spec.shots, match.shotsLeft, 'dot', COLORS.bone);
     if (match.powerUps) this.drawPowerUpSlot(match.pilot, right, top + 94 * k, 'right', match.placing);
-
-    if (match.phase === 'aiming' && match.current >= 0) this.drawReadout(match, match.pilot, this.shipPos(match.current), opts.aimCardDodge);
-    if (match.phase === 'roundOver' && match.summary) this.drawChallengeBanner(match);
-    if (!match.revealing) this.drawHint(match, opts.touch);
-    if (match.revealing && match.anomalyAlert && anomaliesOf(match.rules).length > 0) {
-      this.drawAnomalyAlert(match);
-    }
   }
 
   /** Small outlined tags centred on `cx`, e.g. "BOUNCE". */

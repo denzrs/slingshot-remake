@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMatch } from '../../src/game';
+import { createChallenge, createMatch } from '../../src/game';
 import { DEFAULT_SETTINGS } from '../../src/data/settings';
 import { Hud } from '../../src/render/hud';
+import { dailyChallenge } from '../../src/sim/challenge';
 
 function mockCtx(): CanvasRenderingContext2D {
   return new Proxy({} as CanvasRenderingContext2D, {
@@ -57,5 +58,42 @@ describe('a match that draws its own HUD', () => {
   it('still draws the rest', () => {
     const calls = drawn(['human', 'medium', 'medium'], true);
     expect(calls.drawHint).toBe(1);
+  });
+});
+
+const RUN_TOP = ['drawChallengeTop', 'drawChips', 'drawPipRow', 'drawPowerUpSlot'] as const;
+const RUN_STAYS = ['drawReadout', 'drawChallengeBanner', 'drawHint', 'drawAnomalyAlert'] as const;
+
+/** Draws a run on the challenge engine while the player aims, at the end of a sector and during the anomaly alert. */
+function drawnRun(ownHud: boolean): Record<string, number> {
+  const match = createChallenge({ ...DEFAULT_SETTINGS, menuBackground: false, menuSounds: false, gameSounds: false }, dailyChallenge('2026-10-19'));
+  if (ownHud) Object.defineProperty(match, 'ownHud', { get: () => true });
+  Object.defineProperty(match, 'powerUps', { get: () => true });
+  const hud = new Hud(mockCtx());
+  const spies = Object.fromEntries([...RUN_TOP, ...RUN_STAYS].map((name) => [name, vi.spyOn(hud as never, name)])) as Record<string, ReturnType<typeof vi.spyOn>>;
+  const frame = (): void => hud.draw(match, view, opts, 1, () => ({ x: 100, y: 100 }));
+
+  if (match.revealing) match.skipReveal();
+  frame();
+  Object.defineProperty(match, 'phase', { get: () => 'roundOver', configurable: true });
+  Object.defineProperty(match, 'summary', { get: () => ({ title: 'cleared' }), configurable: true });
+  frame();
+  Object.defineProperty(match, 'revealing', { get: () => true });
+  Object.defineProperty(match, 'anomalyAlert', { get: () => true });
+  Object.defineProperty(match, 'rules', { get: () => ({ pinball: true }) });
+  frame();
+  return Object.fromEntries(Object.entries(spies).map(([name, spy]) => [name, spy.mock.calls.length]));
+}
+
+describe('a run on the challenge engine', () => {
+  it('draws its top block by default', () => {
+    const calls = drawnRun(false);
+    for (const name of RUN_TOP) expect(calls[name], name).toBeGreaterThan(0);
+  });
+
+  it('leaves the top block out with its own HUD, and keeps the rest', () => {
+    const calls = drawnRun(true);
+    for (const name of RUN_TOP) expect(calls[name], name).toBe(0);
+    for (const name of RUN_STAYS) expect(calls[name], name).toBeGreaterThan(0);
   });
 });
