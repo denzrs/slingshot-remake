@@ -8,6 +8,7 @@
   "emblems": ["badge-pack:star"],
   "roomSymbols": ["badge-pack:spark"],
   "roomColors": ["badge-pack:sunset"],
+  "badges": ["my-ext:gold"],
   "planetStyles": ["prism-worlds:prism"],
   "sunKinds": ["prism-worlds:violet"],
   "bonuses": ["long-range:far-hit"]

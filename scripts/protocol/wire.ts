@@ -21,6 +21,7 @@ export const WIRE_FILES = [
   'src/data/roomRules.ts',
   'src/data/roomLook.ts',
   'src/data/avatars.ts',
+  'src/data/badges.ts',
   'src/data/emblems.ts',
   'src/game/roundReport.ts',
   'src/game/replay.ts',

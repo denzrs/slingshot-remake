@@ -60,6 +60,8 @@ type ClientMessage =
   | { type: 'join_room'; roomId: string; name: string; password?: string; avatar?: Avatar; spectate?: boolean }
   /** Your symbol in the game, while the room waits. */
   | { type: 'set_avatar'; avatar: Avatar }
+  /** The badge of this connection's seat (`extension:name`), now and in the rooms to come; `null` for none. */
+  | { type: 'set_badge'; badge: string | null }
   /** Your name, while the room waits; the relay refuses one it will not carry. */
   | { type: 'set_name'; name: string }
   | { type: 'ready'; ready: boolean }
@@ -342,6 +344,8 @@ interface RoomPlayer {
   id: number;
   name: string;
   avatar: Avatar;
+  /** The seat's badge, as its player's client claims it; absent for none. */
+  badge?: string;
   /** A CPU is always ready. */
   ready: boolean;
   /** False while a running game holds the seat for a connection that dropped. Absent counts as connected. */
@@ -423,10 +427,12 @@ export type ServerMessage =
       sunKinds?: string[];
       hostId: 0;
       seed: number;
-      players: Array<{ id: number; name: string; avatar: Avatar; team: 0 | 1; cpu: NetworkCpuLevel | null }>;
+      players: Array<{ id: number; name: string; avatar: Avatar; badge?: string; team: 0 | 1; cpu: NetworkCpuLevel | null }>;
     }
   /** To the host: the relay agrees to the rematch it asked for, a game of its own from `seed`. */
   | { type: 'rematch'; seed: number }
+  /** The relay does not take the badge this client named: its operator did not list it, or the client did not claim it. The seat has none. */
+  | { type: 'badge_refused' }
   /** To the host: `from` is a player's seat, or — with `spectator` — a place in the stands. */
   | { type: 'input'; from: number; input: ClientInput; spectator?: true }
   /** Somebody said something in the room — `id` is their seat, or their place in the stands (`spectator`). */
@@ -501,7 +507,7 @@ export type ServerMessage =
  * by hand: a test notices when the wire changed (the messages, the state patches, the rules) and `npm run protocol` raises it here, in
  * `server/src/protocol.rs` and in `server/protocol-contract.json`.
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /**
  * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)

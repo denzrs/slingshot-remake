@@ -6,6 +6,7 @@
   "cpuLevels": ["example-pilots:ace"],
   "avatars": ["example-cosmetics:comet"],
   "roomColors": ["example-cosmetics:ember"],
+  "badges": ["example-badge:gold"],
   "planetStyles": ["example-worlds:ember"],
   "bonuses": ["example-bonus:close"]
 }

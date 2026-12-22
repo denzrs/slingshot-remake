@@ -7,9 +7,9 @@ const read = (path: string): string => readFileSync(new URL(`../${path}`, import
 const KINDS = [...read('server/src/manifest.rs').matchAll(/\("(\w+)", "(EXTRA_\w+)"\),/g)].map(([, kind, variable]) => ({ kind, variable }));
 
 describe('the operator manifest and the files that deploy it', () => {
-  it('has the twelve kinds the extension seams need, and no kind twice', () => {
+  it('has the thirteen kinds the extension seams need, and no kind twice', () => {
     expect(KINDS.map(({ kind }) => kind).sort()).toEqual(
-      ['anomalies', 'avatars', 'bonuses', 'cpuLevels', 'emblems', 'gameModes', 'planetStyles', 'powerUps', 'roomColors', 'roomSymbols', 'rules', 'sunKinds'],
+      ['anomalies', 'avatars', 'badges', 'bonuses', 'cpuLevels', 'emblems', 'gameModes', 'planetStyles', 'powerUps', 'roomColors', 'roomSymbols', 'rules', 'sunKinds'],
     );
     expect(new Set(KINDS.map(({ variable }) => variable)).size).toBe(KINDS.length);
   });

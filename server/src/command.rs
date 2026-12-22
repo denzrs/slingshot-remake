@@ -66,6 +66,8 @@ pub enum RoomCommand<'a> {
     /// Host only: free for all or teams, while the room waits.
     SetMode(Parsed<RoomMode>),
     SetAvatar(Parsed<Avatar>),
+    /// The badge of the sender's seat; `None` for none.
+    SetBadge(Parsed<Option<&'static str>>),
     SetName(Parsed<String>),
     SetTeam(Parsed<u8>),
     ResetTeams,
@@ -563,6 +565,14 @@ impl<'a> RoomCommand<'a> {
             "set_avatar" => RoomCommand::SetAvatar(
                 parse_avatar(message.get("avatar")).ok_or("Malformed player symbol"),
             ),
+            "set_badge" => RoomCommand::SetBadge(match message.get("badge") {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value
+                    .as_str()
+                    .and_then(|name| crate::cosmetics::lookup(crate::cosmetics::Kind::Badge, name))
+                    .map(Some)
+                    .ok_or("That badge is not one your game has"),
+            }),
             "set_name" => RoomCommand::SetName(parse_player_name(message.get("name"))),
             "set_team" => RoomCommand::SetTeam(
                 named_team(message).and_then(|team| team.ok_or("team must be 0 or 1")),

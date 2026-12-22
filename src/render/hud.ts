@@ -11,6 +11,7 @@ import { cpuLevelName } from '../sim/cpu-levels';
 import { awards } from '../data/stats';
 import type { View } from './backdrop';
 import { drawAvatar } from './avatar';
+import { badgeRoom, drawBadge } from './badge';
 import { rgba } from './color';
 import { HUD_TOP, hudField, hudScale, rayHitsRect } from './layout';
 import { BetHud, type BetTap, type CardFrame } from './bets';
@@ -1079,12 +1080,18 @@ export class Hud {
     ctx.fillStyle = p.color;
     ctx.font = `700 ${11.5 * k}px ${FONTS.body}`;
     setSpacing(ctx, 2.2 * k);
-    const label = nameLabel(p).toUpperCase();
+    // With a badge at the table each name keeps to its own half, so that two long ones and their marks do not run into each other.
+    // Without one, nothing is cut.
+    const badged = match.players.some((other) => badgeRoom(other.badge, 14 * k, 5 * k) > 0);
+    const marksWidth = (p.avatar ? 26 * k : 0) + badgeRoom(p.badge, 14 * k, 5 * k);
+    const full = nameLabel(p).toUpperCase();
+    const label = badged ? fitText(ctx, full, field.w / 2 - 30 * k - marksWidth) : full;
     ctx.fillText(label, x, y);
     if (p.avatar) {
-      // An online player's symbol follows the name, on the inside of the block.
+      // An online player's symbol follows the name, on the inside of the block; a badge follows the symbol.
       const width = ctx.measureText(label).width;
       drawAvatar(ctx, p.avatar, align === 'left' ? x + width + 16 * k : x - width - 16 * k, y + 7 * k, 17 * k, p.color);
+      drawBadge(ctx, p.badge, align === 'left' ? x + width + 29 * k : x - width - 43 * k, y + 7 * k, 14 * k, p.color);
     }
     setSpacing(ctx, 0);
     ctx.fillStyle = COLORS.bone;
@@ -1243,15 +1250,19 @@ export class Hud {
       ctx.textBaseline = 'top';
       ctx.font = `700 ${9.5 * k}px ${FONTS.mono}`;
       const statusWidth = status ? ctx.measureText(status[0]).width + 8 * k : 0;
+      // A badge sits right after the name and takes its room from it.
+      const badgeWidth = badgeRoom(p.badge, 11 * k, 3 * k);
       ctx.font = `700 ${10 * k}px ${FONTS.body}`;
       setSpacing(ctx, 1.6 * k);
       // Six cards across a phone are narrow: when the name and the status do not both fit, the status becomes a dot and the name shrinks to the room.
-      const roomy = ctx.measureText(name).width + statusWidth <= room;
+      const roomy = ctx.measureText(name).width + statusWidth + badgeWidth <= room;
       if (!roomy) {
         ctx.font = `700 ${9 * k}px ${FONTS.body}`;
         setSpacing(ctx, 0.6 * k);
       }
-      ctx.fillText(roomy ? name : fitText(ctx, name, room - (status ? 8 * k : 0)), textX, y + 6 * k);
+      const shown = roomy ? name : fitText(ctx, name, room - badgeWidth - (status ? 8 * k : 0));
+      ctx.fillText(shown, textX, y + 6 * k);
+      if (badgeWidth) drawBadge(ctx, p.badge, textX + ctx.measureText(shown).width + 3 * k, y + 11 * k, 11 * k, p.color);
       setSpacing(ctx, 0);
       ctx.fillStyle = COLORS.bone;
       ctx.font = `700 ${17 * k}px ${FONTS.mono}`;

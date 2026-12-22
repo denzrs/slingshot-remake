@@ -1185,7 +1185,7 @@ export abstract class Match {
     this.teamMode = teams ? this.settings.teamMode : 0;
     // Whoever left the game stays out of the rematch, and whoever dropped out is still away: the room says so.
     const before = this.players;
-    this.players = taken.map(({ seat, kind }, id) => newPlayer(id, seat, kind, teams?.[id] ?? null, false, this.options.names?.[id], this.options.avatars?.[id] ?? null));
+    this.players = taken.map(({ seat, kind }, id) => newPlayer(id, seat, kind, teams?.[id] ?? null, false, this.options.names?.[id], this.options.avatars?.[id] ?? null, this.options.badges?.[id] ?? null));
     for (const p of this.players) {
       p.left = !!before[p.id]?.left;
       p.away = !!before[p.id]?.away;

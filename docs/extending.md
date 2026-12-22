@@ -69,6 +69,7 @@ Each row is a small, complete example in `docs/examples/`. The reference section
 | How the field is drawn | `looks` | [`look.ts`](examples/look.ts) | [Looks](extensions.md#looks) |
 | A small live field on a page of your own: planets, ships and shots drawn by the game's painters in any look, with an overlay and seat colours for that view only (an export, not a field) | `createFieldView` | [a snippet](extensions.md#a-field-of-your-own) | [A field of your own](extensions.md#a-field-of-your-own) |
 | Avatars, emblems, room symbols and colours that others see | `avatars`, `emblems`, `roomSymbols`, `roomColors` | [`cosmetics.ts`](examples/cosmetics.ts) | [Avatars, emblems and room looks](extensions.md#avatars-emblems-and-room-looks) |
+| A badge beside the player's name, which others see | `badges` (`setOnlineBadge` says which one is worn) | [`badge.ts`](examples/badge.ts) | [Badges](extensions.md#badges) |
 | A kind of planet or sun | `planetStyles`, `sunKinds` | [`world.ts`](examples/world.ts) | [Planet styles and sun kinds](extensions.md#planet-styles-and-sun-kinds) |
 | A personality for a CPU seat | `cpuLevels` | [`cpu-level.ts`](examples/cpu-level.ts) | [CPU levels of your own](extensions.md#cpu-levels-of-your-own) |
 | A setting on the settings page | `settingsRows` | [`settings-row.ts`](examples/settings-row.ts) | [A setting of your own](extensions.md#a-setting-of-your-own) |
@@ -126,6 +127,7 @@ At a table:
 - Power-ups, anomalies, rules, bonuses, planet styles and sun kinds play by the **smallest set**. The table drops a name that somebody lacks, and the lobby shows who lacks what.
 - A **game mode** is the identity of a room. Only clients that have it create, join or watch it.
 - **Cosmetics** are for seeing. A client without the extension draws a neutral stand-in, and the relay lets it in. A cosmetic with `available` is offered, and announced, only while it returns true (for one that is earned); drawing never asks it.
+- A **badge** decorates a seat and is the client's own claim. A client without the extension draws nothing, and the relay lets it in.
 - A **CPU level** runs on the host's page, so only the host needs it.
 - **Looks**, **languages** and **settings rows** are choices of one device and never cross the wire. A field view (`createFieldView`) draws in any look on this device only and sends nothing.
 

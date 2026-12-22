@@ -1,6 +1,7 @@
 //! What the people in a waiting room change: ready, the rules, the lobby look, symbols and teams.
 
 use crate::command::Parsed;
+use serde_json::json;
 use std::time::Instant;
 
 use crate::protocol::{
@@ -158,6 +159,43 @@ impl RoomManager {
             player.avatar = avatar;
         }
         self.broadcast_room_update(&room_id, None);
+    }
+
+    /// The badge a player's seat shows, in a room or before one: the connection keeps it for the seats it takes. Never refused for
+    /// the room's state: it decorates only, and the next game is made with the new one. A name the operator did not list, or one the
+    /// client did not claim, leaves the seat without one, and the client hears `badge_refused` (no error a player would read).
+    pub(super) fn set_badge(&mut self, conn: u64, badge: Parsed<Option<&'static str>>) {
+        let badge = match badge {
+            Ok(Some(name))
+                if self
+                    .net
+                    .unclaimed_cosmetic(conn, &[(crate::cosmetics::Kind::Badge, name)])
+                    .is_some() =>
+            {
+                Err(())
+            }
+            other => other.map_err(|_| ()),
+        };
+        if badge.is_err() {
+            self.send_value(conn, &json!({ "type": "badge_refused" }));
+        }
+        let badge = badge.unwrap_or(None);
+        self.net.set_badge(conn, badge);
+        let Some(seat) = self.memberships.get(&conn) else {
+            return;
+        };
+        let (room_id, player_id) = (seat.room_id.clone(), seat.player_id);
+        let Some(player) = self
+            .rooms
+            .get_mut(&room_id)
+            .and_then(|room| room.players.iter_mut().find(|p| p.id == player_id))
+        else {
+            return;
+        };
+        if player.badge != badge {
+            player.badge = badge;
+            self.broadcast_room_update(&room_id, None);
+        }
     }
 
     /// A player renames themselves while the room waits. The name has passed the same checks as at

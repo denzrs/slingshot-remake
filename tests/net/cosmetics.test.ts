@@ -25,7 +25,7 @@ describe('what a client announces in its address', () => {
   it('is nothing when the build has no cosmetics', () => {
     const address = new URL(withProtocol('ws://relay.example:8080'));
     for (const key of ['av', 'em', 'sy', 'co']) expect(address.searchParams.has(key), key).toBe(false);
-    expect(cosmeticClaims()).toEqual({ av: [], em: [], sy: [], co: [] });
+    expect(cosmeticClaims()).toEqual({ av: [], em: [], sy: [], co: [], bd: [] });
   });
 
   it('names the avatars, emblems, room symbols and colours it has, each in a parameter of its own', () => {

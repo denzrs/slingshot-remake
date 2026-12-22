@@ -100,6 +100,8 @@ export type {
   InRoomOptions as OnlineInRoomOptions, RoomBriefingBlockOptions, RoomHeadBlock, RoomListBlockOptions,
 } from '../ui/lobby/blocks';
 export type { Avatar } from '../data/avatars';
+/** Which of your `badges` this player wears beside the name in online games. */
+export { setOnlineBadge } from '../data/badges';
 // The host of a waiting room sets its game from a card elsewhere in the menu: the mode's first preset, as the room's pager does (see "Setting the room's game").
 export { setOnlineRoomGame } from '../ui/lobby/room-game';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).

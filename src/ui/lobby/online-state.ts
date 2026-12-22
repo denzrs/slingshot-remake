@@ -23,6 +23,8 @@ export interface OnlineSeat {
   id: number;
   name: string;
   avatar: Avatar;
+  /** The badge the seat's player claims (`extension:name`, possibly one this client does not have); null for none. */
+  badge: string | null;
   /** The colour the lobby draws the seat in: its team's in a team game, its own otherwise. */
   color: string;
   team: 0 | 1;
@@ -166,6 +168,7 @@ export function describeRoom(from: MultiplayerSession | null = session): OnlineR
       id: player.id,
       name: player.name,
       avatar: player.avatar,
+      badge: player.badge ?? null,
       color: teamGame ? teamColor(player.team) : seatColor(player.id),
       team: player.team,
       ready: player.ready,

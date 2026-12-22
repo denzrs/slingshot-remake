@@ -10,6 +10,7 @@ import { ROOM_TOO_BIG } from '../platform/i18n';
 import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
 import { withOwnCosmetics } from './cosmetics';
 import type { Avatar } from '../data/avatars';
+import { onWornBadgeChange, wornBadge } from '../data/badges';
 import type { Emblem } from '../data/emblems';
 import { Banter } from '../game/banter';
 import { setTeamNames } from '../game/match-types';
@@ -205,6 +206,10 @@ export class MultiplayerSession {
   ) {
     this.client = client;
     this.client.onMessage((message) => this.receive(message));
+    // Said at once, in a room or not; a connection that is not up says it when it is (`sendWornBadge`).
+    onWornBadgeChange(() => {
+      if (this.connected && !this.reconnecting) this.send({ type: 'set_badge', badge: wornBadge() });
+    });
     // Closing the tab on purpose is leaving: say so, or the others wait out the held seat. (A page that only
     // goes into the back/forward cache, `persisted`, may come back and keeps its seat.)
     if (typeof window !== 'undefined') {
@@ -256,9 +261,16 @@ export class MultiplayerSession {
     }
     this.connected = true;
     this.notice = null;
+    this.sendWornBadge();
     this.send({ type: 'lobby' });
     this.resumeTournament();
     this.emit();
+  }
+
+  /** A new connection says its badge; one that wears none says nothing. */
+  private sendWornBadge(): void {
+    const badge = wornBadge();
+    if (badge) this.send({ type: 'set_badge', badge });
   }
 
   // ————————————————————————————— Tournament —————————————————————————————
@@ -813,6 +825,10 @@ export class MultiplayerSession {
         this.tournament = null;
         this.tournamentNotice = message.message;
         break;
+      case 'badge_refused':
+        // A decoration: nothing the player has to read.
+        console.warn('The relay did not take this badge (is it in EXTRA_BADGES?)');
+        break;
       case 'resume_failed':
         // The seat was given up while we were away: the game is over for us, as it would have been.
         this.forgetSeat();
@@ -860,7 +876,7 @@ export class MultiplayerSession {
   }
 
   private startMatch(message: GameStart): void {
-    const match = netMatch({ ...message, players: message.players.map((p) => ({ cpu: p.cpu, team: p.team, name: p.name, avatar: p.avatar })) }, this.hooks.settings(), { online: true });
+    const match = netMatch({ ...message, players: message.players.map((p) => ({ cpu: p.cpu, team: p.team, name: p.name, avatar: p.avatar, badge: p.badge })) }, this.hooks.settings(), { online: true });
     if (!match) return;
     // In the stands there is no ship to be: the match is seen from nowhere in particular.
     match.viewer = this.isSpectator ? null : this.you.playerId;
@@ -1061,6 +1077,8 @@ export class MultiplayerSession {
         if (!this.reconnecting || !this.token) return;
         this.connected = true;
         // The answer is a room update (the seat is back) or `resume_failed`; `reconnecting` stays on until then.
+        // Before the resume, so that the seat comes back with the badge worn now.
+        this.sendWornBadge();
         this.send({ type: 'resume', token: this.token });
         this.resumeTournament();
         return;

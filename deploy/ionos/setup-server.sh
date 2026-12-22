@@ -92,6 +92,7 @@ Bootstrap done. Next, on GitHub:
       RELAY_EXTRA_PLANET_STYLES and RELAY_EXTRA_SUN_KINDS (optional: extension planet styles / sun kinds a table may lay into its worlds, extension:name, comma separated),
       RELAY_EXTRA_GAME_MODES (optional: extension game modes rooms may play, extension:name, comma separated),
       RELAY_EXTRA_AVATARS, RELAY_EXTRA_EMBLEMS, RELAY_EXTRA_ROOM_SYMBOLS and RELAY_EXTRA_ROOM_COLORS (optional: extension avatars / tournament emblems / room symbols / room colours players may use, extension:name, comma separated),
+      RELAY_EXTRA_BADGES (optional: extension badges a seat may wear, extension:name, comma separated),
       RELAY_EXTRA_RULES (optional: extension rules rooms may have, extension:name=flag | =choice:a|b | =set:a|b, comma separated)
   - ionos-production environment secrets:
       IONOS_DEPLOY_SSH_KEY (private key), IONOS_DEPLOY_KNOWN_HOSTS

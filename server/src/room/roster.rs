@@ -17,6 +17,7 @@ impl RoomManager {
             Some(room) if room.mode == RoomMode::Team => smallest_team(room),
             _ => 0,
         };
+        let badge = self.net.badge(conn);
         let room = self.rooms.get_mut(room_id).unwrap();
         let id = room.next_player_id;
         room.next_player_id += 1;
@@ -24,6 +25,7 @@ impl RoomManager {
             id,
             name,
             avatar,
+            badge,
             ready: false,
             team,
             conn: Some(conn),
@@ -117,7 +119,7 @@ impl RoomManager {
             "players": room
                 .players
                 .iter()
-                .map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar.as_str(), "ready": p.confirmed(), "team": p.team, "cpu": p.cpu.map(CpuLevel::as_str), "connected": p.lost_at.is_none(), "left": p.left }))
+                .map(|p| p.with_badge(json!({ "id": p.id, "name": p.name, "avatar": p.avatar.as_str(), "ready": p.confirmed(), "team": p.team, "cpu": p.cpu.map(CpuLevel::as_str), "connected": p.lost_at.is_none(), "left": p.left })))
                 .collect::<Vec<_>>(),
             "spectators": room
                 .spectators
