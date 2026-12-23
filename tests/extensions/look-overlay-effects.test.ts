@@ -120,7 +120,7 @@ function game(look: keyof typeof built, camera?: { x: number; y: number; zoom: n
   }
   const effects = new Effects(true, true, 'low');
   effects.burst(300, 300, 1, 1, 1, SPARK);
-  effects.callout(CALLOUT, 300, 300, '#ffffff');
+  effects.callout('points', CALLOUT, 300, 300, '#ffffff');
   const frame = () => renderer.draw(match, effects, { fullScreen: false, hud: false, touch: false } as never, 0.016);
   return { ctx, frame };
 }

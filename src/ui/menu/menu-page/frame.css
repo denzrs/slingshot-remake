@@ -242,6 +242,9 @@
 .result-standing--decided .ranking li:first-child { margin-bottom: 3px; padding-left: 10px; border-left: 2px solid var(--winner); background: rgb(91 125 179 / .09); }
 .result-standing .ranking__name, .match-report .ranking__name { min-width: 0; overflow-wrap: anywhere; }
 .result-standing .ranking__name::before { content: ''; display: inline-block; width: 9px; height: 11px; margin-right: 10px; background: var(--player); clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
+.result-standing .has-avatar .ranking__name::before { content: none; }
+.ranking__name > .player-icon { display: inline-flex; width: 1.4em; height: 1.4em; margin-right: 8px; vertical-align: -0.3em; }
+.ranking__name > .player-icon svg { width: 100%; height: 100%; }
 .result-standing .ranking__score { font-size: 18px; }
 .result-standing__you { display: inline-block; margin-left: 8px; color: var(--bone-dim); font: 400 10px/1.5 var(--font-body); }
 .result-spotlight { position: relative; min-width: 0; padding: 22px 26px 18px; border: 1px solid var(--menu-line); border-radius: 4px; background: radial-gradient(ellipse at 55% 30%, color-mix(in srgb, var(--record) 7%, transparent), transparent 70%), rgb(14 30 51 / .45); }

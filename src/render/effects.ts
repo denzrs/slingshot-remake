@@ -4,7 +4,7 @@ import type { BlackHole, World } from '../sim/physics';
 import { rgba } from './color';
 import type { Scar } from './planet-common';
 import type { EffectStyle } from './looks/painter';
-import { fillTextUpright, strokeTextUpright } from './orientation';
+import { fillTextUpright, strokeTextUpright, uprightFrame } from './orientation';
 
 type SparkTier = 'large' | 'medium' | 'small';
 
@@ -138,7 +138,28 @@ const CALLOUT_MIN_SCALE = 0.8;
 /** How long a supernova's light lasts on the field (s). */
 export const NOVA_LIFE = 3.2;
 
+/** What a floating text is about, as whoever wrote it says. */
+export type CalloutKind = 'points' | 'friendlyFire' | 'multiKill' | 'bonus' | 'clash' | 'intercepted' | 'style' | 'armed' | 'cheer' | 'bet' | 'call' | 'extension';
+
+/** A floating text as a look overlay is handed it, to draw it itself (`LookOverlay.callout`). */
+export interface CalloutText {
+  text: string;
+  kind: CalloutKind;
+  color: string;
+  big: boolean;
+  /** Seconds since it appeared, and how many it stays in all. */
+  age: number;
+  life: number;
+  /** The same for one text on every frame, another for the next. */
+  seed: number;
+}
+
+/** Draws a floating text in the game's place; true when it did. */
+export type DrawCallout = (ctx: CanvasRenderingContext2D, callout: CalloutText) => boolean;
+
 interface Callout {
+  kind: CalloutKind;
+  seed: number;
   text: string;
   x: number;
   y: number;
@@ -163,6 +184,8 @@ export class Effects {
   private rings: Ring[] = [];
   private blasts: Blast[] = [];
   private callouts: Callout[] = [];
+  /** How many callouts have been written: each takes the count as its seed. */
+  private written = 0;
   private motes: Mote[] = [];
   private beams: Beam[] = [];
   private lasers: Laser[] = [];
@@ -588,8 +611,8 @@ export class Effects {
   }
 
   /** Floating text, e.g. "SWING-BY ×1,5" or "+820". `up` lifts it towards the top of the screen (negative: below), whichever way the field is turned. */
-  callout(text: string, x: number, y: number, color: string, big = false, up = 0): void {
-    this.callouts.push({ text, x, y, up, color, life: big ? 1.8 : 1.4, max: big ? 1.8 : 1.4, big });
+  callout(kind: CalloutKind, text: string, x: number, y: number, color: string, big = false, up = 0): void {
+    this.callouts.push({ kind, seed: ++this.written, text, x, y, up, color, life: big ? 1.8 : 1.4, max: big ? 1.8 : 1.4, big });
   }
 
   /** The marks shots have left on the planet of `seed`, the newest last. */
@@ -693,8 +716,8 @@ export class Effects {
     for (const m of arrived) this.ring(m.target.x, m.target.y, 16, 0.28, m.color);
   }
 
-  /** `beforeCallouts` draws over the pieces and under the text (a look overlay's `effects`). */
-  draw(ctx: CanvasRenderingContext2D, style: EffectStyle, scale = 1, beforeCallouts?: () => void): void {
+  /** `beforeCallouts` draws over the pieces and under the text (a look overlay's `effects`); `drawCallout` may write a text in the game's place. */
+  draw(ctx: CanvasRenderingContext2D, style: EffectStyle, scale = 1, beforeCallouts?: () => void, drawCallout?: DrawCallout): void {
     for (const nova of this.novas) style.nova(ctx, nova);
     for (const r of this.rings) {
       const t = 1 - r.life / r.max;
@@ -766,6 +789,17 @@ export class Effects {
       ctx.font = `800 ${size}px ${FONTS.display}`;
       // Screen-up is not field-up when the field is turned: lift by screen offset.
       const oy = -(18 + c.up) * k - t * 26 * k;
+      if (drawCallout) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        uprightFrame(ctx);
+        ctx.translate(0, oy);
+        ctx.scale(k * pop, k * pop);
+        ctx.globalAlpha = alpha;
+        const drawn = drawCallout(ctx, { text: c.text, kind: c.kind, color: c.color, big: c.big, age: c.max - c.life, life: c.max, seed: c.seed });
+        ctx.restore();
+        if (drawn) continue;
+      }
       ctx.lineWidth = 3 * k;
       ctx.strokeStyle = rgba(COLORS.plate, 0.85 * alpha);
       strokeTextUpright(ctx, c.text, c.x, c.y, 0, oy);

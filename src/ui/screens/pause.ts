@@ -132,7 +132,7 @@ function pauseStanding(match: Match, online: boolean): Node[] {
   if (match instanceof ChallengeMatch) {
     return [
       h('p.ranking-label', null, t('pause.standings')),
-      h('p.pause-standing__round', null, t('daily.sector', { n: match.spec.index + 1 })),
+      h('p.pause-standing__round', null, match.roundNames().label?.(match.spec.index + 1) ?? t('daily.sector', { n: match.spec.index + 1 })),
       h('p.pause-standing__score', null, fmtInt(match.total)),
       h('p.pause-standing__meta', null, tn('daily.shots', match.shotsLeft)),
     ];

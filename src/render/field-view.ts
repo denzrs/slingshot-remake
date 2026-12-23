@@ -14,7 +14,8 @@ import { shipDesignById } from './ship-designs';
 
 /**
  * A small live field of an extension's own: a canvas in which the game's painters draw a scene that is plain data, in a look the
- * view names, with an overlay and seat colours of its own. It is a picture and nothing else. It reads no match and no camera, draws
+ * view names, with an overlay and seat colours of its own. It is a picture and nothing else. It reads no match, looks where the
+ * page tells it to (`setCamera`), draws
  * no HUD, handles no pointer, and never writes what the player has set (the look, the overlay, the palette, the ship chooser): a
  * page can show a choice before it is made.
  */
@@ -73,6 +74,13 @@ export interface FieldViewOptions {
   frame?: boolean;
 }
 
+/** Where a view looks: the field point in the middle of its canvas, and how close (1 shows the whole field, 3 a third of its width). */
+export interface FieldCamera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export interface FieldView {
   /** The canvas the view added to its host. */
   readonly canvas: HTMLCanvasElement;
@@ -86,6 +94,10 @@ export interface FieldView {
   setColours(colours: readonly string[] | null): void;
   /** Sets the canvas's CSS width; no argument fits the host's width. */
   setWidth(width?: number): void;
+  /** Sets the canvas's CSS size, in proportions of its own: at zoom 1 the whole field fits in it. `setWidth` goes back to the field's proportions. */
+  setSize(width: number, height: number): void;
+  /** Looks at a place of the field, up close; null (or a camera with a number that is none) shows the whole field again. */
+  setCamera(camera: FieldCamera | null): void;
   /** Runs the view's own loop on the game's clock. It pauses while the host is hidden or off the page. */
   start(): void;
   /** Stops the loop and leaves the last frame standing. */
@@ -122,6 +134,9 @@ class View implements FieldView {
   private overlaid = new WeakMap<LookPainter, LookPainter>();
   private colours: readonly string[] | null = null;
   private width: number;
+  /** The canvas's CSS height when the page gave it one (`setSize`); null follows the field's proportions. */
+  private height: number | null = null;
+  private camera: FieldCamera | null = null;
   private readonly frame: boolean;
   private time = 0;
   private last = 0;
@@ -130,7 +145,8 @@ class View implements FieldView {
   private raf = 0;
   private disposed = false;
   private failed = false;
-  private backdrop: { canvas: HTMLCanvasElement; look: Look; width: number; dpr: number } | null = null;
+  /** `placed` says where the border baked into it stands; 'live' for one without, whose border is drawn each frame. */
+  private backdrop: { canvas: HTMLCanvasElement; look: Look; dpr: number; placed: string } | null = null;
   private readonly sprites = new Map<string, PlanetSprite>();
   private sprited: { painter: LookPainter; ps: number } | null = null;
   private watcher: IntersectionObserver | null = null;
@@ -180,7 +196,24 @@ class View implements FieldView {
 
   setWidth(width?: number): void {
     this.width = this.widthFor(width);
+    this.height = null;
     this.size();
+    this.invalidate();
+  }
+
+  setSize(width: number, height: number): void {
+    if (![width, height].every((n) => Number.isFinite(n) && n >= 1)) return;
+    // A page may call this on every resize event: a canvas of the same size is left as it is.
+    if (width === this.width && height === this.height && this.canvas.width === Math.round(width * this.dpr())) return;
+    this.width = width;
+    this.height = height;
+    this.size();
+    this.invalidate();
+  }
+
+  setCamera(camera: FieldCamera | null): void {
+    const sound = !!camera && [camera.x, camera.y, camera.zoom].every(Number.isFinite) && camera.zoom > 0;
+    this.camera = sound ? { x: camera.x, y: camera.y, zoom: camera.zoom } : null;
     this.invalidate();
   }
 
@@ -211,7 +244,11 @@ class View implements FieldView {
   fieldPoint(clientX: number, clientY: number): { x: number; y: number } {
     const box = this.canvas.getBoundingClientRect();
     if (!box.width || !box.height) return { x: 0, y: 0 };
-    return { x: ((clientX - box.left) / box.width) * FIELD.width, y: ((clientY - box.top) / box.height) * FIELD.height };
+    const across = (clientX - box.left) / box.width;
+    const down = (clientY - box.top) / box.height;
+    if (!this.camera && this.height === null) return { x: across * FIELD.width, y: down * FIELD.height };
+    const { scale, offsetX, offsetY } = this.placement();
+    return { x: (across * this.width - offsetX) / scale, y: (down * this.cssHeight() - offsetY) / scale };
   }
 
   draw(): void {
@@ -239,9 +276,25 @@ class View implements FieldView {
     return (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
   }
 
-  /** Sizes the canvas: its bitmap in device pixels, its box in CSS pixels, in the field's proportions. */
+  private cssHeight(): number {
+    return this.height ?? Math.max(1, Math.round((this.width * FIELD.height) / FIELD.width));
+  }
+
+  /** CSS pixels per field unit, and where the field's top-left stands on the canvas (CSS pixels). */
+  private placement(): { scale: number; offsetX: number; offsetY: number } {
+    const fit = this.height === null ? this.width / FIELD.width : Math.min(this.width / FIELD.width, this.height / FIELD.height);
+    const camera = this.camera;
+    if (camera) {
+      const scale = fit * camera.zoom;
+      return { scale, offsetX: this.width / 2 - camera.x * scale, offsetY: this.cssHeight() / 2 - camera.y * scale };
+    }
+    if (this.height === null) return { scale: fit, offsetX: 0, offsetY: 0 };
+    return { scale: fit, offsetX: (this.width - FIELD.width * fit) / 2, offsetY: (this.height - FIELD.height * fit) / 2 };
+  }
+
+  /** Sizes the canvas: its bitmap in device pixels, its box in CSS pixels. */
   private size(): void {
-    const height = Math.max(1, Math.round((this.width * FIELD.height) / FIELD.width));
+    const height = this.cssHeight();
     const dpr = this.dpr();
     this.canvas.width = Math.max(1, Math.round(this.width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
@@ -313,14 +366,18 @@ class View implements FieldView {
     const look = resolveLook(this.look ?? getLook());
     const painter = this.painterOf(look);
     const dpr = this.dpr();
-    const scale = this.width / FIELD.width;
+    const { scale, offsetX, offsetY } = this.placement();
     const base = dpr * scale;
+    const left = dpr * offsetX;
+    const top = dpr * offsetY;
     const time = this.time;
     const planets = (this.scene.planets ?? []).map((p) => this.planetOf(p));
 
-    const view = { cssWidth: this.canvas.width / dpr, cssHeight: this.canvas.height / dpr, dpr, scale, offsetX: 0, offsetY: 0 };
-    if (!this.backdrop || this.backdrop.look !== look || this.backdrop.width !== this.width || this.backdrop.dpr !== dpr) {
-      this.backdrop = { canvas: renderBackdrop(view, 'void', ownPainterFor(look), this.frame), look, width: this.width, dpr };
+    const view = { cssWidth: this.canvas.width / dpr, cssHeight: this.canvas.height / dpr, dpr, scale, offsetX, offsetY };
+    // Under a camera that may move every frame, the backdrop is kept without the border, which is drawn over it where it stands now.
+    const placed = this.camera ? 'live' : `${scale}|${offsetX}|${offsetY}`;
+    if (!this.backdrop || this.backdrop.look !== look || this.backdrop.dpr !== dpr || this.backdrop.placed !== placed) {
+      this.backdrop = { canvas: renderBackdrop(view, 'void', ownPainterFor(look), this.frame && !this.camera), look, dpr, placed };
     }
 
     const info: FrameInfo = {
@@ -328,8 +385,8 @@ class View implements FieldView {
       dpr,
       width: this.canvas.width,
       height: this.canvas.height,
-      plate: { x: 0, y: 0, w: FIELD.width * base, h: FIELD.height * base },
-      field: new DOMMatrix([base, 0, 0, base, 0, 0]),
+      plate: { x: left, y: top, w: FIELD.width * base, h: FIELD.height * base },
+      field: new DOMMatrix([base, 0, 0, base, left, top]),
       camera: null,
       shake: { x: 0, y: 0 },
       suns: [],
@@ -342,10 +399,19 @@ class View implements FieldView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.drawImage(this.backdrop.canvas, 0, 0);
+    // The border stands on the field's edges: with all of them well off the canvas there is nothing of it to draw.
+    const margin = 16;
+    const edgeInView = offsetX > -margin || offsetY > -margin || offsetX + FIELD.width * scale < view.cssWidth + margin || offsetY + FIELD.height * scale < view.cssHeight + margin;
+    if (this.camera && this.frame && edgeInView) {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ownPainterFor(look).border(ctx, { scale, offsetX, offsetY, plate: { w: FIELD.width, h: FIELD.height }, cssWidth: view.cssWidth, cssHeight: view.cssHeight }, 'void');
+      ctx.restore();
+    }
     painter.sky(ctx, info);
 
     ctx.save();
-    ctx.setTransform(base, 0, 0, base, 0, 0);
+    ctx.setTransform(base, 0, 0, base, left, top);
     for (const p of planets) {
       this.spriteOf(painter, p, base).draw(ctx, p.x, p.y, base, time, p);
       painter.planetInstability(ctx, p, time);

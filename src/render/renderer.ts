@@ -365,7 +365,7 @@ export class Renderer {
     this.drawShips(match, scene, opts.seatNumbers);
     this.drawPowerUps(match, scene);
     const { painter } = this;
-    effects.draw(ctx, painter.effects, scale * (cam?.zoom ?? 1), painter.overEffects && (() => painter.overEffects!(ctx, frame)));
+    effects.draw(ctx, painter.effects, scale * (cam?.zoom ?? 1), painter.overEffects && (() => painter.overEffects!(ctx, frame)), painter.overCallout);
     // The shot-down's escape pods, online: over the blasts, so one is seen flung out of its wreck's fireball; under the dark.
     if (!scene.camera && match.fansOn) this.drawPods(match, scene, effects);
     this.drawDarkMatter(match, scene);
@@ -1383,7 +1383,7 @@ export class Renderer {
         const seen = `${call.kind}:${call.state}:${call.at}`;
         if (call.state !== 'open' && pod.callSeen !== seen) {
           pod.callSeen = seen;
-          if (shown < 1) effects.callout(this.callResult(match, player.id, call), x, y, call.state === 'right' ? COLORS.sodium : COLORS.boneDim, false, -POD.CALLOUT_RISE);
+          if (shown < 1) effects.callout('call', this.callResult(match, player.id, call), x, y, call.state === 'right' ? COLORS.sodium : COLORS.boneDim, false, -POD.CALLOUT_RISE);
         }
       }
     }

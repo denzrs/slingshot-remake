@@ -41,6 +41,20 @@ export interface ChallengeResult {
   sectors: SectorResult[];
 }
 
+/** The words a run has for its rounds (`ChallengeMatch.roundNames`). */
+export interface RoundNames {
+  /** A round by its number (from 1), in the top block and on the pause page: "Wave 3". */
+  label?(n: number): string;
+  /** The title of the banner after a cleared round. */
+  cleared?: string;
+  /** The bonus of a round, in that banner: "wave bonus +500". */
+  bonus?(n: number): string;
+  /** The key hint under that banner: "Next wave". */
+  next?: string;
+  /** The line of the result card: "Waves cleared: 4". */
+  count?(n: number): string;
+}
+
 /**
  * The daily challenge: one human, a handful of stationary target drones, a limited number of shots,
  * sector after sector. Nothing here is random — the sectors come from the date — so the score is a
@@ -240,6 +254,14 @@ export class ChallengeMatch extends Match {
   /** What the field's heading and the pause menu call this run: its title, and a line under it. */
   heading(): { title: string; subtitle: string } {
     return { title: t('daily.hud.label', { n: this.challenge.number }), subtitle: t(`daily.theme.${this.challenge.theme}`) };
+  }
+
+  /**
+   * What this run calls its rounds, for one that does not speak of sectors. Each text is shown as given, in the language in
+   * force; one left out is the game's own. Asked whenever a text is drawn, so keep it cheap.
+   */
+  roundNames(): RoundNames {
+    return {};
   }
 
   /**

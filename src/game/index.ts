@@ -8,7 +8,7 @@ import type { Match, MatchOptions } from './match';
 import { isGameMode, type AnyGameMode } from '../sim/modes';
 import { createExtensionMatch } from './extension-modes';
 
-export { ChallengeMatch, ShotReplay, type ChallengeResult, type SectorResult, type ShotLog } from './challenge';
+export { ChallengeMatch, ShotReplay, type ChallengeResult, type RoundNames, type SectorResult, type ShotLog } from './challenge';
 export { ClassicMatch } from './classic';
 export { MAX_SECRET_BYTES } from './match';
 export { HorizonMatch } from './horizon';

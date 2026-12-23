@@ -7,6 +7,7 @@ import { fallbackStyle, isExtraPlanetStyle } from '../../sim/planet-styles';
 import { PLANET_TINTS } from '../../sim/world';
 import { planetStyleArt } from '../planet-style-art';
 import type { PlanetSprite } from '../planet-common';
+import type { CalloutText, DrawCallout } from '../effects';
 import type { FrameInfo, LookPainter } from './painter';
 
 export type { LookPainter } from './painter';
@@ -27,6 +28,13 @@ export interface LookOverlay {
    * overlay is first drawn with a look: a part added to the object later is not seen until the overlay is set again.
    */
   effects?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+  /**
+   * Asked for each floating text ("+850", a double kill) in every frame it shows, at the place the game writes it; true when
+   * this drew it, which leaves the game's own out. The context has (0, 0) at the middle of the text, upright on the screen,
+   * with the text's rise, landing size, small-screen enlargement and fade applied, and centred alignment. Looked for when the
+   * overlay is first drawn, as `effects` is.
+   */
+  callout?(ctx: CanvasRenderingContext2D, callout: CalloutText): boolean;
   /** Drawn over the look's own finished trail, with the same arguments (`LookPainter.trail`). */
   trail?: LookPainter['trail'];
   /** Drawn over the look's own track of a shot in flight (`LookPainter.liveTrail`). */
@@ -154,6 +162,7 @@ function restyledSprite(base: LookPainter, over: LookOverlay, p: Planet, ps: num
  */
 export interface OverlaidPainter extends LookPainter {
   overEffects?(ctx: CanvasRenderingContext2D, frame: FrameInfo): void;
+  overCallout?: DrawCallout;
 }
 
 /**
@@ -189,6 +198,21 @@ export function overlaidPainter(base: LookPainter, over: LookOverlay, cache: Wea
   if (over.effects) {
     painter.overEffects = (ctx, frame) => {
       if (over.effects) guarded(ctx, () => over.effects!(ctx, frame), drop);
+    };
+  }
+  if (over.callout) {
+    // Several texts a frame ask this painter: after a throw, none of them asks again.
+    let thrown = false;
+    painter.overCallout = (ctx, callout) => {
+      if (thrown || !over.callout) return false;
+      let drawn = false;
+      let done = false;
+      guarded(ctx, () => {
+        drawn = over.callout!(ctx, callout) === true;
+        done = true;
+      }, drop);
+      thrown = !done;
+      return drawn;
     };
   }
   if (over.planetStyle) {
