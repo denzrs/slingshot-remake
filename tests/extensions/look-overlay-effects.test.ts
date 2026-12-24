@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineExtension, setLookOverlay, type LookOverlay } from '../../src/extensions/api';
+import { defineExtension, setLookOverlay, type CalloutText, type LookOverlay } from '../../src/extensions/api';
+import main from '../../src/main.ts?raw';
 import { ExtensionHost, problemsWith } from '../../src/extensions';
 import { createMatch } from '../../src/game';
 import { setLook } from '../../src/data/look';
@@ -190,5 +191,57 @@ describe.each(looks)('an overlay that draws among the effects, in the %s look', 
     game(look).frame();
     expect(log).toEqual(plain);
     expect(plain).toEqual(['sparks', 'callout alpha=1', 'dark']);
+  });
+});
+
+describe.each(looks)('an overlay that writes the floating texts, in the %s look', (look) => {
+  it('leaves the game\'s text out when it says it drew it, and is told what the text is', () => {
+    const seen: CalloutText[] = [];
+    install({ callout: (_ctx, text) => (seen.push(text), true) });
+    const { frame } = game(look);
+    frame();
+    frame();
+    expect(log.filter((entry) => entry !== 'sparks')).toEqual(['dark', 'dark']);
+    expect(seen[0]).toMatchObject({ text: CALLOUT, kind: 'points', color: '#ffffff', big: false, age: 0, life: 1.4 });
+    expect(seen[1].seed).toBe(seen[0].seed);
+  });
+
+  it('keeps the game\'s text on false', () => {
+    install({ callout: () => false });
+    game(look).frame();
+    expect(log).toEqual(['sparks', 'callout alpha=1', 'dark']);
+  });
+
+  it('keeps the game\'s text when it throws, named once', () => {
+    const callout = vi.fn(() => {
+      throw new Error('boom');
+    });
+    install({ callout });
+    const { frame } = game(look);
+    frame();
+    frame();
+    expect(callout).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(log.filter((entry) => entry === 'callout alpha=1')).toHaveLength(2);
+    expect(painterFor(look)).toBe(built[look]);
+  });
+});
+
+describe('the kind of a floating text', () => {
+  // The calls stand in the game's entry, which no test can run: its source says which event writes which kind.
+  it.each([
+    ['intercepted', 'hud.intercepted'],
+    ['armed', 'anomaly.armed'],
+    ['clash', 'hud.highFive'],
+    ['style', 'styleLabel(e.kind)'],
+    ['friendlyFire', 'title.friendlyFire'],
+    ['points', '+${r.points}'],
+    ['multiKill', '×${e.kills}'],
+    ['bonus', 'bonusName(b.kind)'],
+    ['cheer', 'bets.cheer'],
+    ['bet', 'bet.delta'],
+  ])('is %s where the game writes %s', (kind, words) => {
+    const line = main.split('\n').find((l) => l.includes('effects.callout(') && l.includes(words));
+    expect(line).toContain(`effects.callout('${kind}', `);
   });
 });

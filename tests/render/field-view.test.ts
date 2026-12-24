@@ -293,6 +293,70 @@ describe('a field view', () => {
     view.dispose();
   });
 
+  it.each(LOOKS)('draws up close through a camera in the %s look, and a point lands where fieldPoint says', (look) => {
+    const view = api.createFieldView(fakeHost(), { look, width: 640 });
+    const canvas = canvases.at(-1)!;
+    let frame: api.FrameInfo | undefined;
+    view.setOverlay({ effects: (_ctx, info) => void (frame = info) });
+    view.setScene(scene);
+    view.setSize(800, 600);
+    view.setCamera({ x: 300, y: 300, zoom: 3 });
+    view.draw();
+    expect(errors).not.toHaveBeenCalled();
+    expect([canvas.width, canvas.height]).toEqual([800, 600]);
+    const [a, , , d, e, f] = (frame!.field as unknown as { values: number[] }).values;
+    // Zoom 3 on the fit of 800 px to the field's width.
+    expect(a).toBeCloseTo((800 / FIELD.width) * 3);
+    // The camera's point is in the middle of the canvas; the box on the page is 640 x 400 at (100, 50).
+    expect([a * 300 + e, d * 300 + f]).toEqual([400, 300]);
+    for (const [x, y] of [[300, 300], [420, 260]]) {
+      const at = view.fieldPoint(100 + ((a * x + e) / 800) * 640, 50 + ((d * y + f) / 600) * 400);
+      expect(at.x).toBeCloseTo(x);
+      expect(at.y).toBeCloseTo(y);
+    }
+    view.setCamera(null);
+    view.draw();
+    // The whole field, centred in the size of its own.
+    expect((frame!.field as unknown as { values: number[] }).values).toEqual([0.625, 0, 0, 0.625, 0, 50]);
+    view.dispose();
+  });
+
+  it('draws as before once the camera is taken away', () => {
+    const view = api.createFieldView(fakeHost(), { look: 'classic', width: 640 });
+    const canvas = canvases.at(-1)!;
+    view.setScene(scene);
+    const frameCalls = () => {
+      canvas.calls.length = 0;
+      view.draw();
+      return [...canvas.calls];
+    };
+    view.draw();
+    const before = frameCalls();
+    view.setCamera({ x: 640, y: 400, zoom: 2 });
+    view.draw();
+    view.setCamera(null);
+    expect(frameCalls()).toEqual(before);
+    view.dispose();
+  });
+
+  it('keeps sprites and backdrop when only the camera\'s centre moves', () => {
+    const planet = vi.spyOn(classic, 'planet');
+    const view = api.createFieldView(fakeHost(), { look: 'classic', width: 640 });
+    view.setScene({ planets: [{ x: 300, y: 300, radius: 60 }] });
+    view.setCamera({ x: 300, y: 300, zoom: 2 });
+    view.draw();
+    const made = canvases.length;
+    view.setCamera({ x: 500, y: 320, zoom: 2 });
+    view.draw();
+    expect(canvases.length).toBe(made);
+    expect(planet).toHaveBeenCalledTimes(1);
+    view.setCamera({ x: 500, y: 320, zoom: 3 });
+    view.draw();
+    expect(planet).toHaveBeenCalledTimes(2);
+    planet.mockRestore();
+    view.dispose();
+  });
+
   it('does nothing after it is disposed', () => {
     const view = api.createFieldView(fakeHost(), { width: 320 });
     const canvas = canvases.at(-1)!;
