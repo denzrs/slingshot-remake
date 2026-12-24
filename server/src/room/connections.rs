@@ -12,6 +12,7 @@ use tracing::{info, warn};
 
 use crate::admission::{BrowserId, Who, CEILING};
 use crate::codec::{Frame, Outbound, OutboundPool, WireMessage};
+use crate::pass::Pass;
 use crate::protocol::{is_name_refusal, is_password_refusal};
 
 use super::relay::RelaySlot;
@@ -29,6 +30,9 @@ pub const MAX_SCRYPT_PER_SECOND: usize = 10;
 /// Room lists one connection may ask for in `LOBBY_WINDOW`; the relay sends every change anyway.
 pub const MAX_LOBBY_REQUESTS: usize = 5;
 pub const LOBBY_WINDOW: Duration = Duration::from_secs(10);
+/// Passes one connection may show in `PASS_WINDOW`; more are ignored.
+pub const MAX_PASSES: usize = 5;
+pub const PASS_WINDOW: Duration = Duration::from_secs(60);
 /// Requests that read or write the database (the daily board, the statistics page, the menu's
 /// facts, replays) one client may make per minute (`DB_REQUESTS_PER_MINUTE`). The client opens a
 /// connection per request, so they are counted per client; a page view takes a handful.
@@ -214,6 +218,9 @@ pub struct Connections {
     /// Password derivations started per browser.
     scrypt_windows: PerBrowser,
     lobby_requests: Windows<u64>,
+    /// What the pass each connection showed says, if it was taken. The text itself is not kept.
+    passes: HashMap<u64, Pass>,
+    pass_requests: Windows<u64>,
     /// Database requests per browser, and how many a minute it may make.
     db_requests: PerBrowser,
     db_requests_per_minute: usize,
@@ -247,6 +254,8 @@ impl Default for Connections {
             room_password_checks: Windows::new(ROOM_PASSWORD_WINDOW),
             scrypt_windows: PerBrowser::new(Duration::from_secs(1)),
             lobby_requests: Windows::new(LOBBY_WINDOW),
+            passes: HashMap::new(),
+            pass_requests: Windows::new(PASS_WINDOW),
             db_requests: PerBrowser::new(DB_WINDOW),
             db_requests_per_minute: DEFAULT_DB_REQUESTS_PER_MINUTE,
             spectator_windows: HashMap::new(),
@@ -298,6 +307,8 @@ impl Connections {
         self.relay_slots.remove(&conn);
         // The per-client counts outlive the connection: that is what they are for.
         self.lobby_requests.forget(&conn);
+        self.pass_requests.forget(&conn);
+        self.passes.remove(&conn);
         self.spectator_windows.remove(&conn);
         self.secret_windows.remove(&conn);
         self.chat_windows.remove(&conn);
@@ -549,6 +560,7 @@ impl Connections {
         self.password_failures.sweep(now);
         self.room_password_checks.sweep(now);
         self.lobby_requests.sweep(now);
+        self.pass_requests.sweep(now);
         self.db_requests.sweep(now);
         self.spectator_windows.retain(|_, window| {
             window.retain(|at| now.duration_since(*at) < Duration::from_secs(1));
@@ -674,6 +686,22 @@ impl Connections {
     pub fn allow_lobby_request(&mut self, conn: u64) -> bool {
         self.lobby_requests
             .allow(conn, Instant::now(), MAX_LOBBY_REQUESTS)
+    }
+
+    /// Counts one more pass shown; false when the connection keeps showing them.
+    pub fn allow_pass(&mut self, conn: u64) -> bool {
+        self.pass_requests.allow(conn, Instant::now(), MAX_PASSES)
+    }
+
+    pub fn pass(&self, conn: u64) -> Option<Pass> {
+        self.passes.get(&conn).copied()
+    }
+
+    pub fn set_pass(&mut self, conn: u64, pass: Option<Pass>) {
+        match pass {
+            Some(pass) if self.connected.contains(&conn) => self.passes.insert(conn, pass),
+            _ => self.passes.remove(&conn),
+        };
     }
 
     pub fn set_db_requests_per_minute(&mut self, requests: usize) {

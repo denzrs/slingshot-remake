@@ -14,6 +14,7 @@ mod cosmetics;
 mod db;
 mod leaderboard;
 mod manifest;
+mod pass;
 mod protocol;
 mod pseudonym;
 mod report;
@@ -115,6 +116,14 @@ async fn main() {
             cosmetics::allow(kind, cosmetics::parse_list(&list));
         }
     }
+    // PASS_KEYS: the public keys whose passes let a client open bigger rooms. A key that cannot be read stops the relay.
+    let pass_keys = match pass::PassKeys::parse(&std::env::var("PASS_KEYS").unwrap_or_default()) {
+        Ok(keys) => keys,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
     let port = env_parse("PORT", DEFAULT_PORT);
     let max_connections = env_parse("MAX_CONNECTIONS", DEFAULT_MAX_CONNECTIONS);
     let max_per_ip = env_parse("MAX_CONNECTIONS_PER_IP", DEFAULT_MAX_CONNECTIONS_PER_IP);
@@ -288,6 +297,8 @@ async fn main() {
             1000,
         )))
         .with_seat_limit(config::seat_limit_from_env())
+        .with_open_seats(config::open_seats_from_env(config::seat_limit_from_env()))
+        .with_pass_keys(pass_keys)
         .with_db_requests_per_minute(env_parse(
             "DB_REQUESTS_PER_MINUTE",
             DEFAULT_DB_REQUESTS_PER_MINUTE,

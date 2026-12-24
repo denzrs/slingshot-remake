@@ -4592,3 +4592,144 @@ async fn a_game_that_keeps_no_secrets_keeps_none_even_when_the_host_sends_some()
         0
     );
 }
+
+/// A relay with `MAX_SEATS=10`, `OPEN_SEATS=6` and the test keys 1 and 2.
+fn pass_relay() -> RoomManager {
+    use crate::pass::{testing::public_key, PassKeys};
+    RoomManager::new()
+        .with_seat_limit(10)
+        .with_open_seats(6)
+        .with_pass_keys(
+            PassKeys::parse(&format!("{},{}", public_key(1), public_key(2))).expect("keys"),
+        )
+}
+
+fn create_of(seats: usize) -> serde_json::Value {
+    json!({"type":"create_room","name":"Host","mode":"team","gameMode":"classic","maxPlayers":seats})
+}
+
+/// What the relay answers a connection that shows `pass` (if any) and then asks for a room of `seats`.
+fn open_with(pass: Option<&str>, seats: usize) -> Vec<serde_json::Value> {
+    let mut rooms = pass_relay();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    if let Some(pass) = pass {
+        rooms.handle(1, &json!({"type":"pass","pass":pass}));
+    }
+    rooms.handle(1, &create_of(seats));
+    drain_json(&mut rx)
+}
+
+fn opened(heard: &[serde_json::Value]) -> bool {
+    heard.iter().any(|message| message["type"] == "room_update")
+}
+
+fn valid_pass(seed: u8, seats: u64) -> String {
+    crate::pass::testing::pass(seed, crate::pass::now() + 3600, seats)
+}
+
+#[test]
+fn without_a_pass_a_room_has_the_open_seats_and_the_list_says_so() {
+    assert!(opened(&open_with(None, 6)));
+    let heard = open_with(None, 7);
+    assert!(!opened(&heard));
+    assert_eq!(
+        take_type(&heard, "error")["message"],
+        "You can open rooms of up to 6 seats here"
+    );
+    let mut rooms = pass_relay();
+    let lobby = take_type(&drain_json(&mut connect(&mut rooms, 1)), "lobby_update");
+    assert_eq!(lobby["maxSeats"], 6);
+    assert_eq!(lobby["passes"], true);
+}
+
+#[test]
+fn a_valid_pass_opens_as_many_as_it_says_up_to_the_relays_limit() {
+    for seed in [1, 2] {
+        let heard = open_with(Some(&valid_pass(seed, 10)), 10);
+        assert_eq!(take_type(&heard, "pass")["maxSeats"], 10);
+        assert!(opened(&heard));
+    }
+    let heard = open_with(Some(&valid_pass(1, 99)), 10);
+    assert_eq!(take_type(&heard, "pass")["maxSeats"], 10);
+    assert!(opened(&heard));
+    let heard = open_with(Some(&valid_pass(1, 2)), 6);
+    assert_eq!(take_type(&heard, "pass")["maxSeats"], 6);
+    assert!(opened(&heard));
+}
+
+#[test]
+fn a_refused_pass_leaves_the_open_seats() {
+    let past = crate::pass::testing::pass(1, crate::pass::now() - 3600, 10);
+    for (pass, reason) in [
+        (valid_pass(3, 10), "invalid"),
+        ("no pass".into(), "invalid"),
+        ("x".repeat(2000), "invalid"),
+        (past, "expired"),
+    ] {
+        let heard = open_with(Some(&pass), 7);
+        assert_eq!(take_type(&heard, "pass_refused")["reason"], reason);
+        assert!(!opened(&heard));
+    }
+}
+
+#[test]
+fn a_pass_that_runs_out_leaves_its_room_and_opens_no_other() {
+    let mut rooms = pass_relay();
+    let mut rx = connect(&mut rooms, 1);
+    rooms.handle(1, &json!({"type":"pass","pass":valid_pass(1, 10)}));
+    rooms.handle(1, &create_of(10));
+    assert!(opened(&drain_json(&mut rx)));
+    // What the pass said, with its date gone by.
+    rooms.net.set_pass(
+        1,
+        Some(crate::pass::Pass {
+            expires: crate::pass::now() - 3600,
+            max_seats: 10,
+        }),
+    );
+    let mut guest = connect(&mut rooms, 2);
+    let room = drain_json(&mut guest);
+    let id = take_type(&room, "lobby_update")["rooms"][0]["id"].clone();
+    rooms.handle(2, &json!({"type":"join_room","roomId":id,"name":"Guest"}));
+    assert!(opened(&drain_json(&mut guest)), "joining needs no pass");
+    let mut stands = connect(&mut rooms, 3);
+    drain_json(&mut stands);
+    rooms.handle(
+        3,
+        &json!({"type":"join_room","roomId":id,"name":"Fan","spectate":true}),
+    );
+    assert!(opened(&drain_json(&mut stands)), "watching needs no pass");
+    drain_json(&mut rx);
+    rooms.handle(1, &json!({"type":"leave_room"}));
+    drain_json(&mut rx);
+    rooms.handle(1, &create_of(7));
+    assert!(!opened(&drain_json(&mut rx)));
+}
+
+#[test]
+fn a_new_connection_starts_without_the_pass_and_only_a_few_are_read_a_minute() {
+    let mut rooms = pass_relay();
+    let mut rx = connect(&mut rooms, 1);
+    drain_json(&mut rx);
+    for _ in 0..8 {
+        rooms.handle(1, &json!({"type":"pass","pass":valid_pass(1, 10)}));
+    }
+    assert_eq!(drain_json(&mut rx).len(), 5);
+    rooms.disconnect(1);
+    let mut again = connect(&mut rooms, 1);
+    drain_json(&mut again);
+    rooms.handle(1, &create_of(7));
+    assert!(!opened(&drain_json(&mut again)));
+}
+
+#[test]
+fn a_relay_without_keys_takes_no_passes_and_says_nothing_of_them() {
+    let mut rooms = RoomManager::new().with_seat_limit(10);
+    let mut rx = connect(&mut rooms, 1);
+    let lobby = take_type(&drain_json(&mut rx), "lobby_update");
+    assert_eq!(lobby["maxSeats"], 10);
+    assert!(lobby.get("passes").is_none());
+    rooms.handle(1, &json!({"type":"pass","pass":valid_pass(1, 10)}));
+    assert!(drain_json(&mut rx).is_empty());
+}

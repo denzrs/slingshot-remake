@@ -6,7 +6,8 @@ import { applyTournamentPatch } from './tournament-patch';
 import { clearTournamentToken, loadTournamentToken, saveTournamentToken } from '../data/tournamentToken';
 import { keepsSecrets, type AnyGameMode } from '../sim/modes';
 import { DEFAULT_SEATS, SEAT_CEILING, seatLimit } from '../sim/config';
-import { ROOM_TOO_BIG } from '../platform/i18n';
+import { ROOM_TOO_BIG, SEATS_HERE } from '../platform/i18n';
+import { platform } from '../platform/ports';
 import { roomColorCss, type RoomColor, type RoomLook } from '../data/roomLook';
 import { withOwnCosmetics } from './cosmetics';
 import type { Avatar } from '../data/avatars';
@@ -109,10 +110,14 @@ export class MultiplayerSession {
   rooms: LobbyRoom[] = [];
   /** The first lobby update after connecting has arrived. An empty list before this is still loading. */
   roomListLoaded = false;
-  /** The most seats the relay lets a room have: what its list said, or `DEFAULT_SEATS` from a relay that says nothing. */
+  /** The most seats the relay lets anybody open a room with: what its list said, or `DEFAULT_SEATS` from a relay that says nothing. */
   private relaySeats = DEFAULT_SEATS;
-  /** How many seats a room made here may have: the smaller of this build's limit and the relay's. */
-  get seatLimit(): number { return Math.min(seatLimit(), this.relaySeats); }
+  /** What the relay answered this connection's pass with; 0 without an answer. */
+  private passSeats = 0;
+  /** This connection's relay said it takes passes (`lobby_update.passes`). */
+  private takesPasses = false;
+  /** How many seats a room made here may have: the smaller of this build's limit and what the relay gives, with or without the pass. */
+  get seatLimit(): number { return Math.min(seatLimit(), Math.max(this.relaySeats, this.passSeats)); }
   private current: RoomInfo | null = null;
   /** The room you are in. A tournament match's room names its teams, and the game takes those names while you are in it. */
   get room(): RoomInfo | null { return this.current; }
@@ -210,6 +215,14 @@ export class MultiplayerSession {
     onWornBadgeChange(() => {
       if (this.connected && !this.reconnecting) this.send({ type: 'set_badge', badge: wornBadge() });
     });
+    platform().relayPass.onChange(() => {
+      if (!this.takesPasses) return;
+      // A pass taken away is not sent, and its answer no longer counted on.
+      if (!this.showPass() && this.passSeats) {
+        this.passSeats = 0;
+        this.emit();
+      }
+    });
     // Closing the tab on purpose is leaving: say so, or the others wait out the held seat. (A page that only
     // goes into the back/forward cache, `persisted`, may come back and keeps its seat.)
     if (typeof window !== 'undefined') {
@@ -217,6 +230,19 @@ export class MultiplayerSession {
         if (!event.persisted && this.room) this.send({ type: 'leave_room' });
       });
     }
+  }
+
+  /** Sends the pass this build has for the relay it is connected to; false when it has none. */
+  private showPass(): boolean {
+    const pass = platform().relayPass.current(this.client.address);
+    if (pass) this.send({ type: 'pass', pass });
+    return !!pass;
+  }
+
+  /** A new connection has shown no pass and has no answer. */
+  private forgetPass(): void {
+    this.takesPasses = false;
+    this.passSeats = 0;
   }
 
   /** Whether you may write in this room's chat: everybody may, unless the host limited it to the players. */
@@ -246,6 +272,7 @@ export class MultiplayerSession {
     this.keptTournamentToken = null;
     this.roomListLoaded = false;
     this.relaySeats = DEFAULT_SEATS;
+    this.forgetPass();
     this.rooms = [];
     this.emit();
     try {
@@ -477,6 +504,7 @@ export class MultiplayerSession {
     if (this.room) this.send({ type: 'leave_room' });
     this.forgetSeat();
     this.client.close();
+    this.forgetPass();
     this.connected = false;
     this.connectFailed = false;
     // The token stays: the tournament goes on without this browser, which can come back to it.
@@ -715,8 +743,20 @@ export class MultiplayerSession {
         this.rooms = message.rooms;
         this.relaySeats = Number.isInteger(message.maxSeats) ? Math.min(SEAT_CEILING, Math.max(2, message.maxSeats!)) : DEFAULT_SEATS;
         this.roomListLoaded = true;
+        if (message.passes && !this.takesPasses) {
+          this.takesPasses = true;
+          this.showPass();
+        }
         // The answer to a request from a room says whether the relay goes on sending: one that does not has no `live`, and needs no `lobby_stop`.
         if (this.listing?.state === 'asked' && this.listing.room === this.current?.id) this.listing.state = message.live ? 'live' : 'once';
+        break;
+      case 'pass':
+        this.passSeats = Number.isInteger(message.maxSeats) ? Math.min(SEAT_CEILING, Math.max(2, message.maxSeats)) : 0;
+        break;
+      // Nothing the player has to read: the form offers fewer seats.
+      case 'pass_refused':
+        this.passSeats = 0;
+        console.warn(`The relay did not take the pass (${message.reason})`);
         break;
       case 'room_update':
         // A room laid out for more ships than this build holds cannot be shown or played here (the lobby does not offer it; a code or an invite can still lead to it).
@@ -842,6 +882,8 @@ export class MultiplayerSession {
       case 'error': {
         // A refused rematch can be asked for again.
         this.rematchAsked = null;
+        // The pass ran out since the relay answered it: offer no more than the relay just said.
+        if (SEATS_HERE.test(message.message)) this.passSeats = 0;
         // Said in the chat, not in the lobby's status line: "you are writing too fast" is about the chat, and nobody reads the notice in a game.
         const aboutChat = message.message === CHAT_TOO_FAST;
         if (aboutChat || this.match) this.say(message.message);
@@ -854,6 +896,7 @@ export class MultiplayerSession {
       }
       case 'closed':
         this.connected = false;
+        this.forgetPass();
         this.tournament = null;
         // A seated player in a room keeps the room and the match and tries to come back to the seat.
         if (this.token && this.room && !this.isSpectator && this.client.address) {

@@ -67,4 +67,5 @@ export const WEB_PLATFORM: Platform = {
     },
     isActive: () => !!document.fullscreenElement,
   },
+  relayPass: { current: () => null, onChange: () => () => {} },
 };

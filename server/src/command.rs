@@ -54,6 +54,8 @@ pub enum RoomCommand<'a> {
     Lobby,
     /// The end of `Lobby` from a room: the room list is not sent to this connection any more while it sits there.
     LobbyStop,
+    /// The pass the connection shows; none when it sent no text. Never logged.
+    Pass(Option<&'a str>),
     CreateRoom(CreateRoom),
     JoinRoom(JoinRoom),
     Ready(Parsed<bool>),
@@ -529,6 +531,7 @@ impl<'a> RoomCommand<'a> {
         match kind {
             "lobby" => RoomCommand::Lobby,
             "lobby_stop" => RoomCommand::LobbyStop,
+            "pass" => RoomCommand::Pass(message.get("pass").and_then(Value::as_str)),
             "create_room" => RoomCommand::CreateRoom(CreateRoom::parse(message)),
             "join_room" => RoomCommand::JoinRoom(JoinRoom::parse(message)),
             "ready" => RoomCommand::Ready(

@@ -12,6 +12,11 @@ pub const SEAT_CEILING: usize = 10;
 pub fn seat_limit_from_env() -> usize {
     env_parse("MAX_SEATS", DEFAULT_SEATS).clamp(2, SEAT_CEILING)
 }
+/// The most seats of a room opened without a pass (`OPEN_SEATS`): the operator's limit `max` when unset or not a number, and
+/// never outside 2 to `max`.
+pub fn open_seats_from_env(max: usize) -> usize {
+    env_parse("OPEN_SEATS", max).clamp(2, max)
+}
 /// The host's full state can be large once; everything after that is small patches.
 pub const MAX_PAYLOAD: usize = 1024 * 1024;
 pub const MAX_MESSAGES_PER_SECOND: u32 = 300;

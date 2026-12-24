@@ -64,6 +64,17 @@ export interface Fullscreen {
   isActive(): boolean;
 }
 
+/**
+ * The pass this build shows a relay, to open rooms with more seats than the relay gives everybody (`docs/multiplayer.md`,
+ * "Passes"): a short text the relay's operator signed. Where it comes from is the host's business; the game only hands it on.
+ */
+export interface RelayPass {
+  /** The pass for the relay at this address, or null. Asked with the address so that a pass never goes to a relay it was not meant for. */
+  current(relay: string): string | null;
+  /** Calls back after `current` may answer differently; returns the unsubscribe. */
+  onChange(listener: () => void): () => void;
+}
+
 export interface Platform {
   /** What lasts between visits. */
   storage: KeyValueStorage;
@@ -75,6 +86,7 @@ export interface Platform {
   sharing: Sharing;
   links: Links;
   fullscreen: Fullscreen;
+  relayPass: RelayPass;
 }
 
 /** A storage that keeps everything in memory: a host's stand-in until its own is ready, and what tests use. */
