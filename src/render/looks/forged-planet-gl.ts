@@ -1,5 +1,5 @@
 import { LIGHT, smoothstep } from '../planet-common';
-import { GLSL_HEAD, shade, type Shaded, type Stage } from './forged-gl';
+import { GLSL_HEAD, GLSL_NOISE_EXACT, prepareStageViewport, shade, spriteStageOf, type Shaded, type Stage, type Uniforms } from './forged-gl';
 
 /** The most hits an unstable planet shows cracks for: the biggest planet breaks at its ninth. */
 export const MAX_IMPACTS = 8;
@@ -365,6 +365,10 @@ export interface PlanetShade {
   mapName: string;
   map: HTMLImageElement;
   cloudName: string;
+  /** The cloud map's kind (`wisp`, `band`, `haze`) and optional hurricanes so WebGL2 can bake it directly on the GPU. */
+  cloudKind: string;
+  cloudStorms: readonly { u: number; v: number; size: number; turn: number }[] | null;
+  cloudSeed: number;
   cloud: () => Uint8Array;
   /** The cloud map's size: the shared maps', or finer for one with hurricanes in it. */
   cloudSize: readonly [number, number];
@@ -472,12 +476,20 @@ const PLANET_LIMIT = 1536;
 
 /** Paints the sphere and its cloud as they stand at `time`, a sprite as wide as `half * 2`, cracked open where `cracks` says; the caller keeps it between beats. Null without shaders. */
 export function shadePlanet(s: PlanetShade, time: number, cracks: PlanetCracks | null = null): Shaded | null {
+  const stage = spriteStageOf();
+  if (!stage) return null;
+  // Prepare all textures (including FBO-rendered procedural maps) BEFORE entering `shade()` so FBO viewport/program switches never clobber `PLANET_SHADER`.
+  const map = mapTexture(stage, s);
+  const cloud =
+    proceduralTextureGpu(stage, `grey:${s.cloudName}`, s.cloudKind, s.cloudSize, s.cloudStorms, s.cloudSeed) ??
+    greyTexture(stage, s.cloudName, s.cloudSize, s.cloud);
+  const city = s.city
+    ? (proceduralTextureGpu(stage, `grey:${s.cityName}`, s.cityName, s.mapSize) ?? greyTexture(stage, s.cityName, s.mapSize, s.city))
+    : cloud;
+  const crackMap = cracks ? crackTexture(stage, cracks.map) : null;
+  if (!map || !cloud || !city) return null;
   const size = s.half * 2;
-  return shade(PLANET_SHADER, size, size, PLANET_LIMIT, (u, stage) => {
-    const map = mapTexture(stage, s);
-    const cloud = greyTexture(stage, s.cloudName, s.cloudSize, s.cloud);
-    const city = s.city ? greyTexture(stage, s.cityName, s.mapSize, s.city) : cloud;
-    if (!map || !cloud || !city) return;
+  return shade(PLANET_SHADER, size, size, PLANET_LIMIT, (u) => {
     u.tex('uMap', 0, map);
     u.tex('uCloud', 1, cloud);
     u.tex('uCity', 2, city);
@@ -510,7 +522,6 @@ export function shadePlanet(s: PlanetShade, time: number, cracks: PlanetCracks |
     u.f('uPhase', s.phase);
     u.f('uShadow', s.shadow);
     u.f('uShadowDepth', s.shadowDepth);
-    const crackMap = cracks ? crackTexture(stage, cracks.map) : null;
     if (cracks && crackMap) {
       u.tex('uCracks', 3, crackMap);
       u.f('uCrackLod', Math.max(0, Math.log2(cracks.map.naturalWidth / (Math.PI * 2 * s.radius))));
@@ -521,5 +532,313 @@ export function shadePlanet(s: PlanetShade, time: number, cracks: PlanetCracks |
     // The sampler is bound to the map without cracks, so it never reads a unit left over from another shader.
     else u.tex('uCracks', 3, map);
     u.i('uHits', cracks && crackMap ? Math.min(cracks.hits, MAX_IMPACTS) : 0);
+  });
+}
+
+// ----------------------------------------------------------------- aurora GL ----
+
+const AURORA_GL_STEPS = 128;
+
+/**
+ * Computes all 256 aurora curtain quads entirely in the vertex shader from a static buffer
+ * (`aMeta = [k/N, side (0 or 1), isTop (0 or 1), sign (-1 or +1)]`), eliminating 5,000+ CPU
+ * trig calls and dynamic `bufferSubData` uploads per planet update.
+ */
+const AURORA_VERT = `#version 300 es
+in vec4 aMeta;
+uniform float uReach;
+uniform float uTime;
+uniform float uPhase;
+uniform float uLatitude;
+uniform float uHeight;
+uniform vec2 uTilt; // (cos(tilt), sin(tilt))
+uniform vec3 uLight;
+out float vV;
+out float vAlpha;
+
+vec3 ovalAt(float signP, float lon) {
+  float lat = uLatitude + 0.04 * sin(lon * 3.0 + uPhase + uTime * 0.25) + 0.015 * sin(lon * 7.0 - uTime * 0.4);
+  float ty = sin(lat) * signP;
+  float cl = cos(lat);
+  float tz = cos(lon) * cl;
+  return vec3(sin(lon) * cl, ty * uTilt.x - tz * uTilt.y, ty * uTilt.y + tz * uTilt.x);
+}
+
+void samplePoint(float signP, float along, out vec3 pos, out float h, out float bright) {
+  float lon = along + 0.07 * sin(along * 5.0 + uTime * 0.7 + uPhase) + 0.03 * sin(along * 11.0 - uTime * 1.3);
+  pos = ovalAt(signP, lon);
+  float wave = 0.5 + 0.5 * sin(uTime * 1.1 + lon * 4.0 + uPhase + sin(uTime * 0.6 + lon * 2.5) * 1.8);
+  h = 1.0 + uHeight * (0.4 + 0.6 * wave);
+  float swell = 0.5 + 0.5 * sin(lon * 3.0 - uTime * 0.9 + uPhase * 2.0);
+  float streak = 0.85 + 0.15 * sin(lon * 23.0 + uTime * 0.5 + uPhase);
+  float night = 0.3 + 0.7 * smoothstep(0.45, -0.05, dot(pos, uLight));
+  vec3 nxt = ovalAt(signP, lon + 0.01) - pos;
+  float broadside = length(nxt.xy) / max(length(nxt), 1e-5);
+  float sway = 0.8 + 0.2 * sin(uTime * 0.9 + uPhase);
+  bright = 0.8 * sway * night * (0.45 + 0.55 * swell) * streak * (0.25 + 0.75 * broadside);
+}
+
+void main() {
+  float k = aMeta.x;
+  float side = aMeta.y;
+  float isTop = aMeta.z;
+  float signP = aMeta.w;
+  float stepA = 6.28318530718 / ${AURORA_GL_STEPS}.0;
+  vec3 p0, p1;
+  float h0, h1, b0, b1;
+  samplePoint(signP, k * stepA, p0, h0, b0);
+  samplePoint(signP, (k + 1.0) * stepA, p1, h1, b1);
+
+  float alpha = (b0 + b1) * 0.5;
+  bool far = (p0.z + p1.z) < 0.0;
+  vec2 top0 = p0.xy * h0;
+  vec2 top1 = p1.xy * h1;
+  vec2 ux = p1.xy - p0.xy;
+  vec2 vx = (top0 + top1 - p0.xy - p1.xy) * 0.5;
+  bool culled = alpha < 0.004 || abs(ux.x * vx.y - ux.y * vx.x) < 1e-6
+    || (far && dot(top0, top0) < 1.0 && dot(top1, top1) < 1.0);
+  if (culled) {
+    vV = 0.0;
+    vAlpha = 0.0;
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+    return;
+  }
+
+  vec2 foot = side < 0.5 ? p0.xy : p1.xy;
+  float h = side < 0.5 ? h0 : h1;
+  vec2 top = foot * h;
+  vec2 xy;
+  float v;
+  if (isTop > 0.5) {
+    xy = top;
+    v = 1.0;
+  } else if (far) {
+    float footLen = max(length(foot), 1e-5);
+    float li = min(1.0, length(top)) / footLen;
+    xy = foot * li;
+    v = clamp((li - 1.0) / max(h - 1.0, 1e-5), 0.0, 1.0);
+  } else {
+    xy = foot;
+    v = 0.0;
+  }
+  vV = v;
+  vAlpha = alpha;
+  gl_Position = vec4(xy.x / uReach, -xy.y / uReach, 0.0, 1.0);
+}`;
+
+const AURORA_FRAG = `#version 300 es
+precision mediump float;
+in float vV;
+in float vAlpha;
+uniform vec3 uColour;
+uniform vec3 uMid;
+uniform vec3 uCrown;
+out vec4 outColor;
+void main() {
+  float v = clamp(vV, 0.0, 1.0);
+  vec3 col;
+  float a;
+  if (v < 0.08) {
+    col = uColour;
+    a = v / 0.08;
+  } else if (v < 0.30) {
+    col = uColour;
+    a = mix(1.0, 0.70, (v - 0.08) / 0.22);
+  } else if (v < 0.60) {
+    float t = (v - 0.30) / 0.30;
+    col = mix(uColour, uMid, t);
+    a = mix(0.70, 0.35, t);
+  } else {
+    float t = (v - 0.60) / 0.40;
+    col = mix(uMid, uCrown, t);
+    a = mix(0.35, 0.0, t);
+  }
+  float alpha = a * vAlpha;
+  outColor = vec4(col * alpha, alpha);
+}`;
+
+const AURORA_QUAD_COUNT = AURORA_GL_STEPS * 2;
+
+interface AuroraGlState {
+  generation: number;
+  program: WebGLProgram;
+  uniforms: Uniforms;
+  vao: WebGLVertexArrayObject;
+}
+let auroraGl: AuroraGlState | null = null;
+
+function auroraState(stage: Stage): AuroraGlState | null {
+  if (auroraGl && auroraGl.generation === stage.generation) return auroraGl;
+  const gl = stage.context();
+  if (!gl) return null;
+  const compiled = stage.compileProgram(AURORA_VERT, AURORA_FRAG, ['aMeta']);
+  if (!compiled) return null;
+  const vao = gl.createVertexArray();
+  const vbo = gl.createBuffer();
+  const ibo = gl.createBuffer();
+  if (!vao || !vbo || !ibo) return null;
+  // Static geometry: 2 poles × 128 quads × 4 vertices, uploaded once.
+  const verts = new Float32Array(AURORA_QUAD_COUNT * 4 * 4);
+  const indices = new Uint16Array(AURORA_QUAD_COUNT * 6);
+  let vo = 0;
+  let q = 0;
+  for (let sIdx = 0; sIdx < 2; sIdx++) {
+    const sign = sIdx === 0 ? -1 : 1;
+    for (let k = 0; k < AURORA_GL_STEPS; k++) {
+      // 4 corners: (side=0, top=0), (side=1, top=0), (side=1, top=1), (side=0, top=1)
+      verts[vo++] = k; verts[vo++] = 0; verts[vo++] = 0; verts[vo++] = sign;
+      verts[vo++] = k; verts[vo++] = 1; verts[vo++] = 0; verts[vo++] = sign;
+      verts[vo++] = k; verts[vo++] = 1; verts[vo++] = 1; verts[vo++] = sign;
+      verts[vo++] = k; verts[vo++] = 0; verts[vo++] = 1; verts[vo++] = sign;
+      const base = q * 4;
+      const o = q * 6;
+      indices[o] = base;
+      indices[o + 1] = base + 1;
+      indices[o + 2] = base + 2;
+      indices[o + 3] = base;
+      indices[o + 4] = base + 2;
+      indices[o + 5] = base + 3;
+      q++;
+    }
+  }
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  auroraGl = { generation: stage.generation, program: compiled.program, uniforms: compiled.uniforms, vao };
+  return auroraGl;
+}
+
+const AURORA_LIMIT = 512;
+
+/**
+ * Renders all 256 aurora curtain quads entirely on the GPU in a single static WebGL2 draw call
+ * (zero CPU vertex trig loops, zero per-frame buffer uploads).
+ */
+export function shadeAurora(
+  reach: number,
+  pixels: number,
+  time: number,
+  phase: number,
+  latitude: number,
+  height: number,
+  tilt: number,
+  colour: readonly [number, number, number],
+  crown: readonly [number, number, number],
+): Shaded | null {
+  const stage = spriteStageOf();
+  if (!stage) return null;
+  const state = auroraState(stage);
+  if (!state) return null;
+  const gl = stage.context()!;
+  const { w, h } = prepareStageViewport(stage, pixels, pixels, AURORA_LIMIT);
+  const y0 = stage.canvas.height - h;
+  stage.beginCustom();
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(0, y0, w, h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(state.program);
+  state.uniforms.f('uReach', reach);
+  state.uniforms.f('uTime', time);
+  state.uniforms.f('uPhase', phase);
+  state.uniforms.f('uLatitude', latitude);
+  state.uniforms.f('uHeight', height);
+  state.uniforms.v2('uTilt', Math.cos(tilt), Math.sin(tilt));
+  state.uniforms.v3('uLight', LIGHT);
+  state.uniforms.v3('uColour', [colour[0] / 255, colour[1] / 255, colour[2] / 255]);
+  state.uniforms.v3('uMid', [((colour[0] + crown[0]) >> 1) / 255, ((colour[1] + crown[1]) >> 1) / 255, ((colour[2] + crown[2]) >> 1) / 255]);
+  state.uniforms.v3('uCrown', [crown[0] / 255, crown[1] / 255, crown[2] / 255]);
+  gl.bindVertexArray(state.vao);
+  gl.drawElements(gl.TRIANGLES, AURORA_QUAD_COUNT * 6, gl.UNSIGNED_SHORT, 0);
+  gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.SCISSOR_TEST);
+  return { canvas: stage.canvas, w, h };
+}
+
+// -------------------------------------------------- GPU procedural planet maps ----
+
+const PROC_MAP_FRAG = `${GLSL_NOISE_EXACT}
+uniform int uKind;
+uniform int uStormCount;
+uniform int uSeed;
+uniform vec4 uStormC[4];
+uniform vec4 uStormEast[4];
+uniform vec4 uStormUp[4];
+float mapVal(int kind, vec3 p) {
+  if (kind == 0) return smoothstep(0.5, 0.72, fbmExact(vec3(p.x * 2.6 + 3.0, p.y * 3.6 + 7.0, p.z * 2.6 + 1.0), 5, 4)) * 0.9;
+  if (kind == 1) return smoothstep(0.44, 0.68, fbmExact(vec3(p.x * 1.2 + 4.0, p.y * 10.0, p.z * 1.2), 17, 4)) * 0.6;
+  if (kind == 2) return smoothstep(0.5, 0.78, fbmExact(vec3(p.x * 1.8, p.y * 2.2, p.z * 1.8), 29, 3)) * 0.5;
+  if (kind == 3) return min(1.0, smoothstep(0.4, 0.56, fbmExact(p * 3.0, 51, 3)) * (0.3 + 0.7 * smoothstep(0.48, 0.66, fbmExact(p * 40.0, 53, 2))) * 1.5);
+  return min(1.0, smoothstep(0.6, 0.78, fbmExact(vec3(p.x * 4.5 + 2.0, p.y * 4.5, p.z * 4.5), 41, 4)) * smoothstep(0.55, 0.75, fbmExact(p * 26.0, 43, 2)) * 2.2);
+}
+void main() {
+  // In an FBO, gl_FragCoord/vUv.y is flipped relative to texImage2D row 0: use 1.0 - vUv.y so row 0 is lat = -pi/2.
+  float lon = vUv.x * 6.2831853;
+  float lat = ((1.0 - vUv.y) - 0.5) * 3.1415927;
+  float cl = cos(lat);
+  vec3 p = vec3(cl * cos(lon), sin(lat), cl * sin(lon));
+  float v = mapVal(uKind, p);
+  for (int i = 0; i < 4; i++) {
+    if (i >= uStormCount) break;
+    vec3 c = uStormC[i].xyz;
+    float span = uStormC[i].w;
+    float r = acos(clamp(dot(p, c), -1.0, 1.0)) / span;
+    if (r > 1.5) continue;
+    vec3 east = uStormEast[i].xyz;
+    float turn = uStormEast[i].w;
+    vec3 up = uStormUp[i].xyz;
+    float theta = atan(dot(p, up), dot(p, east));
+    float rag = fbmExact(p * 9.0, uSeed + 61, 3);
+    float spiral = 0.5 + 0.5 * cos(3.0 * (theta - turn * 2.4 * log(max(r, 0.02))) + 3.0 * (rag - 0.5));
+    float bands = spiral * spiral * smoothstep(1.1, 0.3, r) * (0.8 + 0.6 * (rag - 0.5));
+    float overcast = smoothstep(0.6, 0.15, r) * (0.85 + 0.3 * (rag - 0.5));
+    float wall = 0.25 * smoothstep(0.06, 0.0, abs(r - 0.1));
+    float storm = min(1.0, max(overcast, bands) + wall) * smoothstep(0.03, 0.065, r);
+    v = max(v * (1.0 - 0.8 * smoothstep(1.45, 0.95, r)), storm);
+  }
+  outColor = vec4(clamp(v, 0.0, 1.0), 0.0, 0.0, 1.0);
+}`;
+
+const KIND_ID: Record<string, number> = { wisp: 0, band: 1, haze: 2, works: 3, city: 4 };
+
+/** Renders a procedural cloud/city/hurricane map directly into an R8 WebGLTexture on the GPU (avoiding ~300ms CPU noise loops on first frame). */
+export function proceduralTextureGpu(
+  stage: Stage,
+  key: string,
+  kind: string,
+  size: readonly [number, number],
+  storms?: readonly { u: number; v: number; size: number; turn: number }[] | null,
+  seed = 0,
+): WebGLTexture | null {
+  const kindId = KIND_ID[kind];
+  if (kindId === undefined) return null;
+  const count = storms ? Math.min(4, storms.length) : 0;
+  const cArr = new Float32Array(16);
+  const eArr = new Float32Array(16);
+  const uArr = new Float32Array(16);
+  for (let i = 0; i < count; i++) {
+    const st = storms![i];
+    const lon = st.u * Math.PI * 2;
+    const lat = (st.v - 0.5) * Math.PI;
+    const cl = Math.cos(lat), sl = Math.sin(lat), co = Math.cos(lon), so = Math.sin(lon);
+    cArr.set([cl * co, sl, cl * so, st.size * 3.4], i * 4);
+    eArr.set([-so, 0, co, st.turn], i * 4);
+    uArr.set([-sl * co, cl, -sl * so, 0], i * 4);
+  }
+  return stage.renderTextureR8(key, size[0], size[1], PROC_MAP_FRAG, (u) => {
+    u.i('uKind', kindId);
+    u.i('uStormCount', count);
+    u.i('uSeed', seed | 0);
+    u.v4s('uStormC', cArr);
+    u.v4s('uStormEast', eArr);
+    u.v4s('uStormUp', uArr);
   });
 }

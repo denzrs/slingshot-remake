@@ -6,7 +6,7 @@ import { clamp01, hasLifeBand, LIGHT, LOCK_SUN, lockFace, SEA_SUN, mix, smoothst
 import { image, type Name } from './forged-assets';
 import { place as placeShaded } from './forged-gl';
 import { GLOW, renderLitPlanet, spriteSize } from './forged-lit-planet';
-import { EMIT_FROM, EMIT_FULL, emitBreath, filmAt, filmColour, FILM_POWER, FILM_VEIL, GLINT_POWER, MAX_IMPACTS, shadePlanet, WET_FROM, WET_FULL, type PlanetCracks, type PlanetShade } from './forged-planet-gl';
+import { EMIT_FROM, EMIT_FULL, emitBreath, filmAt, filmColour, FILM_POWER, FILM_VEIL, GLINT_POWER, MAX_IMPACTS, shadeAurora, shadePlanet, WET_FROM, WET_FULL, type PlanetCracks, type PlanetShade } from './forged-planet-gl';
 import {
   drawDust, drawGlints, drawLanes, drawMeteors, drawPlumes, drawScar, drawShimmer, drawStormLightning,
   rollDust, rollGlints, rollLanes, rollMeteors, rollStorms, rollVents,
@@ -84,6 +84,8 @@ const CLOUD_RATE = 0.018;
 const SURFACE_RATE = 0.012;
 /** An unstable planet is painted again this often (s): its magma pulses faster than the cloud turns. */
 const CRACKS_EVERY = 1 / 30;
+/** An aurora undulates slowly (0.25–1.3 rad/s): 30 Hz is sub-pixel smooth and avoids redundant WebGL→2D copies every frame. */
+const AURORA_EVERY = 1 / 30;
 /** Where a hit is shown striking, in radii from the middle: on the near side, just in from the limb. */
 const IMPACT_AT = 0.86;
 /** The rings reach this many radii from the planet's middle, at most. */
@@ -374,6 +376,8 @@ interface Baked {
   storms: boolean;
   /** Light over the poles of some gas giants. */
   aurora: Aurora | null;
+  /** Cached rendered aurora sprite (curtains + oval glow), updated at `AURORA_EVERY`. */
+  auroraCache: { canvas: HTMLCanvasElement | null; at: number; reach: number };
   /** A lava world's meteor strikes. */
   meteors: Meteors | null;
   /** Its volcanoes, or an icy moon's geysers. */
@@ -612,6 +616,9 @@ function bake(p: Planet, ps: number): Baked | null {
       mapName: variant.name,
       map: mapImage,
       cloudName: clouds.name,
+      cloudKind: kind,
+      cloudStorms: hurricanes,
+      cloudSeed: p.seed,
       cloud: clouds.data,
       cloudSize: [clouds.width, clouds.height],
       city: settled ? () => proceduralMap(lights) : null,
@@ -650,6 +657,7 @@ function bake(p: Planet, ps: number): Baked | null {
     moon,
     storms: p.style === 'gas',
     aurora,
+    auroraCache: { canvas: null, at: -1, reach: aurora ? 1 + aurora.height + 0.14 : 0 },
     meteors: p.style === 'lava' ? rollMeteors(p) : null,
     vents: p.style === 'lava' && !variant.locked ? rollVents(p, 'ash') : p.style === 'volcanic' ? rollVents(p, 'sulfur') : variant.geysers ? rollVents(p, 'ice') : null,
     dust: p.style === 'desert' ? rollDust(p) : null,
@@ -975,128 +983,186 @@ function curtainFade(ctx: CanvasRenderingContext2D, a: Aurora): CanvasGradient {
   return fade;
 }
 
+/** Module-level scratch buffers for the Canvas 2D aurora fallback (zero allocations when WebGL2 is unavailable). */
+const auroraFoot = new Float32Array((AURORA_STEPS + 1) * 2);
+const auroraTop = new Float32Array((AURORA_STEPS + 1) * 2);
+const auroraNear = new Float32Array(AURORA_STEPS + 1);
+const auroraBright = new Float32Array(AURORA_STEPS + 1);
+
 /**
  * Curtains of light over a gas giant's poles: one unbroken sheet per pole, standing straight up off the sphere along an oval
  * that wanders in latitude and folds along itself. Seen from above it is foreshortened to a glowing band, at the limb it
- * stands at its full height. It is drawn as a strip of quads, each fading from the foot's colour into the crown's; added
- * together they meet without a seam. Its brightness swells and ebbs slowly along it, with a faint fine streak, and is
- * strongest on the night side. The far pole's curtain shows only where it rises over the limb.
+ * stands at its full height. Computed and rendered entirely on the GPU in a single static WebGL2 draw call into a
+ * per-planet sprite updated at `AURORA_EVERY` (30 Hz), then stamped onto the frame in one `drawImage`.
  */
-function drawAurora(ctx: CanvasRenderingContext2D, x: number, y: number, R: number, a: Aurora, tilt: number, time: number): void {
-  const ct = Math.cos(tilt);
-  const st = Math.sin(tilt);
-  const [r, g, b] = a.colour;
-  const sway = 0.8 + 0.2 * Math.sin(time * 0.9 + a.phase);
-  /** A point of the oval at `lon` on the unit sphere, seen on screen: across, down, and towards the viewer. */
-  const at = (sign: number, lon: number): [number, number, number] => {
-    const lat = a.latitude + 0.04 * Math.sin(lon * 3 + a.phase + time * 0.25) + 0.015 * Math.sin(lon * 7 - time * 0.4);
-    const ty = Math.sin(lat) * sign;
-    const cl = Math.cos(lat);
-    const tz = Math.cos(lon) * cl;
-    return [Math.sin(lon) * cl, ty * ct - tz * st, ty * st + tz * ct];
-  };
+function drawAurora(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  R: number,
+  scale: number,
+  seed: number,
+  a: Aurora,
+  cache: Baked['auroraCache'],
+  tilt: number,
+  time: number,
+): void {
+  const reach = cache.reach;
+  const span = R * reach;
+  const px = Math.max(32, Math.min(512, Math.ceil(span * 2 * scale)));
+  if (!cache.canvas || cache.at < 0 || time < cache.at || time - cache.at >= AURORA_EVERY || Math.abs(cache.canvas.width - px) > 8) {
+    cache.at = cache.at < 0 ? time - ((seed % 11) / 11) * AURORA_EVERY : time;
+    cache.canvas ??= document.createElement('canvas');
+    if (cache.canvas.width !== px || cache.canvas.height !== px) {
+      cache.canvas.width = px;
+      cache.canvas.height = px;
+    }
+    const c = cache.canvas.getContext('2d')!;
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    const [r, g, b] = a.colour;
+    const sway = 0.8 + 0.2 * Math.sin(time * 0.9 + a.phase);
+    const baseLat = a.latitude;
+    const t025 = a.phase + time * 0.25;
+    const t04 = time * 0.4;
+
+    const shaded = shadeAurora(reach, px, time, a.phase, baseLat, a.height, tilt, a.colour, a.crown);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    if (shaded) {
+      c.globalCompositeOperation = 'copy';
+      c.globalAlpha = 1;
+      placeShaded(c, shaded, 0, 0, px, px);
+    } else {
+      c.clearRect(0, 0, px, px);
+      const kScale = px / (reach * 2);
+      const half = px * 0.5;
+      const phase = a.phase;
+      const aHeight = a.height;
+      const t07 = time * 0.7 + phase;
+      const t13 = time * 1.3;
+      const t11 = time * 1.1 + phase;
+      const t06 = time * 0.6;
+      const t09 = time * 0.9 - phase * 2;
+      const t05 = time * 0.5 + phase;
+      const l0 = LIGHT[0], l1 = LIGHT[1], l2 = LIGHT[2];
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = curtainFade(c, a);
+      for (let sIdx = 0; sIdx < 2; sIdx++) {
+        const sign = sIdx === 0 ? -1 : 1;
+        for (let k = 0; k <= AURORA_STEPS; k++) {
+          const along = (k / AURORA_STEPS) * Math.PI * 2;
+          const lon = along + 0.07 * Math.sin(along * 5 + t07) + 0.03 * Math.sin(along * 11 - t13);
+          const lat = baseLat + 0.04 * Math.sin(lon * 3 + t025) + 0.015 * Math.sin(lon * 7 - t04);
+          const ty = Math.sin(lat) * sign;
+          const cl = Math.cos(lat);
+          const tz = Math.cos(lon) * cl;
+          const dx = Math.sin(lon) * cl;
+          const dy = ty * ct - tz * st;
+          const nz = ty * st + tz * ct;
+          const wave = 0.5 + 0.5 * Math.sin(t11 + lon * 4 + Math.sin(t06 + lon * 2.5) * 1.8);
+          const h = 1 + aHeight * (0.4 + 0.6 * wave);
+          auroraFoot[k * 2] = dx;
+          auroraFoot[k * 2 + 1] = dy;
+          auroraTop[k * 2] = dx * h;
+          auroraTop[k * 2 + 1] = dy * h;
+          auroraNear[k] = nz;
+          const swell = 0.5 + 0.5 * Math.sin(lon * 3 - t09);
+          const streak = 0.85 + 0.15 * Math.sin(lon * 23 + t05);
+          const night = 0.3 + 0.7 * smoothstep(0.45, -0.05, dx * l0 + dy * l1 + nz * l2);
+          const lon2 = lon + 0.01;
+          const lat2 = baseLat + 0.04 * Math.sin(lon2 * 3 + t025) + 0.015 * Math.sin(lon2 * 7 - t04);
+          const ty2 = Math.sin(lat2) * sign;
+          const cl2 = Math.cos(lat2);
+          const tz2 = Math.cos(lon2) * cl2;
+          const ax = Math.sin(lon2) * cl2 - dx;
+          const ay = ty2 * ct - tz2 * st - dy;
+          const az = ty2 * st + tz2 * ct - nz;
+          const xyLen = Math.hypot(ax, ay);
+          auroraBright[k] = 0.8 * sway * night * (0.45 + 0.55 * swell) * streak * (0.25 + 0.75 * (xyLen / (Math.hypot(xyLen, az) || 1)));
+        }
+        for (let pass = 0; pass < 2; pass++) {
+          const far = pass === 0;
+          for (let k = 0; k < AURORA_STEPS; k++) {
+            if (auroraNear[k] + auroraNear[k + 1] < 0 !== far) continue;
+            const alpha = (auroraBright[k] + auroraBright[k + 1]) * 0.5;
+            if (alpha < 0.004) continue;
+            const i = k * 2, j = i + 2;
+            const tx0 = auroraTop[i], ty0 = auroraTop[i + 1];
+            const tx1 = auroraTop[j], ty1 = auroraTop[j + 1];
+            if (far && tx0 * tx0 + ty0 * ty0 < 1 && tx1 * tx1 + ty1 * ty1 < 1) continue;
+            const fx0 = auroraFoot[i], fy0 = auroraFoot[i + 1];
+            const fx1 = auroraFoot[j], fy1 = auroraFoot[j + 1];
+            const fx = (fx0 + fx1) * 0.5, fy = (fy0 + fy1) * 0.5;
+            const ux = fx1 - fx0, uy = fy1 - fy0;
+            const vx = (tx0 + tx1) * 0.5 - fx, vy = (ty0 + ty1) * 0.5 - fy;
+            if (Math.abs(ux * vy - uy * vx) < 1e-6) continue;
+            c.setTransform(kScale, 0, 0, kScale, half, half);
+            c.beginPath();
+            if (far) {
+              const li = Math.min(1, Math.hypot(tx0, ty0)) / (Math.hypot(fx0, fy0) || 1);
+              const lj = Math.min(1, Math.hypot(tx1, ty1)) / (Math.hypot(fx1, fy1) || 1);
+              c.moveTo(fx0 * li, fy0 * li);
+              c.lineTo(fx1 * lj, fy1 * lj);
+            } else {
+              c.moveTo(fx0, fy0);
+              c.lineTo(fx1, fy1);
+            }
+            c.lineTo(tx1, ty1);
+            c.lineTo(tx0, ty0);
+            c.closePath();
+            c.globalAlpha = alpha;
+            c.setTransform(kScale * ux, kScale * uy, kScale * vx, kScale * vy, kScale * fx + half, kScale * fy + half);
+            c.fill();
+          }
+        }
+      }
+      c.restore();
+    }
+
+    // The oval's glow on the near side, where the curtains meet the cloud tops (64 steps is smooth for a 0.14*R soft stroke).
+    const kScale = px / (reach * 2);
+    const half = px * 0.5;
+    const OVAL_STEPS = 64;
+    c.save();
+    c.setTransform(kScale, 0, 0, kScale, half, half);
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = 1;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.beginPath();
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
+      const sign = sIdx === 0 ? -1 : 1;
+      let pen = false;
+      for (let k = 0; k <= OVAL_STEPS; k++) {
+        const lon = (k / OVAL_STEPS) * Math.PI * 2;
+        const lat = baseLat + 0.04 * Math.sin(lon * 3 + t025) + 0.015 * Math.sin(lon * 7 - t04);
+        const ty = Math.sin(lat) * sign;
+        const cl = Math.cos(lat);
+        const tz = Math.cos(lon) * cl;
+        const nz = ty * st + tz * ct;
+        if (nz <= 0.02) {
+          pen = false;
+          continue;
+        }
+        const dx = Math.sin(lon) * cl;
+        const dy = ty * ct - tz * st;
+        if (pen) c.lineTo(dx, dy);
+        else c.moveTo(dx, dy);
+        pen = true;
+      }
+    }
+    c.strokeStyle = `rgba(${r},${g},${b},${0.06 * sway})`;
+    c.lineWidth = 0.14;
+    c.stroke();
+    c.lineWidth = 0.06;
+    c.stroke();
+    c.restore();
+  }
+
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  // The oval's glow on the near side, where the curtains meet the cloud tops.
-  const oval = new Path2D();
-  for (const sign of [-1, 1]) {
-    let pen = false;
-    for (let k = 0; k <= AURORA_STEPS; k++) {
-      const [dx, dy, nz] = at(sign, (k / AURORA_STEPS) * Math.PI * 2);
-      if (nz <= 0.02) {
-        pen = false;
-        continue;
-      }
-      if (pen) oval.lineTo(x + dx * R, y + dy * R);
-      else oval.moveTo(x + dx * R, y + dy * R);
-      pen = true;
-    }
-  }
-  ctx.strokeStyle = `rgba(${r},${g},${b},${0.06 * sway})`;
-  ctx.lineWidth = R * 0.14;
-  ctx.stroke(oval);
-  ctx.strokeStyle = `rgba(${r},${g},${b},${0.06 * sway})`;
-  ctx.lineWidth = R * 0.06;
-  ctx.stroke(oval);
-  // The curtains' fill: one gradient, foot to crown, in a frame where the foot is at y 0 and the crown at y 1.
-  ctx.fillStyle = curtainFade(ctx, a);
-  const base = ctx.getTransform();
-  // The curtain's foot and top round each oval, and how bright it is there.
-  const foot = new Float32Array((AURORA_STEPS + 1) * 2);
-  const top = new Float32Array((AURORA_STEPS + 1) * 2);
-  const near = new Float32Array(AURORA_STEPS + 1);
-  const bright = new Float32Array(AURORA_STEPS + 1);
-  for (const sign of [-1, 1]) {
-    for (let k = 0; k <= AURORA_STEPS; k++) {
-      const along = (k / AURORA_STEPS) * Math.PI * 2;
-      // The curtain folds: it slides along the oval, bunching up and thinning out (never doubling back).
-      const lon = along + 0.07 * Math.sin(along * 5 + time * 0.7 + a.phase) + 0.03 * Math.sin(along * 11 - time * 1.3);
-      const [dx, dy, nz] = at(sign, lon);
-      const wave = 0.5 + 0.5 * Math.sin(time * 1.1 + lon * 4 + a.phase + Math.sin(time * 0.6 + lon * 2.5) * 1.8);
-      const h = 1 + a.height * (0.4 + 0.6 * wave);
-      foot[k * 2] = x + dx * R;
-      foot[k * 2 + 1] = y + dy * R;
-      top[k * 2] = x + dx * R * h;
-      top[k * 2 + 1] = y + dy * R * h;
-      near[k] = nz;
-      const swell = 0.5 + 0.5 * Math.sin(lon * 3 - time * 0.9 + a.phase * 2);
-      const streak = 0.85 + 0.15 * Math.sin(lon * 23 + time * 0.5 + a.phase);
-      const night = 0.3 + 0.7 * smoothstep(0.45, -0.05, dx * LIGHT[0] + dy * LIGHT[1] + nz * LIGHT[2]);
-      // Where the curtain runs towards the viewer it is seen edge on and piles up on itself; dim it there by how much of the oval's way shows on screen.
-      const [ax, ay, az] = at(sign, lon + 0.01);
-      const broadside = Math.hypot(ax - dx, ay - dy) / (Math.hypot(ax - dx, ay - dy, az - nz) || 1);
-      bright[k] = 0.8 * sway * night * (0.45 + 0.55 * swell) * streak * (0.25 + 0.75 * broadside);
-    }
-    // The far side first, kept off the planet's disc; then the near side over everything.
-    for (const far of [true, false]) {
-      for (let k = 0; k < AURORA_STEPS; k++) {
-        if (near[k] + near[k + 1] < 0 !== far) continue;
-        const alpha = (bright[k] + bright[k + 1]) / 2;
-        if (alpha < 0.004) continue;
-        const i = k * 2;
-        const j = i + 2;
-        // Behind the planet with its crown still under the limb: nothing of it shows.
-        if (far && Math.hypot(top[i] - x, top[i + 1] - y) < R && Math.hypot(top[j] - x, top[j + 1] - y) < R) continue;
-        // The quad is laid down where it stands; the fill is then drawn through a frame whose (0,0)–(0,1) runs from the
-        // middle of its foot to the middle of its top, so the one gradient made per aurora fades every quad from foot to crown.
-        const fx = (foot[i] + foot[j]) / 2;
-        const fy = (foot[i + 1] + foot[j + 1]) / 2;
-        const ux = foot[j] - foot[i];
-        const uy = foot[j + 1] - foot[i + 1];
-        const vx = (top[i] + top[j]) / 2 - fx;
-        const vy = (top[i + 1] + top[j + 1]) / 2 - fy;
-        if (Math.abs(ux * vy - uy * vx) < 1e-6) continue;
-        ctx.beginPath();
-        if (far) {
-          // Cut off at the limb: the curtain stands straight out from the centre, so its sides cross the limb where they are R
-          // from it (or end below it, where only the other side's crown clears it).
-          const li = Math.min(R, Math.hypot(top[i] - x, top[i + 1] - y)) / (Math.hypot(foot[i] - x, foot[i + 1] - y) || 1);
-          const lj = Math.min(R, Math.hypot(top[j] - x, top[j + 1] - y)) / (Math.hypot(foot[j] - x, foot[j + 1] - y) || 1);
-          ctx.moveTo(x + (foot[i] - x) * li, y + (foot[i + 1] - y) * li);
-          ctx.lineTo(x + (foot[j] - x) * lj, y + (foot[j + 1] - y) * lj);
-        } else {
-          ctx.moveTo(foot[i], foot[i + 1]);
-          ctx.lineTo(foot[j], foot[j + 1]);
-        }
-        ctx.lineTo(top[j], top[j + 1]);
-        ctx.lineTo(top[i], top[i + 1]);
-        ctx.closePath();
-        ctx.globalAlpha = alpha;
-        ctx.setTransform(
-          base.a * ux + base.c * uy,
-          base.b * ux + base.d * uy,
-          base.a * vx + base.c * vy,
-          base.b * vx + base.d * vy,
-          base.a * fx + base.c * fy + base.e,
-          base.b * fx + base.d * fy + base.f,
-        );
-        ctx.fill();
-        ctx.setTransform(base);
-      }
-    }
-  }
+  ctx.drawImage(cache.canvas, x - span, y - span, span * 2, span * 2);
   ctx.restore();
 }
 
@@ -1200,7 +1266,7 @@ export function renderForgedPlanet(p: Planet, ps: number): PlanetSprite {
       if (baked.meteors) drawMeteors(ctx, x, y, p, turning, baked.meteors, time);
       if (baked.vents) drawPlumes(ctx, x, y, p, turning, baked.vents, time);
       if (baked.hot) drawShimmer(ctx, x, y, p.radius, p.seed, time);
-      if (baked.aurora) drawAurora(ctx, x, y, p.radius, baked.aurora, baked.tilt, time);
+      if (baked.aurora) drawAurora(ctx, x, y, p.radius, scale, p.seed, baked.aurora, baked.auroraCache, baked.tilt, time);
       if (baked.rings) place(ctx, baked.rings.front, x, y, scale);
       if (moon?.front) drawMoon(ctx, x, y, baked.moon!, moon, p.radius);
     },

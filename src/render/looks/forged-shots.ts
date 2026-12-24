@@ -23,6 +23,128 @@ const slot = (n: number): number => {
 
 /** The tail is this many points long at most. */
 const TAIL = 26;
+/** Smooth polyline chunks for shot tails and live trails: visually indistinguishable from per-segment strokes at >10× fewer stroke calls. */
+const SHOT_BANDS = 4;
+const TRAIL_BANDS = 5;
+
+const shotHalos = new Map<string, HTMLCanvasElement>();
+function shotHaloSprite(color: string): HTMLCanvasElement {
+  let c = shotHalos.get(color);
+  if (!c) {
+    if (shotHalos.size > 32) shotHalos.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+    grad.addColorStop(0, rgba(COLORS.bone, 0.95));
+    grad.addColorStop(0.2, rgba(color, 0.7));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    shotHalos.set(color, c);
+  }
+  return c;
+}
+
+const shotDots = new Map<string, HTMLCanvasElement>();
+function shotDotSprite(color: string): HTMLCanvasElement {
+  let c = shotDots.get(color);
+  if (!c) {
+    if (shotDots.size > 32) shotDots.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d')!;
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(8, 8, 7, 0, Math.PI * 2);
+    g.fill();
+    shotDots.set(color, c);
+  }
+  return c;
+}
+
+const pulseBeads = new Map<string, HTMLCanvasElement>();
+function pulseBeadSprite(color: string): HTMLCanvasElement {
+  let c = pulseBeads.get(color);
+  if (!c) {
+    if (pulseBeads.size > 32) pulseBeads.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 24;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(12, 12, 0, 12, 12, 12);
+    grad.addColorStop(0, rgba(COLORS.bone, 0.75));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 24, 24);
+    pulseBeads.set(color, c);
+  }
+  return c;
+}
+
+/** Precomputed stroke styles for a player's shot tail and live trail (zero per-frame `rgba()` string allocations). */
+interface TrailPalette {
+  oldGlow: string;
+  oldLine: string;
+  shotBand: string[][]; // [pass 0..2][band 0..SHOT_BANDS-1]
+  trailOuter: string[]; // [band 0..TRAIL_BANDS-1]
+  trailInner: string[]; // [band 0..TRAIL_BANDS-1]
+}
+const trailPalettes = new Map<string, TrailPalette>();
+const SHOT_PASSES = [[4.6, 0.08, 0, 1], [2.2, 0.3, 0, 0.85], [0.9, 0.65, 1, 0.6]] as const;
+
+function paletteOf(color: string): TrailPalette {
+  let p = trailPalettes.get(color);
+  if (!p) {
+    if (trailPalettes.size > 32) trailPalettes.clear();
+    const shotBand = SHOT_PASSES.map(([, alpha, white]) =>
+      Array.from({ length: SHOT_BANDS }, (_, b) => {
+        const f = 1 - (b + 0.5) / SHOT_BANDS;
+        return white ? rgba(COLORS.bone, alpha * f * f * f) : rgba(color, alpha * f * f);
+      }),
+    );
+    const trailOuter = Array.from({ length: TRAIL_BANDS }, (_, b) => {
+      const f = (b + 0.5) / TRAIL_BANDS;
+      return rgba(color, 0.08 + 0.2 * f);
+    });
+    const trailInner = Array.from({ length: TRAIL_BANDS }, (_, b) => {
+      const f = (b + 0.5) / TRAIL_BANDS;
+      return rgba(f > 0.6 ? COLORS.bone : color, 0.3 + 0.6 * f);
+    });
+    p = {
+      oldGlow: rgba(color, 0.05),
+      oldLine: rgba(color, 0.4),
+      shotBand,
+      trailOuter,
+      trailInner,
+    };
+    trailPalettes.set(color, p);
+  }
+  return p;
+}
+
+/** Incremental Path2D cache for the settled "old" portion of a live trail (only appends newly settled points each frame). */
+const oldTrailPaths = new WeakMap<number[], { path: Path2D; end: number; wormholes: number }>();
+
+let glintBar: HTMLCanvasElement | null = null;
+function glintBarSprite(): HTMLCanvasElement {
+  if (!glintBar) {
+    glintBar = document.createElement('canvas');
+    glintBar.width = 64;
+    glintBar.height = 8;
+    const g = glintBar.getContext('2d')!;
+    const grad = g.createLinearGradient(0, 4, 64, 4);
+    grad.addColorStop(0, rgba(COLORS.bone, 0));
+    grad.addColorStop(0.5, rgba(COLORS.bone, 0.5));
+    grad.addColorStop(1, rgba(COLORS.bone, 0));
+    g.strokeStyle = grad;
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(0, 4);
+    g.lineTo(64, 4);
+    g.stroke();
+  }
+  return glintBar;
+}
 
 /** A shot in flight: a hot core, a glint, and a tail that tapers, cools towards its end and sheds embers. */
 export function drawForgedShot(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, trail: readonly number[], time: number): void {
@@ -30,66 +152,76 @@ export function drawForgedShot(ctx: CanvasRenderingContext2D, x: number, y: numb
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const pal = paletteOf(color);
   const tail = Math.min(TAIL, trail.length / 2 - 1);
   // Three passes over the tail, wide and faint to thin and white-hot, each a little shorter than the one under it.
-  for (const [width, alpha, white, reach] of [[4.6, 0.08, 0, 1], [2.2, 0.3, 0, 0.85], [0.9, 0.65, 1, 0.6]] as const) {
-    const from = Math.floor(tail * reach);
-    for (let k = 0; k < from; k++) {
-      const i = trail.length - 2 - k * 2;
-      // A shot that was carried across a loop's edge has no tail across the field.
-      if (i < 2 || isTrailBreak(trail, i, [])) continue;
-      const f = 1 - k / from;
-      ctx.strokeStyle = white ? rgba(COLORS.bone, alpha * f * f * f) : rgba(color, alpha * f * f);
-      ctx.lineWidth = width * f;
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 2], trail[i - 1]);
-      ctx.lineTo(trail[i], trail[i + 1]);
-      ctx.stroke();
+  if (tail > 0) {
+    for (let pass = 0; pass < SHOT_PASSES.length; pass++) {
+      const [width, , , reach] = SHOT_PASSES[pass];
+      const from = Math.floor(tail * reach);
+      if (from <= 0) continue;
+      const bands = Math.min(SHOT_BANDS, from);
+      const styles = pal.shotBand[pass];
+      for (let b = 0; b < bands; b++) {
+        const k0 = Math.floor((b * from) / bands);
+        const k1 = Math.floor(((b + 1) * from) / bands);
+        if (k1 <= k0) continue;
+        const f = 1 - ((k0 + k1 - 1) * 0.5) / from;
+        ctx.strokeStyle = styles[Math.min(SHOT_BANDS - 1, Math.floor((1 - f) * SHOT_BANDS))];
+        ctx.lineWidth = width * f;
+        ctx.beginPath();
+        let started = false;
+        for (let k = k0; k < k1; k++) {
+          const i = trail.length - 2 - k * 2;
+          if (i < 2 || isTrailBreak(trail, i, [])) {
+            started = false;
+            continue;
+          }
+          if (!started) {
+            ctx.moveTo(trail[i], trail[i + 1]);
+            started = true;
+          }
+          ctx.lineTo(trail[i - 2], trail[i - 1]);
+        }
+        if (started) ctx.stroke();
+      }
     }
   }
   // Embers: specks that come off the tail, drift away from the line as they age and go out.
+  const baseAlpha = ctx.globalAlpha;
+  const boneDot = shotDotSprite(COLORS.bone);
+  const colDot = shotDotSprite(color);
   for (let j = 0; j < 7; j++) {
     const age = (time * 1.3 + j / 7) % 1;
     const k = Math.min(tail - 1, Math.floor(age * tail));
     const i = trail.length - 2 - k * 2;
     if (i < 2) continue;
     const side = (slot(j + 1) - 0.5) * 2;
-    ctx.fillStyle = rgba(j % 3 === 0 ? COLORS.bone : color, 0.8 * (1 - age));
-    ctx.beginPath();
-    ctx.arc(trail[i] + side * age * 6, trail[i + 1] + (slot(j + 9) - 0.5) * age * 8, 0.9 * (1 - age * 0.6), 0, Math.PI * 2);
-    ctx.fill();
+    const r = 0.9 * (1 - age * 0.6) * (8 / 7);
+    ctx.globalAlpha = baseAlpha * 0.8 * (1 - age);
+    ctx.drawImage(j % 3 === 0 ? boneDot : colDot, trail[i] + side * age * 6 - r, trail[i + 1] + (slot(j + 9) - 0.5) * age * 8 - r, r * 2, r * 2);
   }
+  ctx.globalAlpha = baseAlpha;
   // The head: a halo that breathes, a core, and a glint of light across it.
   const pulse = 0.9 + 0.1 * Math.sin(time * 18 + x * 0.1);
-  const halo = ctx.createRadialGradient(x, y, 0, x, y, 12 * pulse);
-  halo.addColorStop(0, rgba(COLORS.bone, 0.95));
-  halo.addColorStop(0.2, rgba(color, 0.7));
-  halo.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(x - 13, y - 13, 26, 26);
+  const haloR = (12 * pulse * 32) / 30;
+  ctx.drawImage(shotHaloSprite(color), x - haloR, y - haloR, haloR * 2, haloR * 2);
+  const bar = glintBarSprite();
+  const len = 10 * pulse;
   const turn = time * 0.7;
-  for (let a = 0; a < 2; a++) {
-    const dx = Math.cos(turn + (a * Math.PI) / 2) * 10 * pulse;
-    const dy = Math.sin(turn + (a * Math.PI) / 2) * 10 * pulse;
-    const glint = ctx.createLinearGradient(x - dx, y - dy, x + dx, y + dy);
-    glint.addColorStop(0, rgba(COLORS.bone, 0));
-    glint.addColorStop(0.5, rgba(COLORS.bone, 0.5));
-    glint.addColorStop(1, rgba(COLORS.bone, 0));
-    ctx.strokeStyle = glint;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x - dx, y - dy);
-    ctx.lineTo(x + dx, y + dy);
-    ctx.stroke();
-  }
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.drawImage(bar, -len, -1.35, len * 2, 2.7);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(bar, -len, -1.35, len * 2, 2.7);
   ctx.fillStyle = '#fff';
   ctx.beginPath();
-  ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+  ctx.arc(0, 0, 1.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-/** The recent stretch of a track is drawn segment by segment, so it can brighten towards the shot. */
+/** The recent stretch of a track is drawn in smooth bands so it brightens towards the shot. */
 const RECENT = 70;
 
 /**
@@ -105,51 +237,100 @@ export function drawForgedLiveTrail(ctx: CanvasRenderingContext2D, pts: number[]
   const n = pts.length / 2;
   if (n < 2) return;
   const split = ended ? n - 1 : Math.max(1, n - RECENT);
+  const pal = paletteOf(color);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // The old track: a wide soft glow under a thin line, both faint.
-  const old = pts.slice(0, split * 2 + 2);
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = rgba(color, 0.05);
-  ctx.lineWidth = 3.5;
-  strokePolyline(ctx, old, wormholes);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = rgba(color, 0.4);
-  ctx.lineWidth = 1;
-  strokePolyline(ctx, old, wormholes);
+  // The old track: incrementally maintained Path2D so settled segments are never re-walked.
+  const oldEnd = Math.min(pts.length, split * 2 + 2);
+  if (oldEnd >= 4) {
+    if (typeof Path2D === 'undefined') {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = pal.oldGlow;
+      ctx.lineWidth = 3.5;
+      strokePolyline(ctx, pts, wormholes, oldEnd);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = pal.oldLine;
+      ctx.lineWidth = 1;
+      strokePolyline(ctx, pts, wormholes, oldEnd);
+    } else {
+      let cached = oldTrailPaths.get(pts);
+      if (!cached || cached.end > oldEnd || cached.wormholes !== wormholes.length) {
+        cached = { path: new Path2D(), end: 0, wormholes: wormholes.length };
+        oldTrailPaths.set(pts, cached);
+      }
+      if (cached.end < oldEnd) {
+        const p = cached.path;
+        let i = cached.end;
+        if (i === 0) {
+          p.moveTo(pts[0], pts[1]);
+          i = 2;
+        }
+        for (; i < oldEnd; i += 2) {
+          if (isTrailBreak(pts, i, wormholes)) p.moveTo(pts[i], pts[i + 1]);
+          else p.lineTo(pts[i], pts[i + 1]);
+        }
+        cached.end = oldEnd;
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = pal.oldGlow;
+      ctx.lineWidth = 3.5;
+      ctx.stroke(cached.path);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = pal.oldLine;
+      ctx.lineWidth = 1;
+      ctx.stroke(cached.path);
+    }
+  }
   if (ended) {
     ctx.restore();
     return;
   }
-  // The recent track: hotter and thicker the nearer the shot.
+  // The recent track: hotter and thicker the nearer the shot, batched into smooth multi-segment polylines.
   ctx.globalCompositeOperation = 'lighter';
-  for (let k = split; k < n; k++) {
-    if (isTrailBreak(pts, k * 2, wormholes)) continue;
-    const f = (k - split + 1) / (n - split);
-    ctx.strokeStyle = rgba(color, 0.08 + 0.2 * f);
-    ctx.lineWidth = 2 + 2.2 * f;
+  const count = n - split;
+  const bands = Math.min(TRAIL_BANDS, count);
+  for (let b = 0; b < bands; b++) {
+    const k0 = split + Math.floor((b * count) / bands);
+    const k1 = split + Math.floor(((b + 1) * count) / bands);
+    if (k1 <= k0) continue;
+    const f = ((k0 + k1 - 1) * 0.5 - split + 1) / count;
+    const si = Math.min(TRAIL_BANDS - 1, Math.floor(f * TRAIL_BANDS));
     ctx.beginPath();
-    ctx.moveTo(pts[k * 2 - 2], pts[k * 2 - 1]);
-    ctx.lineTo(pts[k * 2], pts[k * 2 + 1]);
+    let started = false;
+    for (let k = k0; k < k1; k++) {
+      const idx = k * 2;
+      if (isTrailBreak(pts, idx, wormholes)) {
+        started = false;
+        continue;
+      }
+      if (!started) {
+        ctx.moveTo(pts[idx - 2], pts[idx - 1]);
+        started = true;
+      }
+      ctx.lineTo(pts[idx], pts[idx + 1]);
+    }
+    if (!started) continue;
+    ctx.strokeStyle = pal.trailOuter[si];
+    ctx.lineWidth = 2 + 2.2 * f;
     ctx.stroke();
-    ctx.strokeStyle = rgba(f > 0.6 ? COLORS.bone : color, 0.3 + 0.6 * f);
+    ctx.strokeStyle = pal.trailInner[si];
     ctx.lineWidth = 0.9 + 0.7 * f;
     ctx.stroke();
   }
   // Pulses: three bright beads that run from the muzzle's end of the glowing stretch to the shot, and start again.
   const span = Math.min(n - 1, RECENT * 2);
+  const bead = pulseBeadSprite(color);
+  const prevAlpha = ctx.globalAlpha;
   for (let p = 0; p < 3; p++) {
     const at = n - 1 - span + ((time * 38 + (p * span) / 3) % span);
     const k = Math.min(n - 1, Math.max(1, Math.floor(at)));
     if (isTrailBreak(pts, k * 2, wormholes)) continue;
     const f = (k - (n - 1 - span)) / span;
-    const bead = ctx.createRadialGradient(pts[k * 2], pts[k * 2 + 1], 0, pts[k * 2], pts[k * 2 + 1], 3);
-    bead.addColorStop(0, rgba(COLORS.bone, 0.75 * f));
-    bead.addColorStop(1, rgba(color, 0));
-    ctx.fillStyle = bead;
-    ctx.fillRect(pts[k * 2] - 3, pts[k * 2 + 1] - 3, 6, 6);
+    ctx.globalAlpha = prevAlpha * f;
+    ctx.drawImage(bead, pts[k * 2] - 3, pts[k * 2 + 1] - 3, 6, 6);
   }
+  ctx.globalAlpha = prevAlpha;
   ctx.restore();
 }
 
@@ -329,26 +510,27 @@ const glowPictures = new Map<string, HTMLCanvasElement>();
  * the rings would each be laid over most of the screen.
  */
 function drawGlow(ctx: CanvasRenderingContext2D, rings: readonly GlowRing[], { R, giant, kind, flare, beat }: { R: number; giant: number; kind: SunKind; flare: number; beat: number }): boolean {
-  const wash = giant > 0.3 ? '#ff5a3c' : `#${kind.wash.split(',').map((c) => Number(c).toString(16).padStart(2, '0')).join('')}`;
-  const all: GlowRing[] = [...rings, { inner: R, outer: R * WASH_REACH, stops: [[0, wash, 0.045 * (1 + flare * 0.9) * beat], [1, wash, 0]] }];
-  const outer = Math.max(...all.map((ring) => ring.outer));
+  const outer = Math.max(R * WASH_REACH, ...rings.map((ring) => ring.outer));
   if (!onScreen(ctx, 0, 0, outer)) return true;
-  const stops: string[] = [];
-  const sum = [0, 0, 0];
-  for (let k = 0; k <= GLOW_STOPS; k++) {
-    // Close together near the ball, where the glow changes fast.
-    const at = (k / GLOW_STOPS) ** 2;
-    sum[0] = sum[1] = sum[2] = 0;
-    for (const ring of all) addRing(sum, ring, at * outer);
-    const a = Math.min(1, Math.max(sum[0], sum[1], sum[2]) / 255);
-    const scale = a > 0 ? 1 / a : 0;
-    stops.push(`rgba(${Math.round(sum[0] * scale)},${Math.round(sum[1] * scale)},${Math.round(sum[2] * scale)},${a.toFixed(3)})`);
-  }
   // A quarter of the pixels it covers, at most: it is all soft light.
   const size = Math.max(128, Math.min(GLOW_LIMIT, Math.ceil(pixelsOf(ctx, outer * 2) / 4 / 64) * 64));
-  const key = `${size}|${stops.join('|')}`;
-  let picture = glowPictures.get(key);
+  // Cheap quantized lookup key avoids 135 hexToRgb parses + 27 string allocations on steady frames.
+  const fastKey = `${size}|${R.toFixed(1)}|${Math.round(giant * 40)}|${kind.wash}|${Math.round(flare * 40)}|${Math.round(beat * 40)}|${rings.length}`;
+  let picture = glowPictures.get(fastKey);
   if (!picture) {
+    const wash = giant > 0.3 ? '#ff5a3c' : `#${kind.wash.split(',').map((c) => Number(c).toString(16).padStart(2, '0')).join('')}`;
+    const all: GlowRing[] = [...rings, { inner: R, outer: R * WASH_REACH, stops: [[0, wash, 0.045 * (1 + flare * 0.9) * beat], [1, wash, 0]] }];
+    const stops: string[] = [];
+    const sum = [0, 0, 0];
+    for (let k = 0; k <= GLOW_STOPS; k++) {
+      // Close together near the ball, where the glow changes fast.
+      const at = (k / GLOW_STOPS) ** 2;
+      sum[0] = sum[1] = sum[2] = 0;
+      for (const ring of all) addRing(sum, ring, at * outer);
+      const a = Math.min(1, Math.max(sum[0], sum[1], sum[2]) / 255);
+      const scale = a > 0 ? 1 / a : 0;
+      stops.push(`rgba(${Math.round(sum[0] * scale)},${Math.round(sum[1] * scale)},${Math.round(sum[2] * scale)},${a.toFixed(3)})`);
+    }
     // The oldest picture's canvas is painted over, so a sun that changes every frame makes no new ones.
     const oldest = glowPictures.size >= 6 ? glowPictures.keys().next().value! : null;
     picture = (oldest && glowPictures.get(oldest)) || document.createElement('canvas');
@@ -360,7 +542,7 @@ function drawGlow(ctx: CanvasRenderingContext2D, rings: readonly GlowRing[], { R
     stops.forEach((color, k) => gradient.addColorStop((k / GLOW_STOPS) ** 2, color));
     g.fillStyle = gradient;
     g.fillRect(0, 0, size, size);
-    glowPictures.set(key, picture);
+    glowPictures.set(fastKey, picture);
   }
   ctx.drawImage(picture, -outer, -outer, outer * 2, outer * 2);
   return true;

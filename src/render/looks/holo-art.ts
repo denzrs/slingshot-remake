@@ -55,53 +55,88 @@ export function glowLine(ctx: CanvasRenderingContext2D, color: string, width: nu
   ctx.globalCompositeOperation = blend;
 }
 
+/** Cached static holo ship body (afterimages, scanned fill, glowing outline, crosshairs, vertex dots), keyed by color. */
+const holoShipSprites = new Map<string, HTMLCanvasElement>();
+const SHIP_SPRITE_W = 128;
+const SHIP_SPRITE_H = 88;
+const SHIP_SPRITE_SCALE = 3;
+const SHIP_SPRITE_OX = 72; // covers x in [-24, +18.6]
+const SHIP_SPRITE_OY = 44; // covers y in [-14.6, +14.6]
+
+function holoShipSprite(color: string): HTMLCanvasElement {
+  let sprite = holoShipSprites.get(color);
+  if (!sprite) {
+    if (holoShipSprites.size > 32) holoShipSprites.clear();
+    sprite = document.createElement('canvas');
+    sprite.width = SHIP_SPRITE_W;
+    sprite.height = SHIP_SPRITE_H;
+    const c = sprite.getContext('2d')!;
+    c.setTransform(SHIP_SPRITE_SCALE, 0, 0, SHIP_SPRITE_SCALE, SHIP_SPRITE_OX, SHIP_SPRITE_OY);
+    c.globalCompositeOperation = 'lighter';
+    c.lineJoin = 'round';
+    for (let g = 3; g >= 1; g--) {
+      c.save();
+      c.translate(-g * 3.2, 0);
+      hullPath(c);
+      c.strokeStyle = rgba(color, 0.13 / g);
+      c.lineWidth = 0.5;
+      c.stroke();
+      c.restore();
+    }
+    hullPath(c);
+    c.fillStyle = rgba(color, 0.14);
+    c.fill();
+    c.save();
+    hullPath(c);
+    c.clip();
+    c.strokeStyle = rgba(color, 0.3);
+    c.lineWidth = 0.35;
+    c.beginPath();
+    for (let y = -12; y < 13; y += 1.6) {
+      c.moveTo(-12, y);
+      c.lineTo(16, y);
+    }
+    c.stroke();
+    c.restore();
+    hullPath(c);
+    glowLine(c, color, 0.9);
+    c.strokeStyle = rgba(color, 0.5);
+    c.lineWidth = 0.5;
+    c.beginPath();
+    c.moveTo(15, 0);
+    c.lineTo(-9, 0);
+    c.moveTo(-2, -5);
+    c.lineTo(-2, 5);
+    c.stroke();
+    c.fillStyle = rgba(COLORS.bone, 0.9);
+    for (const [x, y] of SHIP_HULL) {
+      c.beginPath();
+      c.arc(x, y, 0.7, 0, TAU);
+      c.fill();
+    }
+    holoShipSprites.set(color, sprite);
+  }
+  return sprite;
+}
+
 /** A ship: its outline in its own colour over a scanned fill, a few afterimages behind, a dashed flame. Nose along +x. */
 export function drawHoloShip(ctx: CanvasRenderingContext2D, color: string, time: number, thrust: number, phase: number): void {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.lineJoin = 'round';
-  for (let g = 3; g >= 1; g--) {
-    ctx.save();
-    ctx.translate(-g * 3.2, 0);
-    hullPath(ctx);
-    ctx.strokeStyle = rgba(color, 0.13 / g);
-    ctx.lineWidth = 0.5;
-    ctx.stroke();
-    ctx.restore();
-  }
-  hullPath(ctx);
-  ctx.fillStyle = rgba(color, 0.14);
-  ctx.fill();
+  ctx.drawImage(
+    holoShipSprite(color),
+    -SHIP_SPRITE_OX / SHIP_SPRITE_SCALE,
+    -SHIP_SPRITE_OY / SHIP_SPRITE_SCALE,
+    SHIP_SPRITE_W / SHIP_SPRITE_SCALE,
+    SHIP_SPRITE_H / SHIP_SPRITE_SCALE,
+  );
+  // Moving scan bar inside the hull.
   ctx.save();
   hullPath(ctx);
   ctx.clip();
-  ctx.strokeStyle = rgba(color, 0.3);
-  ctx.lineWidth = 0.35;
-  ctx.beginPath();
-  for (let y = -12; y < 13; y += 1.6) {
-    ctx.moveTo(-12, y);
-    ctx.lineTo(16, y);
-  }
-  ctx.stroke();
   ctx.fillStyle = rgba(COLORS.bone, 0.4);
   ctx.fillRect(-12, ((time * 0.7 + phase) % 1) * 24 - 12, 28, 1.1);
   ctx.restore();
-  hullPath(ctx);
-  glowLine(ctx, color, 0.9);
-  ctx.strokeStyle = rgba(color, 0.5);
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(15, 0);
-  ctx.lineTo(-9, 0);
-  ctx.moveTo(-2, -5);
-  ctx.lineTo(-2, 5);
-  ctx.stroke();
-  ctx.fillStyle = rgba(COLORS.bone, 0.9);
-  for (const [x, y] of SHIP_HULL) {
-    ctx.beginPath();
-    ctx.arc(x, y, 0.7, 0, TAU);
-    ctx.fill();
-  }
   const flick = 0.75 + 0.25 * Math.sin(time * 31 + phase) * Math.sin(time * 17 + phase * 2);
   ctx.strokeStyle = rgba(color, 0.9);
   ctx.lineWidth = 1;
@@ -154,18 +189,23 @@ const GLOBE_ELEVATION = 0.38;
 /** A parallel or a meridian is drawn from this many short segments. */
 const GLOBE_STEPS = 40;
 
+/** How often a holo globe sprite is redrawn (s): at 0.035–0.075 turns/s, 24 Hz moves < 0.25 px per step. */
+const HOLO_PLANET_EVERY = 1 / 24;
+const HOLO_MERIDIAN_STEPS = 24;
+const MERIDIAN_COS = Float32Array.from({ length: HOLO_MERIDIAN_STEPS + 1 }, (_, i) => Math.cos(-Math.PI / 2 + (i / HOLO_MERIDIAN_STEPS) * Math.PI));
+const MERIDIAN_SIN = Float32Array.from({ length: HOLO_MERIDIAN_STEPS + 1 }, (_, i) => Math.sin(-Math.PI / 2 + (i / HOLO_MERIDIAN_STEPS) * Math.PI));
+
 /**
  * A planet as a wireframe globe that really turns: parallels and meridians seen from a little above, the near side
  * bright and the far side faint, the axis tilted and sticking out past the poles, a dotted ring round it. It turns at a
  * pace of its own (a turn takes twenty seconds or so). It sits on a plate-coloured disc, so neither the gravity
- * contours nor the stars run through it. Drawn live, in field units.
+ * contours nor the stars run through it. Cached onto a per-planet sprite updated at 24 Hz (30 Hz while unstable) so
+ * steady frames stamp it in one `drawImage` instead of re-tessellating ~700 segments per planet per frame.
  */
 export function renderHoloPlanet(p: Planet, ps: number): PlanetSprite {
   const R = p.radius;
   const normalColor = planetColor(p);
   const phase = ((p.seed % 97) / 97) * TAU;
-  // Turns per second, either way round, and the axis' lean (radians) from the vertical.
-  // A tidally locked world does not turn, and stands upright: its side towards the light is projected as its face (lava, sea or rock), the far side as ice.
   const face = lockFace(p);
   const locked = face !== null;
   const hotHue = face ? FACE_HUES[face] : LAVA_HUE;
@@ -173,118 +213,164 @@ export function renderHoloPlanet(p: Planet, ps: number): PlanetSprite {
   const spin = locked ? 0 : (0.035 + (((p.seed * 7) % 13) / 13) * 0.04) * (p.seed % 2 ? 1 : -1);
   const tilt = locked ? 0 : (((p.seed * 3) % 11) / 11 - 0.5) * 0.9;
   const { parallels, meridians } = globeLines(p);
+  const parallelCos = Float32Array.from(parallels, (s) => Math.sqrt(1 - s * s));
   const cosE = Math.cos(GLOBE_ELEVATION);
   const sinE = Math.sin(GLOBE_ELEVATION);
+  const reach = Math.max(R * 1.35, R + 8);
+  const spritePx = Math.max(16, Math.ceil(reach * 2 * ps));
+  let cache: HTMLCanvasElement | null = null;
+  let cachedAt = -1;
+  let cachedHits = -1;
+  const stagger = ((p.seed % 7) / 7) * HOLO_PLANET_EVERY;
+
   return {
     size: Math.ceil(R * 2 * ps + 4),
     draw(ctx, x, y, _ps, time, planet = p) {
-      // Read the live planet: cached sprites also serve freshly restored online snapshots.
       const warning = instabilityPulse(planet, time);
-      const signal = warning ? [96 + warning.pulse * 108, 10 + warning.pulse * 18, 22 + warning.pulse * 26] : null;
-      const color = signal ? `#${signal.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}` : normalColor;
-      const lon = phase + time * spin * TAU;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = rgba(COLORS.plate, 0.92);
-      ctx.beginPath();
-      ctx.arc(0, 0, R, 0, TAU);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = rgba(color, 0.07);
-      ctx.fill();
-      if (locked && !signal) {
-        // The side towards the light shows through the plate, round the limb: a melt or sea brightly, bare rock, which only reflects, dimmer.
-        const lx = LIGHT[0] * R;
-        const ly = LIGHT[1] * R;
-        const melt = ctx.createRadialGradient(lx, ly, 0, lx, ly, R * 1.1);
-        melt.addColorStop(0, rgba(hotHue, face === 'rock' ? 0.2 : 0.32));
-        melt.addColorStop(1, rgba(hotHue, 0));
-        ctx.fillStyle = melt;
-        ctx.fill();
-      }
-      ctx.rotate(tilt);
+      const every = warning ? 1 / 30 : HOLO_PLANET_EVERY;
+      const hits = planet.fractures?.length ?? 0;
+      if (!cache || cachedAt < 0 || time < cachedAt || time - cachedAt >= every || hits !== cachedHits) {
+        cachedAt = cachedAt < 0 ? time - stagger : time;
+        cachedHits = hits;
+        cache ??= Object.assign(document.createElement('canvas'), { width: spritePx, height: spritePx });
+        const c = cache.getContext('2d')!;
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, spritePx, spritePx);
+        const k = spritePx / (reach * 2);
+        c.setTransform(k, 0, 0, k, spritePx * 0.5, spritePx * 0.5);
 
-      // A point of the sphere (X right, Y up, Z towards us) on the screen, and how far in front it is.
-      const near = new Path2D();
-      const far = new Path2D();
-      const nearHot = new Path2D();
-      const farHot = new Path2D();
-      const nearLife = new Path2D();
-      let px = 0;
-      let py = 0;
-      let pz = 0;
-      const line = (X: number, Y: number, Z: number, first: boolean): void => {
-        const sx = X * R;
-        const sy = -(Y * cosE - Z * sinE) * R;
-        const sz = Z * cosE + Y * sinE;
-        if (!first) {
-          // Which side of a locked world the segment lies on: towards the light (the screen's y runs down, as LIGHT's does). A wireframe has no shade, so unlike the shaded looks' `LOCK_SUN` its face can stand straight at the light.
-          const towards = ((sx + px) / 2 / R) * LIGHT[0] + ((sy + py) / 2 / R) * LIGHT[1] + ((sz + pz) / 2) * LIGHT[2];
-          const hot = locked && towards > 0;
-          // A band of life runs along the terminator, on the near side only (the far side's lines are too faint to tell green).
-          const life = band && sz + pz > 0 && Math.abs(towards) < 0.18;
-          const path = life ? nearLife : sz + pz > 0 ? (hot ? nearHot : near) : hot ? farHot : far;
-          path.moveTo(px, py);
-          path.lineTo(sx, sy);
-        }
-        px = sx;
-        py = sy;
-        pz = sz;
-      };
-      for (const sinLat of parallels) {
-        const cosLat = Math.sqrt(1 - sinLat * sinLat);
-        for (let i = 0; i <= GLOBE_STEPS; i++) {
-          const a = lon + (i / GLOBE_STEPS) * TAU;
-          line(cosLat * Math.sin(a), sinLat, cosLat * Math.cos(a), i === 0);
-        }
-      }
-      for (let k = 0; k < meridians; k++) {
-        const a = lon + (k / meridians) * TAU;
-        for (let i = 0; i <= 24; i++) {
-          const lat = -Math.PI / 2 + (i / 24) * Math.PI;
-          line(Math.cos(lat) * Math.sin(a), Math.sin(lat), Math.cos(lat) * Math.cos(a), i === 0);
-        }
-      }
-      const cold = locked && !signal ? ICE_HUE : color;
-      const molten = locked && !signal ? hotHue : color;
-      ctx.lineWidth = 0.5;
-      ctx.strokeStyle = rgba(cold, 0.13);
-      ctx.stroke(far);
-      ctx.strokeStyle = rgba(molten, 0.13);
-      ctx.stroke(farHot);
-      ctx.lineWidth = (p.style === 'gas' ? 1 : .7) + (warning ? warning.pulse * .45 : 0);
-      const green = band && !signal ? LIFE_HUE : molten;
-      for (const [path, hue] of [[near, cold], [nearHot, molten], [nearLife, green]] as const) {
-        ctx.strokeStyle = rgba(hue, warning ? .48 + warning.pulse * .42 : .55);
-        ctx.shadowColor = hue; ctx.shadowBlur = warning ? 2 + warning.pulse * 7 : 0;
-        ctx.stroke(path);
-      }
+        const signal = warning ? [96 + warning.pulse * 108, 10 + warning.pulse * 18, 22 + warning.pulse * 26] : null;
+        const color = signal ? `#${signal.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}` : normalColor;
+        const lon = phase + time * spin * TAU;
 
-      // The axis, sticking out past both poles, and the north pole marked.
-      ctx.strokeStyle = rgba(color, 0.5);
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(0, -R * 0.96);
-      ctx.lineTo(0, -R * 1.3);
-      ctx.moveTo(0, R * 0.96);
-      ctx.lineTo(0, R * 1.3);
-      ctx.stroke();
-      ctx.fillStyle = rgba(COLORS.bone, 0.9);
-      ctx.beginPath();
-      ctx.arc(0, -cosE * R, 1.2, 0, TAU);
-      ctx.fill();
+        c.fillStyle = rgba(COLORS.plate, 0.92);
+        c.beginPath();
+        c.arc(0, 0, R, 0, TAU);
+        c.fill();
+        c.globalCompositeOperation = 'lighter';
+        c.fillStyle = rgba(color, 0.07);
+        c.fill();
+        if (locked && !signal) {
+          const lx = LIGHT[0] * R;
+          const ly = LIGHT[1] * R;
+          const melt = c.createRadialGradient(lx, ly, 0, lx, ly, R * 1.1);
+          melt.addColorStop(0, rgba(hotHue, face === 'rock' ? 0.2 : 0.32));
+          melt.addColorStop(1, rgba(hotHue, 0));
+          c.fillStyle = melt;
+          c.fill();
+        }
+        c.save();
+        c.rotate(tilt);
 
-      ctx.beginPath();
-      ctx.arc(0, 0, R, 0, TAU);
-      glowLine(ctx, color, 1.1);
-      ctx.strokeStyle = rgba(color, 0.35);
-      ctx.lineWidth = 0.7;
-      ctx.setLineDash([1.5, 3.5]);
-      ctx.lineDashOffset = -time * 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, R + 4, 0, TAU);
-      ctx.stroke();
-      ctx.restore();
+        const near = new Path2D();
+        const far = new Path2D();
+        const nearHot = locked ? new Path2D() : null;
+        const farHot = locked ? new Path2D() : null;
+        const nearLife = band ? new Path2D() : null;
+        let px = 0;
+        let py = 0;
+        let pz = 0;
+        const inv2R = 0.5 / R;
+        const l0 = LIGHT[0];
+        const l1 = LIGHT[1];
+        const l2 = LIGHT[2];
+
+        const line = (X: number, Y: number, Z: number, first: boolean): void => {
+          const sx = X * R;
+          const sy = -(Y * cosE - Z * sinE) * R;
+          const sz = Z * cosE + Y * sinE;
+          if (!first) {
+            let path: Path2D;
+            if (locked || band) {
+              const towards = (sx + px) * inv2R * l0 + (sy + py) * inv2R * l1 + (sz + pz) * 0.5 * l2;
+              if (band && sz + pz > 0 && Math.abs(towards) < 0.18) path = nearLife!;
+              else if (sz + pz > 0) path = locked && towards > 0 ? nearHot! : near;
+              else path = locked && towards > 0 ? farHot! : far;
+            } else {
+              path = sz + pz > 0 ? near : far;
+            }
+            path.moveTo(px, py);
+            path.lineTo(sx, sy);
+          }
+          px = sx;
+          py = sy;
+          pz = sz;
+        };
+
+        for (let pIdx = 0; pIdx < parallels.length; pIdx++) {
+          const sinLat = parallels[pIdx];
+          const cosLat = parallelCos[pIdx];
+          for (let i = 0; i <= GLOBE_STEPS; i++) {
+            const a = lon + (i / GLOBE_STEPS) * TAU;
+            line(cosLat * Math.sin(a), sinLat, cosLat * Math.cos(a), i === 0);
+          }
+        }
+        for (let m = 0; m < meridians; m++) {
+          const a = lon + (m / meridians) * TAU;
+          const sinA = Math.sin(a);
+          const cosA = Math.cos(a);
+          for (let i = 0; i <= HOLO_MERIDIAN_STEPS; i++) {
+            const cosLat = MERIDIAN_COS[i];
+            line(cosLat * sinA, MERIDIAN_SIN[i], cosLat * cosA, i === 0);
+          }
+        }
+
+        const cold = locked && !signal ? ICE_HUE : color;
+        const molten = locked && !signal ? hotHue : color;
+        c.lineWidth = 0.5;
+        c.strokeStyle = rgba(cold, 0.13);
+        c.stroke(far);
+        if (farHot) {
+          c.strokeStyle = rgba(molten, 0.13);
+          c.stroke(farHot);
+        }
+        c.lineWidth = (p.style === 'gas' ? 1 : 0.7) + (warning ? warning.pulse * 0.45 : 0);
+        const nearAlpha = warning ? 0.48 + warning.pulse * 0.42 : 0.55;
+        const blur = warning ? 2 + warning.pulse * 7 : 0;
+        c.strokeStyle = rgba(cold, nearAlpha);
+        if (blur) { c.shadowColor = cold; c.shadowBlur = blur; }
+        c.stroke(near);
+        if (nearHot) {
+          c.strokeStyle = rgba(molten, nearAlpha);
+          if (blur) { c.shadowColor = molten; c.shadowBlur = blur; }
+          c.stroke(nearHot);
+        }
+        if (nearLife) {
+          const green = !signal ? LIFE_HUE : molten;
+          c.strokeStyle = rgba(green, nearAlpha);
+          if (blur) { c.shadowColor = green; c.shadowBlur = blur; }
+          c.stroke(nearLife);
+        }
+        if (blur) c.shadowBlur = 0;
+
+        // The axis, sticking out past both poles, and the north pole marked.
+        c.strokeStyle = rgba(color, 0.5);
+        c.lineWidth = 0.8;
+        c.beginPath();
+        c.moveTo(0, -R * 0.96);
+        c.lineTo(0, -R * 1.3);
+        c.moveTo(0, R * 0.96);
+        c.lineTo(0, R * 1.3);
+        c.stroke();
+        c.fillStyle = rgba(COLORS.bone, 0.9);
+        c.beginPath();
+        c.arc(0, -cosE * R, 1.2, 0, TAU);
+        c.fill();
+
+        c.beginPath();
+        c.arc(0, 0, R, 0, TAU);
+        glowLine(c, color, 1.1);
+        c.strokeStyle = rgba(color, 0.35);
+        c.lineWidth = 0.7;
+        c.setLineDash([1.5, 3.5]);
+        c.lineDashOffset = -time * 2;
+        c.beginPath();
+        c.arc(0, 0, R + 4, 0, TAU);
+        c.stroke();
+        c.setLineDash([]);
+        c.restore();
+      }
+      ctx.drawImage(cache, x - reach, y - reach, reach * 2, reach * 2);
     },
   };
 }

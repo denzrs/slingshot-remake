@@ -12,52 +12,106 @@ import { drawEngineFlame, hullPath } from '../ship';
  * caller's frame.
  */
 
+const pickupHalos = new Map<string, HTMLCanvasElement>();
+function pickupHaloSprite(color: string): HTMLCanvasElement {
+  let c = pickupHalos.get(color);
+  if (!c) {
+    if (pickupHalos.size > 32) pickupHalos.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 7.5, 64, 64, 64);
+    grad.addColorStop(0, rgba(color, 1));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    pickupHalos.set(color, c);
+  }
+  return c;
+}
+
+const pickupBadges = new Map<string, HTMLCanvasElement>();
+function pickupBadgeSprite(kind: AnyPowerUp, color: string, coin: CanvasImageSource | null, coinSpan: number): HTMLCanvasElement {
+  const key = `${kind}|${color}|${coin ? coinSpan : 0}`;
+  let c = pickupBadges.get(key);
+  if (!c) {
+    if (pickupBadges.size > 64) pickupBadges.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const s = 128 / 46;
+    g.setTransform(s, 0, 0, s, 64, 64);
+    if (coin) {
+      g.drawImage(coin, -coinSpan / 2, -coinSpan / 2, coinSpan, coinSpan);
+    } else {
+      g.fillStyle = rgba(COLORS.plate, 0.55);
+      g.beginPath();
+      g.arc(0, 0, 15, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalCompositeOperation = 'lighter';
+    for (const [width, alpha] of [[7, 0.1], [4, 0.2], [2, 0.95]] as const) {
+      g.strokeStyle = rgba(color, alpha);
+      g.lineWidth = width;
+      g.beginPath();
+      g.arc(0, 0, 15, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.fillStyle = color;
+    for (const [width, alpha] of [[5, 0.14], [3, 0.3], [1.8, 1]] as const) {
+      g.strokeStyle = rgba(width === 1.8 ? COLORS.bone : color, alpha);
+      g.lineWidth = width;
+      drawPowerUpSymbol(g, kind, 0, 0, 8);
+    }
+    pickupBadges.set(key, c);
+  }
+  return c;
+}
+
 /** A power-up lying on the field: a glowing ring with a pulsing halo, a dot circling it and the symbol lit from within. */
 export function drawLightPickup(ctx: CanvasRenderingContext2D, kind: AnyPowerUp, color: string, time: number, pulse: number, coin: CanvasImageSource | null = null, coinSpan = 0): void {
+  const baseAlpha = ctx.globalAlpha;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
-  halo.addColorStop(0, rgba(color, 0.32 + 0.14 * pulse));
-  halo.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(-34, -34, 68, 68);
-  if (coin) {
-    // A rendered coin instead of the dark plate under the ring.
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(coin, -coinSpan / 2, -coinSpan / 2, coinSpan, coinSpan);
-    ctx.globalCompositeOperation = 'lighter';
-  } else {
-    ctx.fillStyle = rgba(COLORS.plate, 0.55);
-    ctx.beginPath();
-    ctx.arc(0, 0, 15, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (const [width, alpha] of [[7, 0.1], [4, 0.2], [2, 0.95]] as const) {
-    ctx.strokeStyle = rgba(color, alpha);
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.arc(0, 0, 15, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  ctx.globalAlpha = baseAlpha * (0.32 + 0.14 * pulse);
+  ctx.drawImage(pickupHaloSprite(color), -34, -34, 68, 68);
+  ctx.globalAlpha = baseAlpha;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(pickupBadgeSprite(kind, color, coin, coinSpan), -23, -23, 46, 46);
+  ctx.globalCompositeOperation = 'lighter';
   const a = time * 1.4;
   ctx.fillStyle = rgba(COLORS.bone, 0.9);
   ctx.beginPath();
   ctx.arc(Math.cos(a) * 15, Math.sin(a) * 15, 1.6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.fillStyle = color;
-  for (const [width, alpha] of [[5, 0.14], [3, 0.3], [1.8, 1]] as const) {
-    ctx.strokeStyle = rgba(width === 1.8 ? COLORS.bone : color, alpha);
-    ctx.lineWidth = width;
-    drawPowerUpSymbol(ctx, kind, 0, 0, 8);
-  }
   ctx.restore();
+}
+
+const selDots = new Map<string, HTMLCanvasElement>();
+function selDotSprite(color: string): HTMLCanvasElement {
+  let c = selDots.get(color);
+  if (!c) {
+    if (selDots.size > 32) selDots.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 24;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(12, 12, 0, 12, 12, 12);
+    grad.addColorStop(0, rgba(color, 0.55));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 24, 24);
+    selDots.set(color, c);
+  }
+  return c;
 }
 
 /** The ship whose turn it is: a ring of dots circling it, each swelling in turn as a wave runs round the ring. */
 export function drawLightSelection(ctx: CanvasRenderingContext2D, color: string, time: number): void {
   const dots = 12;
+  const baseAlpha = ctx.globalAlpha;
+  const sprite = selDotSprite(color);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.strokeStyle = rgba(color, 0.22);
@@ -70,11 +124,9 @@ export function drawLightSelection(ctx: CanvasRenderingContext2D, color: string,
     const swell = 0.5 + 0.5 * Math.sin(time * 2.6 - i * 0.7);
     const x = Math.cos(angle) * (25 + 1.2 * swell);
     const y = Math.sin(angle) * (25 + 1.2 * swell);
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, 5);
-    glow.addColorStop(0, rgba(color, 0.55 * (0.4 + swell)));
-    glow.addColorStop(1, rgba(color, 0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - 5, y - 5, 10, 10);
+    ctx.globalAlpha = baseAlpha * Math.min(1, 0.4 + swell);
+    ctx.drawImage(sprite, x - 5, y - 5, 10, 10);
+    ctx.globalAlpha = baseAlpha;
     ctx.fillStyle = rgba(COLORS.bone, 0.7 + 0.3 * swell);
     ctx.beginPath();
     ctx.arc(x, y, 0.7 + 0.8 * swell, 0, Math.PI * 2);

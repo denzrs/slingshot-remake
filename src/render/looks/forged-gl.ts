@@ -17,6 +17,48 @@ void main() {
   gl_Position = vec4(aAt, 0.0, 1.0);
 }`;
 
+/** Exact WebGL2 GLSL 300 ES equivalent of `render/noise.ts` (`hash` + `noise3` + `fbm`), so GPU-baked maps match CPU bit-for-bit. */
+export const GLSL_NOISE_EXACT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+float hash3(int x, int y, int z, int seed) {
+  uint h = (uint(x) * 374761393u) ^ (uint(y) * 668265263u) ^ (uint(z) * 1440662683u) ^ uint(seed);
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return float(h ^ (h >> 16u)) / 4294967295.0;
+}
+float noise3(vec3 p, int seed) {
+  ivec3 i = ivec3(floor(p));
+  vec3 f = p - vec3(i);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float c000 = hash3(i.x,     i.y,     i.z,     seed);
+  float c100 = hash3(i.x + 1, i.y,     i.z,     seed);
+  float c010 = hash3(i.x,     i.y + 1, i.z,     seed);
+  float c110 = hash3(i.x + 1, i.y + 1, i.z,     seed);
+  float c001 = hash3(i.x,     i.y,     i.z + 1, seed);
+  float c101 = hash3(i.x + 1, i.y,     i.z + 1, seed);
+  float c011 = hash3(i.x,     i.y + 1, i.z + 1, seed);
+  float c111 = hash3(i.x + 1, i.y + 1, i.z + 1, seed);
+  return mix(
+    mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
+    mix(mix(c001, c101, u.x), mix(c011, c111, u.x), u.y),
+    u.z
+  );
+}
+float fbmExact(vec3 p, int seed, int octaves) {
+  float sum = 0.0;
+  float amp = 0.5;
+  float norm = 0.0;
+  for (int i = 0; i < octaves; i++) {
+    sum += amp * noise3(p, seed + i * 1013);
+    norm += amp;
+    amp *= 0.5;
+    p *= 2.03;
+  }
+  return sum / norm;
+}
+`;
+
 /** What every fragment shader starts with: value noise and fractal noise, in the same shape as `render/noise.ts`. */
 export const GLSL_HEAD = `#version 300 es
 precision highp float;
@@ -117,18 +159,22 @@ export class Stage {
   private textures = new Map<string, WebGLTexture>();
   private dynamic = new Map<string, { tex: WebGLTexture; stamp: string; w: number; h: number; channels: number; buf: Uint8Array }>();
   private timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; query: WebGLQuery | null; open: boolean; seconds: number } | null = null;
+  private quadVao: WebGLVertexArrayObject | null = null;
+  private fbo: WebGLFramebuffer | null = null;
 
   constructor() {
-    this.canvas.addEventListener('webglcontextlost', (e) => {
+    this.canvas.addEventListener?.('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
     });
-    this.canvas.addEventListener('webglcontextrestored', () => {
+    this.canvas.addEventListener?.('webglcontextrestored', () => {
       this.lost = false;
       this.generation++;
       this.programs.clear();
       this.textures.clear();
       this.dynamic.clear();
+      this.quadVao = null;
+      this.fbo = null;
       this.prepare();
     });
   }
@@ -157,12 +203,16 @@ export class Stage {
 
   private prepare(): void {
     const gl = this.gl!;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     // One triangle over the whole viewport.
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.quadVao = vao;
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -171,7 +221,8 @@ export class Stage {
     this.timer = ext ? { ext, query: null, open: false, seconds: 0 } : null;
   }
 
-  private compile(fragment: string): Program | null {
+  /** Compiles a custom vertex + fragment program (cached by key). */
+  compileProgram(vertex: string, fragment: string, attribs: readonly string[]): Program | null {
     const gl = this.gl!;
     const shader = (type: number, source: string): WebGLShader | null => {
       const s = gl.createShader(type);
@@ -181,19 +232,23 @@ export class Stage {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error('forged shader:', gl.getShaderInfoLog(s));
       return s;
     };
-    const vs = shader(gl.VERTEX_SHADER, VERTEX);
+    const vs = shader(gl.VERTEX_SHADER, vertex);
     const fs = shader(gl.FRAGMENT_SHADER, fragment);
     const program = gl.createProgram();
     if (!vs || !fs || !program) return null;
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
-    gl.bindAttribLocation(program, 0, 'aAt');
+    attribs.forEach((name, idx) => gl.bindAttribLocation(program, idx, name));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       if (!gl.isContextLost()) console.error('forged shader:', gl.getProgramInfoLog(program));
       return null;
     }
     return { program, uniforms: new Uniforms(gl, program) };
+  }
+
+  private compile(fragment: string): Program | null {
+    return this.compileProgram(VERTEX, fragment, ['aAt']);
   }
 
   /** Runs a fragment shader over the viewport already set. False when it does not compile. */
@@ -206,10 +261,52 @@ export class Stage {
     }
     if (!program) return false;
     this.startTimer();
+    gl.bindVertexArray(this.quadVao);
     gl.useProgram(program.program);
     set(program.uniforms);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
     return true;
+  }
+
+  /** Renders a fragment shader once into a kept R8 texture of size `w` × `h`, avoiding CPU noise loops on first frame. */
+  renderTextureR8(key: string, w: number, h: number, fragment: string, set: (u: Uniforms) => void): WebGLTexture | null {
+    const known = this.textures.get(key);
+    if (known) return known;
+    const gl = this.gl!;
+    const tex = gl.createTexture();
+    if (!tex) return null;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.fbo ??= gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (!ok) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteTexture(tex);
+      return null;
+    }
+    gl.viewport(0, 0, w, h);
+    const ran = this.run(fragment, set);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ran) {
+      gl.deleteTexture(tex);
+      return null;
+    }
+    this.textures.set(key, tex);
+    return tex;
+  }
+
+  /** Marks that custom WebGL2 work is starting in this frame (for the GPU timer). */
+  beginCustom(): void {
+    this.startTimer();
   }
 
   /** A texture made once and kept, by key. */
@@ -350,13 +447,12 @@ let frames = 0;
 const SHRINK_EVERY = 300;
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(64, n)));
 
-/**
- * Paints `fragment` as a sprite `width` × `height` pixels (at most `limit` on its long side, and less while the frame is short
- * of time). Null when it cannot, and the caller draws its own way. The shader's output is premultiplied.
- */
-export function shade(fragment: string, width: number, height: number, limit: number, set: (u: Uniforms, stage: Stage) => void): Shaded | null {
-  const stage = sprites();
-  if (!stage) return null;
+export function spriteStageOf(): Stage | null {
+  return sprites();
+}
+
+/** Ensures the shared stage canvas is at least `w` × `h` and sets the top-left viewport matching `Shaded`. */
+export function prepareStageViewport(stage: Stage, width: number, height: number, limit: number): { w: number; h: number } {
   const gl = stage.context()!;
   const k = Math.min(1, limit / Math.max(width, height, 1)) * detail;
   const w = Math.max(2, Math.ceil(width * k));
@@ -364,13 +460,23 @@ export function shade(fragment: string, width: number, height: number, limit: nu
   const canvas = stage.canvas;
   peakW = Math.max(peakW, w);
   peakH = Math.max(peakH, h);
-  // It grows by powers of two: resizing throws its buffer away.
   if (canvas.width < w || canvas.height < h) {
     canvas.width = Math.max(canvas.width, pow2(w));
     canvas.height = Math.max(canvas.height, pow2(h));
   }
   gl.viewport(0, canvas.height - h, w, h);
-  return stage.run(fragment, (u) => set(u, stage)) ? { canvas, w, h } : null;
+  return { w, h };
+}
+
+/**
+ * Paints `fragment` as a sprite `width` × `height` pixels (at most `limit` on its long side, and less while the frame is short
+ * of time). Null when it cannot, and the caller draws its own way. The shader's output is premultiplied.
+ */
+export function shade(fragment: string, width: number, height: number, limit: number, set: (u: Uniforms, stage: Stage) => void): Shaded | null {
+  const stage = sprites();
+  if (!stage) return null;
+  const { w, h } = prepareStageViewport(stage, width, height, limit);
+  return stage.run(fragment, (u) => set(u, stage)) ? { canvas: stage.canvas, w, h } : null;
 }
 
 /** A shaded picture kept in a canvas of its own between beats. */

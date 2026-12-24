@@ -1,5 +1,6 @@
 import { drawHoloDark, drawHoloDarkAlert } from './holo-dark';
 import { COLORS, PHYSICS } from '../../sim/config';
+import { isTrailBreak } from '../../sim/physics';
 import { rgba } from '../color';
 import { blend } from '../nebula';
 import { strokePolyline } from '../polyline';
@@ -104,6 +105,8 @@ const holoEffects: EffectStyle = {
   sparks: drawHoloShards,
 };
 
+const holoLivePaths = new WeakMap<number[], { path: Path2D; end: number; wormholes: number }>();
+
 const holoParts: Partial<LookPainter> = {
   note: 'A projection on dark glass: thin lines and hexagons, corner brackets, a faint hex lattice round the field and a soft glow.',
   planet: renderHoloPlanet,
@@ -146,11 +149,35 @@ const holoParts: Partial<LookPainter> = {
     if (rank === 0) holoTrailNodes(ctx, points, color, 0.7 * fade);
   },
   liveTrail: (ctx, points, wormholes, color, plasma, _time, ended) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = plasma ? 0.8 : 0.9;
-    ctx.globalAlpha = plasma ? 0.45 : 0.3;
-    strokePolyline(ctx, points, wormholes);
-    ctx.globalAlpha = 1;
+    if (points.length >= 4) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = plasma ? 0.8 : 0.9;
+      ctx.globalAlpha = plasma ? 0.45 : 0.3;
+      if (typeof Path2D === 'undefined') {
+        strokePolyline(ctx, points, wormholes);
+      } else {
+        let cached = holoLivePaths.get(points);
+        if (!cached || cached.end > points.length || cached.wormholes !== wormholes.length) {
+          cached = { path: new Path2D(), end: 0, wormholes: wormholes.length };
+          holoLivePaths.set(points, cached);
+        }
+        if (cached.end < points.length) {
+          const p = cached.path;
+          let i = cached.end;
+          if (i === 0) {
+            p.moveTo(points[0], points[1]);
+            i = 2;
+          }
+          for (; i < points.length; i += 2) {
+            if (isTrailBreak(points, i, wormholes)) p.moveTo(points[i], points[i + 1]);
+            else p.lineTo(points[i], points[i + 1]);
+          }
+          cached.end = points.length;
+        }
+        ctx.stroke(cached.path);
+      }
+      ctx.globalAlpha = 1;
+    }
     if (ended) return;
     if (!plasma) drawHoloPackets(ctx, points, color);
     if (plasma) drawHoloPlasmaTrail(ctx, points, wormholes);
