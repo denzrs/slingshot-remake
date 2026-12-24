@@ -203,6 +203,21 @@ export function drawHoloShipScanned(ctx: CanvasRenderingContext2D, color: string
 /** A shot's track is this many packets long at most, one every `SPACING` units. */
 const PACKETS = 16;
 const SPACING = 9;
+const PACKET_BANDS = 4;
+
+const packetPalettes = new Map<string, string[]>();
+function packetStyles(color: string): string[] {
+  let s = packetPalettes.get(color);
+  if (!s) {
+    if (packetPalettes.size > 32) packetPalettes.clear();
+    s = Array.from({ length: PACKET_BANDS }, (_, b) => {
+      const k = (b + 0.5) / PACKET_BANDS;
+      return rgba(color, 0.9 * (1 - k) ** 1.2);
+    });
+    packetPalettes.set(color, s);
+  }
+  return s;
+}
 
 /**
  * The track of a shot as a stream of data packets: small squares along its flight, turned to the heading, smaller and
@@ -212,9 +227,13 @@ export function drawHoloPackets(ctx: CanvasRenderingContext2D, pts: readonly num
   let count = 0;
   // The first packet sits a little behind the shot's head, so it does not lie on it.
   let carried = 5;
+  const styles = packetStyles(color);
+  const perBand = PACKETS / PACKET_BANDS;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineJoin = 'miter';
+  ctx.lineWidth = 0.9;
+  let openBand = -1;
   for (let i = pts.length - 4; i >= 0 && count < PACKETS; i -= 2) {
     const x1 = pts[i + 2];
     const y1 = pts[i + 3];
@@ -223,27 +242,32 @@ export function drawHoloPackets(ctx: CanvasRenderingContext2D, pts: readonly num
     const len = Math.hypot(dx, dy);
     // A jump between the mouths of a wormhole is no flight: the stream ends there.
     if (len > 60) break;
+    const inv = len > 0 ? 1 / len : 0;
+    const ux = dx * inv;
+    const uy = dy * inv;
     for (; carried < len && count < PACKETS; carried += SPACING) {
-      const f = 1 - carried / (len || 1);
+      const band = (count / perBand) | 0;
+      if (band !== openBand) {
+        if (openBand >= 0) ctx.stroke();
+        ctx.beginPath();
+        ctx.strokeStyle = styles[band];
+        openBand = band;
+      }
+      const f = 1 - carried * inv;
       const x = pts[i] + dx * f;
       const y = pts[i + 1] + dy * f;
-      const k = count / PACKETS;
-      const half = 2.6 - 1.8 * k;
-      const a = Math.atan2(dy, dx);
-      const cos = Math.cos(a) * half;
-      const sin = Math.sin(a) * half;
-      ctx.beginPath();
+      const half = 2.6 - 1.8 * (count / PACKETS);
+      const cos = ux * half;
+      const sin = uy * half;
       ctx.moveTo(x + cos - sin, y + sin + cos);
       ctx.lineTo(x - cos - sin, y - sin + cos);
       ctx.lineTo(x - cos + sin, y - sin - cos);
       ctx.lineTo(x + cos + sin, y + sin - cos);
       ctx.closePath();
-      ctx.strokeStyle = rgba(color, 0.9 * (1 - k) ** 1.2);
-      ctx.lineWidth = 0.9;
-      ctx.stroke();
       count++;
     }
     carried -= len;
   }
+  if (openBand >= 0) ctx.stroke();
   ctx.restore();
 }

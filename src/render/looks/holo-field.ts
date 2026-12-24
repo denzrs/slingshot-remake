@@ -234,19 +234,22 @@ interface Level {
   ctx: CanvasRenderingContext2D;
 }
 /** The glow's work canvases at ¼ and ⅛ of the screen, kept for each size that is drawn. */
-const chains = new Map<string, Level[]>();
+const chains = new Map<string, [Level, Level]>();
 
-function chainFor(w: number, h: number): Level[] {
+function chainFor(w: number, h: number): [Level, Level] {
   const key = `${w}×${h}`;
   let chain = chains.get(key);
   if (!chain) {
     if (chains.size >= 4) chains.clear();
-    chain = [4, 8].map((d) => {
+    const make = (d: number): Level => {
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.ceil(w / d));
       canvas.height = Math.max(1, Math.ceil(h / d));
-      return { canvas, ctx: canvas.getContext('2d')! };
-    });
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'low';
+      return { canvas, ctx };
+    };
+    chain = [make(4), make(8)];
     chains.set(key, chain);
   }
   return chain;
@@ -258,20 +261,22 @@ function shrink(from: CanvasImageSource, to: Level): void {
   to.ctx.globalCompositeOperation = 'source-over';
 }
 
+let holoVignette: { key: string; gradient: CanvasGradient } | null = null;
+
 /**
- * Over the finished field: a soft glow round the bright lines (the picture shrunk, its dull parts dropped, blurred by
- * shrinking and added back) and a light vignette. The flash and the supernova's white-out make the glow wider.
+ * Over the finished field: a soft glow round the bright lines (the picture shrunk in two bilinear steps, its dull parts
+ * dropped at ⅛ resolution, and added back) and a cached light vignette. The flash and the supernova's white-out widen the glow.
  */
 export function holoPost(ctx: CanvasRenderingContext2D, f: FrameInfo): void {
   const main = ctx.canvas;
   const { plate } = f;
   const [c4, c8] = chainFor(main.width, main.height);
   shrink(main, c4);
-  // Squared twice (to the fourth power): only the bright lines stay.
-  c4.ctx.globalCompositeOperation = 'multiply';
-  for (let i = 0; i < 2; i++) c4.ctx.drawImage(c4.canvas, 0, 0);
-  c4.ctx.globalCompositeOperation = 'source-over';
   shrink(c4.canvas, c8);
+  // Squared twice (to the fourth power) at ⅛ resolution: 4× fewer multiply pixels than ¼ while avoiding an 8× single-step mipmap stall on `main`.
+  c8.ctx.globalCompositeOperation = 'multiply';
+  for (let i = 0; i < 2; i++) c8.ctx.drawImage(c8.canvas, 0, 0);
+  c8.ctx.globalCompositeOperation = 'source-over';
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'lighter';
@@ -280,13 +285,17 @@ export function holoPost(ctx: CanvasRenderingContext2D, f: FrameInfo): void {
 
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
-  const cx = plate.x + plate.w / 2;
-  const cy = plate.y + plate.h / 2;
-  const reach = Math.hypot(plate.w, plate.h) * 0.62;
-  const vignette = ctx.createRadialGradient(cx, cy, reach * 0.5, cx, cy, reach);
-  vignette.addColorStop(0, `rgba(${GLASS},0)`);
-  vignette.addColorStop(1, `rgba(${GLASS},0.15)`);
-  ctx.fillStyle = vignette;
+  const vKey = `${main.width}×${main.height}|${plate.x}|${plate.y}|${plate.w}|${plate.h}`;
+  if (holoVignette?.key !== vKey) {
+    const cx = plate.x + plate.w / 2;
+    const cy = plate.y + plate.h / 2;
+    const reach = Math.hypot(plate.w, plate.h) * 0.62;
+    const gradient = ctx.createRadialGradient(cx, cy, reach * 0.5, cx, cy, reach);
+    gradient.addColorStop(0, `rgba(${GLASS},0)`);
+    gradient.addColorStop(1, `rgba(${GLASS},0.15)`);
+    holoVignette = { key: vKey, gradient };
+  }
+  ctx.fillStyle = holoVignette.gradient;
   ctx.fillRect(0, 0, main.width, main.height);
   ctx.restore();
 }

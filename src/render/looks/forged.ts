@@ -66,52 +66,47 @@ function inFrame(m: DOMMatrix, dx: number, dy: number): [number, number] {
  * System, otherwise from the upper left as the planets are lit. A render has its light baked in, turning with the hull;
  * this is how the hull is lit again from where the light really is, however it is turned.
  */
-function lightInFrame(ctx: CanvasRenderingContext2D): [number, number] {
-  const m = ctx.getTransform();
+function lightInFrame(m: DOMMatrix): [number, number] {
   const frame = forgedFrame();
   let dx = LIGHT[0];
   let dy = LIGHT[1];
   const sun = frame?.suns[0];
   if (frame && sun) {
-    const at = frame.field.transformPoint(new DOMPoint(sun.x, sun.y));
-    dx = at.x - m.e;
-    dy = at.y - m.f;
+    const fm = frame.field;
+    dx = fm.a * sun.x + fm.c * sun.y + fm.e - m.e;
+    dy = fm.b * sun.x + fm.d * sun.y + fm.f - m.f;
   }
   return inFrame(m, dx, dy);
 }
 
-/** The planets a ship is close to, with the way each lies in the ship's frame and how strongly it lights the hull (0 → 1): nearer and bigger, stronger. */
-function nearPlanets(ctx: CanvasRenderingContext2D): { dir: [number, number]; tint: string; strength: number }[] {
-  const frame = forgedFrame();
-  if (!frame || !frame.planets.length) return [];
-  const m = ctx.getTransform();
-  const scale = Math.hypot(frame.field.a, frame.field.b);
-  const out: { dir: [number, number]; tint: string; strength: number }[] = [];
-  for (const p of frame.planets) {
-    const at = frame.field.transformPoint(new DOMPoint(p.x, p.y));
-    const dx = at.x - m.e;
-    const dy = at.y - m.f;
-    const gap = Math.hypot(dx, dy) - p.radius * scale;
-    const reach = p.radius * scale * 2.4;
-    const strength = Math.min(1, Math.max(0, 1 - gap / reach)) * 0.55;
-    if (strength > 0.02) out.push({ dir: inFrame(m, dx, dy), tint: p.tint, strength });
-  }
-  return out;
-}
-
 /** The hull, lit again: shaded away from the light, glinting towards it, and rimmed in the player's colour by the engine at the back. */
 function litHull(ctx: CanvasRenderingContext2D, hull: HTMLCanvasElement, color: string): HTMLCanvasElement {
-  const light = stepped(lightInFrame(ctx));
-  const planets = nearPlanets(ctx).map((planet) => {
-    const { dir, step } = stepped(planet.dir);
-    return { dir, step, tint: planet.tint, strength: Math.round(planet.strength * STRENGTH_STEPS) / STRENGTH_STEPS };
-  });
-  const key = `${light.step}|${planets.map((planet) => `${planet.step},${planet.tint},${planet.strength}`).join('|')}`;
-  const id = `${color}|${key}`;
-  const known = lit.get(id);
+  const m = ctx.getTransform();
+  const light = stepped(lightInFrame(m));
+  const frame = forgedFrame();
+  let key = `${color}|${light.step}`;
+  let planets: { dir: [number, number]; tint: string; strength: number }[] | null = null;
+  if (frame && frame.planets.length) {
+    const fm = frame.field;
+    const scale = Math.hypot(fm.a, fm.b);
+    for (const p of frame.planets) {
+      const dx = fm.a * p.x + fm.c * p.y + fm.e - m.e;
+      const dy = fm.b * p.x + fm.d * p.y + fm.f - m.f;
+      const gap = Math.hypot(dx, dy) - p.radius * scale;
+      const reach = p.radius * scale * 2.4;
+      const raw = Math.min(1, Math.max(0, 1 - gap / reach)) * 0.55;
+      if (raw > 0.02) {
+        const s = stepped(inFrame(m, dx, dy));
+        const strength = Math.round(raw * STRENGTH_STEPS) / STRENGTH_STEPS;
+        key += `|${s.step},${p.tint},${strength}`;
+        (planets ??= []).push({ dir: s.dir, tint: p.tint, strength });
+      }
+    }
+  }
+  const known = lit.get(key);
   if (known) {
-    lit.delete(id);
-    lit.set(id, known);
+    lit.delete(key);
+    lit.set(key, known);
     return known;
   }
   let canvas: HTMLCanvasElement;
@@ -122,7 +117,7 @@ function litHull(ctx: CanvasRenderingContext2D, hull: HTMLCanvasElement, color: 
   } else {
     canvas = Object.assign(document.createElement('canvas'), { width: LIT, height: LIT });
   }
-  lit.set(id, canvas);
+  lit.set(key, canvas);
   const c = canvas.getContext('2d')!;
   const [lx, ly] = light.dir;
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -147,16 +142,56 @@ function litHull(ctx: CanvasRenderingContext2D, hull: HTMLCanvasElement, color: 
   c.fillStyle = rim;
   c.fillRect(-SHIP_SPAN, -SHIP_SPAN, SHIP_SPAN * 2, SHIP_SPAN * 2);
   // A planet close by throws its own colour on the side of the hull that faces it.
-  for (const planet of planets) {
-    const [px, py] = planet.dir;
-    const glow = c.createLinearGradient(px * 13, py * 13, -px * 4, -py * 4);
-    glow.addColorStop(0, rgba(planet.tint, planet.strength));
-    glow.addColorStop(1, rgba(planet.tint, 0));
-    c.fillStyle = glow;
-    c.fillRect(-SHIP_SPAN, -SHIP_SPAN, SHIP_SPAN * 2, SHIP_SPAN * 2);
+  if (planets) {
+    for (const planet of planets) {
+      const [px, py] = planet.dir;
+      const glow = c.createLinearGradient(px * 13, py * 13, -px * 4, -py * 4);
+      glow.addColorStop(0, rgba(planet.tint, planet.strength));
+      glow.addColorStop(1, rgba(planet.tint, 0));
+      c.fillStyle = glow;
+      c.fillRect(-SHIP_SPAN, -SHIP_SPAN, SHIP_SPAN * 2, SHIP_SPAN * 2);
+    }
   }
   c.globalCompositeOperation = 'source-over';
   return canvas;
+}
+
+const shipHalos = new Map<string, HTMLCanvasElement>();
+const wingLights = new Map<string, HTMLCanvasElement>();
+
+function shipHaloSprite(color: string): HTMLCanvasElement {
+  let c = shipHalos.get(color);
+  if (!c) {
+    if (shipHalos.size > 32) shipHalos.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 6.4, 64, 64, 64);
+    grad.addColorStop(0, rgba(color, 0.22));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    shipHalos.set(color, c);
+  }
+  return c;
+}
+
+function wingLightSprite(color: string): HTMLCanvasElement {
+  let c = wingLights.get(color);
+  if (!c) {
+    if (wingLights.size > 32) wingLights.clear();
+    c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(16, 16, 0, 16, 16, 14.5);
+    grad.addColorStop(0, rgba(COLORS.bone, 0.95));
+    grad.addColorStop(0.4, rgba(color, 0.7));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 32, 32);
+    wingLights.set(color, c);
+  }
+  return c;
 }
 
 /** A ship: the rendered hull in its player's colour, lit from the field's light, over the engine flame and a halo, wing lights blinking. In the ship's frame, nose along +x. */
@@ -167,26 +202,22 @@ export function drawForgedShip(ctx: CanvasRenderingContext2D, color: string, tim
     return;
   }
   const breathe = 0.85 + 0.15 * Math.sin(time * 2.2 + phase);
+  const baseAlpha = ctx.globalAlpha;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const halo = ctx.createRadialGradient(0, 0, 3, 0, 0, 30);
-  halo.addColorStop(0, rgba(color, 0.22 * breathe));
-  halo.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(-30, -30, 60, 60);
+  ctx.globalAlpha = baseAlpha * breathe;
+  ctx.drawImage(shipHaloSprite(color), -30, -30, 60, 60);
+  ctx.globalAlpha = baseAlpha;
   drawEngineFlame(ctx, color, time, thrust, phase);
   ctx.restore();
   ctx.drawImage(litHull(ctx, hull, color), -SHIP_SPAN / 2, -SHIP_SPAN / 2, SHIP_SPAN, SHIP_SPAN);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  const lamp = wingLightSprite(color);
   for (const side of [-1, 1]) {
     const on = 0.5 + 0.5 * Math.sin(time * 4 + phase + (side > 0 ? 0 : Math.PI));
-    const light = ctx.createRadialGradient(-10.5, side * 10.5, 0, -10.5, side * 10.5, 5);
-    light.addColorStop(0, rgba(COLORS.bone, 0.95 * on));
-    light.addColorStop(0.4, rgba(color, 0.7 * on));
-    light.addColorStop(1, rgba(color, 0));
-    ctx.fillStyle = light;
-    ctx.fillRect(-16, side * 10.5 - 5.5, 11, 11);
+    ctx.globalAlpha = baseAlpha * on;
+    ctx.drawImage(lamp, -16, side * 10.5 - 5.5, 11, 11);
   }
   ctx.restore();
 }
@@ -202,7 +233,7 @@ let droneCanvas: HTMLCanvasElement | null = null;
 
 /** The hull turned by `angle`, shaded away from the field's light and glinting towards it. The shared canvas is only good until the next call. */
 function turnedDrone(ctx: CanvasRenderingContext2D, hull: HTMLCanvasElement, angle: number): HTMLCanvasElement {
-  const [lx, ly] = lightInFrame(ctx);
+  const [lx, ly] = lightInFrame(ctx.getTransform());
   droneCanvas ??= Object.assign(document.createElement('canvas'), { width: DRONE_PX, height: DRONE_PX });
   const c = droneCanvas.getContext('2d')!;
   c.setTransform(1, 0, 0, 1, 0, 0);

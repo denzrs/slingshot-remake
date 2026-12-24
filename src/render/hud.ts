@@ -88,8 +88,10 @@ export class Hud {
   /** Where the aim card stands: the ship it belongs to, its place around the ship, and where it was last drawn. */
   private readoutSlot = { id: -1, slot: 0, x: 0, y: 0, seen: -1 };
   private shipPos: (i: number) => { x: number; y: number } = () => ({ x: 0, y: 0 });
+  /** Cached top HUD (round label, chips, scoreboard / duel / compact blocks) when nothing in it is animating continuously. */
+  private topCache: { key: string; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; cssW: number; cssH: number; dpr: number; chipsBottom: number } | null = null;
 
-  constructor(private readonly ctx: CanvasRenderingContext2D) {}
+  constructor(private ctx: CanvasRenderingContext2D) {}
 
   /** The bet choice under a pointer (CSS pixels on the canvas), if there is one. */
   betHit(x: number, y: number): BetTap | null {
@@ -140,19 +142,8 @@ export class Hud {
     this.drop = duel && view.stage ? DUEL_DROP * this.k : 0;
     // A match with its own overview leaves the top block out: the round label, the twist chips, the scores and the kill feed.
     if (!match.ownHud) {
-      this.chipsBottom = 0;
-      this.drawRoundLabel(match);
-      this.drawTwistChips(match);
-      // Worked out once a frame: the blocks, the cards and their outline all read the same.
       const marks = match.phase === 'aiming' ? match.cardMarks : [];
-      if (duel) {
-        this.drawDuelBlock(match, match.players[0], 'left', marks);
-        this.drawDuelBlock(match, match.players[1], 'right', marks);
-      } else {
-        if (this.compact(match)) this.drawCompact(match, marks);
-        else this.drawScoreboard(match, marks);
-        this.drawKillFeed(match);
-      }
+      this.drawTopBlock(match, view, duel, marks);
     }
     if (match.phase === 'aiming' && focus >= 0 && match.aimVisible(focus)) this.drawReadout(match, match.players[focus], shipPos(focus), opts.aimCardDodge);
     this.drawNotice(match);
@@ -183,6 +174,86 @@ export class Hud {
   }
 
   // ————————————————————————————— Top row —————————————————————————————
+
+  /** Draws the top HUD block, reusing an offscreen bitmap whenever nothing inside it is pulsing or fading. */
+  private drawTopBlock(match: Match, view: View, duel: boolean, marks: Mark[][]): void {
+    const compact = duel ? null : this.compact(match);
+    const paint = () => {
+      this.chipsBottom = 0;
+      this.drawRoundLabel(match);
+      this.drawTwistChips(match);
+      if (duel) {
+        this.drawDuelBlock(match, match.players[0], 'left', marks);
+        this.drawDuelBlock(match, match.players[1], 'right', marks);
+      } else {
+        if (compact) this.drawCompact(match, marks);
+        else this.drawScoreboard(match, marks);
+        this.drawKillFeed(match);
+      }
+    };
+    const sdIn = match instanceof ClassicMatch && match.phase !== 'roundOver' && match.phase !== 'gameOver' ? match.suddenDeathIn : null;
+    const hasActiveKills = !duel && match.killFeed.some((r) => match.clock - r.at < 6);
+    const hasGlitchingChips = !this.calm && anomaliesOf(match.rules).length > 0;
+    const canCache =
+      typeof document !== 'undefined' &&
+      typeof this.ctx.drawImage === 'function' &&
+      sdIn !== 0 &&
+      !hasActiveKills &&
+      !hasGlitchingChips &&
+      view.cssWidth > 0 &&
+      view.cssHeight > 0;
+    if (!canCache) {
+      paint();
+      return;
+    }
+    const { k, field } = this;
+    const compactH = compact ? (compactHeight(compact) + 120) * k : 0;
+    const cssH = Math.min(view.cssHeight, Math.ceil(field.y + Math.max((duel ? 210 : 190) * k, compactH) + this.drop + this.markRowHeight(match) * k));
+    let key = `${view.cssWidth}x${cssH}@${view.dpr}|${field.x.toFixed(1)},${field.y.toFixed(1)},${field.w.toFixed(1)}|${k.toFixed(3)}|${this.drop.toFixed(1)}|${this.portrait ? 1 : 0}|${compact ? 1 : 0}|${match.round}/${match.totalRounds}|${match instanceof HorizonMatch ? match.volleyNo : 0}|${sdIn ?? -1}|${match.phase}|${match.current}|${match.focus}|${match.viewer ?? -1}|${match.powerUps ? 1 : 0}|${match.teamMode ?? ''}|${match.mayhem ? `${match.mayhem.finale ? 1 : 0}:${match.mayhem.twists.join(',')}` : ''}|${match.placing ? 1 : 0}`;
+    for (const p of match.players) {
+      key += `|${p.id}:${p.name}:${p.score}:${p.alive ? 1 : 0}:${p.away ? 1 : 0}:${p.left ? 1 : 0}:${p.powerUp ?? ''}:${p.armed ? 1 : 0}:${p.locked ? 1 : 0}:${p.color}:${p.avatar ?? ''}:${p.badge ?? ''}:${match.canAim(p.id) ? 1 : 0}`;
+      if (duel) key += `:${p.angle.toFixed(1)}:${p.power.toFixed(1)}`;
+    }
+    if (marks.length) {
+      for (let i = 0; i < marks.length; i++) {
+        const ms = marks[i];
+        if (!ms?.length) continue;
+        key += `|m${i}:`;
+        for (const m of ms) key += `${m.kind}${m.points},`;
+      }
+    }
+    const pw = Math.ceil(view.cssWidth * view.dpr);
+    const ph = Math.ceil(cssH * view.dpr);
+    let cache = this.topCache;
+    if (!cache || cache.canvas.width !== pw || cache.canvas.height !== ph) {
+      const canvas = cache?.canvas ?? document.createElement('canvas');
+      canvas.width = pw;
+      canvas.height = ph;
+      cache = { key: '', canvas, ctx: canvas.getContext('2d')!, cssW: view.cssWidth, cssH, dpr: view.dpr, chipsBottom: 0 };
+      this.topCache = cache;
+    }
+    if (cache.key !== key) {
+      cache.key = key;
+      cache.cssW = view.cssWidth;
+      cache.cssH = cssH;
+      cache.dpr = view.dpr;
+      const c = cache.ctx;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, pw, ph);
+      c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      const prev = this.ctx;
+      this.ctx = c;
+      try {
+        paint();
+      } finally {
+        this.ctx = prev;
+      }
+      cache.chipsBottom = this.chipsBottom;
+    } else {
+      this.chipsBottom = cache.chipsBottom;
+    }
+    this.ctx.drawImage(cache.canvas, 0, 0, cache.cssW, cache.cssH);
+  }
 
   private drawRoundLabel(match: Match): void {
     if (match.practice) return;

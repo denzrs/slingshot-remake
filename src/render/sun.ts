@@ -1,7 +1,8 @@
 import type { Planet } from '../sim/physics';
 import { rgba } from './color';
 import { fbm } from './noise';
-import { sunBeat, sunHeat, sunKind, towardsGiant, type SunKind } from './sun-kinds';
+import { renderSunCoronaGl, renderSunPlasmaGl } from './sun-gl';
+import { RAMP_STEPS, sunBeat, sunKind, towardsGiant, type SunKind } from './sun-kinds';
 
 const smooth = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -16,15 +17,46 @@ const PLASMA_STEP = 1 / 24;
 
 interface Plasma {
   canvas: HTMLCanvasElement;
-  img: ImageData;
+  img: ImageData | null;
   at: number;
 }
 const plasmas = new Map<number, Plasma>();
 
+/** Precomputed sphere geometry for the CPU plasma fallback (avoids 14k Math.hypot/sqrt calls every tick). */
+let plasmaGrid: { idx: Int32Array; x: Float32Array; y: Float32Array; z: Float32Array; limb: Float32Array; alpha: Uint8Array; count: number } | null = null;
+function getPlasmaGrid() {
+  if (plasmaGrid) return plasmaGrid;
+  const max = PLASMA * PLASMA;
+  const idx = new Int32Array(max);
+  const gx = new Float32Array(max);
+  const gy = new Float32Array(max);
+  const gz = new Float32Array(max);
+  const limb = new Float32Array(max);
+  const alpha = new Uint8Array(max);
+  let count = 0;
+  for (let py = 0; py < PLASMA; py++) {
+    const y = ((py + 0.5) / PLASMA) * 2 - 1;
+    for (let px = 0; px < PLASMA; px++) {
+      const x = ((px + 0.5) / PLASMA) * 2 - 1;
+      const rr = Math.hypot(x, y);
+      if (rr >= 1) continue;
+      const z = Math.sqrt(1 - rr * rr);
+      idx[count] = (py * PLASMA + px) * 4;
+      gx[count] = x;
+      gy[count] = y;
+      gz[count] = z;
+      limb[count] = 0.5 + 0.5 * Math.sqrt(z);
+      alpha[count] = Math.round(255 * smooth(1, 0.97, rr));
+      count++;
+    }
+  }
+  return (plasmaGrid = { idx, x: gx, y: gy, z: gz, limb, alpha, count });
+}
+
 /**
  * The sun's surface at `time`: gas that flows. One flow field warps another, so the gas folds in on itself and
  * churns; it is hot and bright in the middle of a fold and cool and dark in the seams, and the edge is dimmed and
- * reddened as on a ball seen from outside. It is worked out per pixel, a few times a second, and kept per sun.
+ * reddened as on a ball seen from outside. Rendered on WebGL2 when available (same hash/fbm), falling back to CPU.
  */
 function plasma(seed: number, time: number, giant = 0): HTMLCanvasElement {
   const kind = towardsGiant(sunKind({ seed }), giant);
@@ -33,38 +65,48 @@ function plasma(seed: number, time: number, giant = 0): HTMLCanvasElement {
     if (plasmas.size > 8) plasmas.clear();
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = PLASMA;
-    p = { canvas, img: canvas.getContext('2d')!.createImageData(PLASMA, PLASMA), at: -Infinity };
+    p = { canvas, img: null, at: -Infinity };
     plasmas.set(seed, p);
   }
   if (time >= p.at && time - p.at < PLASMA_STEP) return p.canvas;
   p.at = time;
+  if (renderSunPlasmaGl(p.canvas, PLASMA, seed, time, giant, kind)) return p.canvas;
+  p.img ??= p.canvas.getContext('2d')!.createImageData(PLASMA, PLASMA);
   const t = time * 0.16 * kind.churn;
   const g = kind.grain;
+  const g19 = 1.9 * g;
+  const g28 = 2.8 * g;
+  const giantCool = 1 - 0.62 * giant;
+  const spotThr = 0.6 + 0.08 * (1 - kind.spots);
+  const ramp = kind.ramp;
   const data = p.img.data;
-  for (let py = 0; py < PLASMA; py++) {
-    for (let px = 0; px < PLASMA; px++) {
-      const x = ((px + 0.5) / PLASMA) * 2 - 1;
-      const y = ((py + 0.5) / PLASMA) * 2 - 1;
-      const rr = Math.hypot(x, y);
-      const i = (py * PLASMA + px) * 4;
-      if (rr >= 1) {
-        data[i + 3] = 0;
-        continue;
+  const grid = getPlasmaGrid();
+  for (let k = 0; k < grid.count; k++) {
+    const x = grid.x[k];
+    const y = grid.y[k];
+    const z = grid.z[k];
+    const qx = fbm(x * g19 + t, y * g19, z * g19, seed, 3);
+    const qy = fbm(x * g19, y * g19 + t * 0.8, z * g19 + 4, seed + 7, 3);
+    const f = fbm(x * g28 + qx * 2.6 + 1.7, y * g28 + qy * 2.6 + 9.2, z * g28 + t * 0.6, seed + 13, 3);
+    const spot = kind.spots > 0 ? kind.spots * smooth(spotThr, 0.7, fbm(x * 3.4 - t * 0.25, y * 3.4, z * 3.4 + 7, seed + 21, 3)) : 0;
+    const temp = (0.12 + 1.05 * Math.pow(f, 1.4)) * grid.limb[k] * giantCool * (1 - 0.5 * spot);
+    const tx = temp <= 0 ? 0 : temp >= 1 ? 1 : temp;
+    let r0 = ramp[4][0], g0 = ramp[4][1], b0 = ramp[4][2];
+    for (let s = 1; s < RAMP_STEPS.length; s++) {
+      if (tx <= RAMP_STEPS[s]) {
+        const frac = (tx - RAMP_STEPS[s - 1]) / (RAMP_STEPS[s] - RAMP_STEPS[s - 1]);
+        const a = ramp[s - 1], b = ramp[s];
+        r0 = a[0] + (b[0] - a[0]) * frac;
+        g0 = a[1] + (b[1] - a[1]) * frac;
+        b0 = a[2] + (b[2] - a[2]) * frac;
+        break;
       }
-      const z = Math.sqrt(1 - rr * rr);
-      const qx = fbm(x * 1.9 * g + t, y * 1.9 * g, z * 1.9 * g, seed, 3);
-      const qy = fbm(x * 1.9 * g, y * 1.9 * g + t * 0.8, z * 1.9 * g + 4, seed + 7, 3);
-      const f = fbm(x * 2.8 * g + qx * 2.6 + 1.7, y * 2.8 * g + qy * 2.6 + 9.2, z * 2.8 * g + t * 0.6, seed + 13, 3);
-      // Dark spots, drifting slowly: a red dwarf is freckled with them.
-      const spot = kind.spots > 0 ? kind.spots * smooth(0.6 + 0.08 * (1 - kind.spots), 0.7, fbm(x * 3.4 - t * 0.25, y * 3.4, z * 3.4 + 7, seed + 21, 3)) : 0;
-      // A red giant is a cooler sun: its whole ramp slides down towards ember red.
-      const temp = (0.12 + 1.05 * Math.pow(f, 1.4)) * (0.5 + 0.5 * Math.pow(z, 0.5)) * (1 - 0.62 * giant) * (1 - 0.5 * spot);
-      const [r, gr, b] = sunHeat(kind, temp);
-      data[i] = r;
-      data[i + 1] = gr;
-      data[i + 2] = b;
-      data[i + 3] = 255 * smooth(1, 0.97, rr);
     }
+    const i = grid.idx[k];
+    data[i] = r0;
+    data[i + 1] = g0;
+    data[i + 2] = b0;
+    data[i + 3] = grid.alpha[k];
   }
   p.canvas.getContext('2d')!.putImageData(p.img, 0, 0);
   return p.canvas;
@@ -79,9 +121,11 @@ const CORONA_TEX = 400;
  * bend a little with the distance, from a noise on the angle. White-gold at the surface, orange, then deep red.
  */
 function makeCorona(seed: number, giant: number): HTMLCanvasElement {
-  const [near, far] = towardsGiant(sunKind({ seed }), giant).corona;
+  const kind = towardsGiant(sunKind({ seed }), giant);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = CORONA_TEX;
+  if (renderSunCoronaGl(canvas, CORONA_TEX, CORONA_REACH, seed, kind)) return canvas;
+  const [near, far] = kind.corona;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(CORONA_TEX, CORONA_TEX);
   for (let py = 0; py < CORONA_TEX; py++) {

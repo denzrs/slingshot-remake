@@ -1,7 +1,7 @@
 import { createRng } from '../../sim/rng';
 import { fbm } from '../noise';
 import { smoothstep } from '../planet-common';
-import { closeShaderFrame, setShaderDetail } from './forged-gl';
+import { closeShaderFrame, GLSL_NOISE_EXACT, place, setShaderDetail, shade } from './forged-gl';
 import type { FrameInfo } from './painter';
 
 /**
@@ -35,10 +35,58 @@ export const forgedFrame = (): FrameInfo | null => current;
 /** One pixel of the nebula's map covers this many CSS pixels. */
 const CELL = 5;
 
-/** The nebula and the dust lanes across it, painted once onto the backdrop (CSS pixels). */
+const NEBULA_BACKDROP_SHADER = `${GLSL_NOISE_EXACT}
+uniform int uMode;
+uniform vec2 uGrid;
+void main() {
+  // Match CPU loop: x = floor(vUv.x * gw), nx = (x / gw) * 3.2
+  vec2 cell = floor(vUv * uGrid);
+  float nx = (cell.x / uGrid.x) * 3.2;
+  float ny = (cell.y / uGrid.y) * 2.4;
+  float wx = fbmExact(vec3(nx * 0.8 + 11.0, ny * 0.8, 0.5), 7, 3);
+  float wy = fbmExact(vec3(nx * 0.8, ny * 0.8 + 23.0, 1.5), 9, 3);
+  float density = fbmExact(vec3(nx + wx * 1.6, ny + wy * 1.6, 3.1), 21, 5);
+  float dust = fbmExact(vec3(nx * 1.7 + 40.0, ny * 1.7, 8.2), 33, 4);
+  float cloud = smoothstep(0.46, 0.78, density);
+  if (uMode == 0) {
+    float hue = fbmExact(vec3(nx * 0.6 + 90.0, ny * 0.6, 5.5), 55, 2);
+    float t = smoothstep(0.35, 0.65, hue);
+    vec3 col = t < 0.5
+      ? vec3(40.0 + 140.0 * t, 150.0 - 80.0 * t * 2.0, 190.0 + 10.0 * t * 2.0) / 255.0
+      : vec3(110.0 + 80.0 * (t - 0.5) * 2.0, 70.0, 200.0 - 50.0 * (t - 0.5) * 2.0) / 255.0;
+    float a = cloud * 0.26 * (0.6 + 0.4 * dust);
+    outColor = vec4(col * a, a);
+  } else {
+    float a = smoothstep(0.58, 0.78, dust) * cloud * 0.35;
+    outColor = vec4(vec3(5.0, 10.0, 24.0) / 255.0 * a, a);
+  }
+}`;
+
+/** The nebula and the dust lanes across it, painted once onto the backdrop (CSS pixels). Uses WebGL2 when available to avoid ~60–240ms CPU noise on startup. */
 export function paintNebula(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   const gw = Math.ceil(w / CELL);
   const gh = Math.ceil(h / CELL);
+  const glGlow = shade(NEBULA_BACKDROP_SHADER, gw, gh, Math.max(gw, gh), (u) => {
+    u.i('uMode', 0);
+    u.v2('uGrid', gw, gh);
+  });
+  if (glGlow) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalCompositeOperation = 'lighter';
+    place(ctx, glGlow, 0, 0, gw * CELL, gh * CELL);
+    const glLanes = shade(NEBULA_BACKDROP_SHADER, gw, gh, Math.max(gw, gh), (u) => {
+      u.i('uMode', 1);
+      u.v2('uGrid', gw, gh);
+    });
+    if (glLanes) {
+      ctx.globalCompositeOperation = 'source-over';
+      place(ctx, glLanes, 0, 0, gw * CELL, gh * CELL);
+    }
+    ctx.restore();
+    return;
+  }
   const glow = new ImageData(gw, gh);
   const lanes = new ImageData(gw, gh);
   for (let y = 0; y < gh; y++) {
@@ -65,7 +113,7 @@ export function paintNebula(ctx: CanvasRenderingContext2D, w: number, h: number)
       lanes.data[i + 3] = 255 * smoothstep(0.58, 0.78, dust) * cloud * 0.35;
     }
   }
-  const layer = (data: ImageData): HTMLCanvasElement => {
+  const layerCanvas = (data: ImageData): HTMLCanvasElement => {
     const canvas = document.createElement('canvas');
     canvas.width = gw;
     canvas.height = gh;
@@ -76,91 +124,84 @@ export function paintNebula(ctx: CanvasRenderingContext2D, w: number, h: number)
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.globalCompositeOperation = 'lighter';
-  ctx.drawImage(layer(glow), 0, 0, gw * CELL, gh * CELL);
+  ctx.drawImage(layerCanvas(glow), 0, 0, gw * CELL, gh * CELL);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(layer(lanes), 0, 0, gw * CELL, gh * CELL);
+  ctx.drawImage(layerCanvas(lanes), 0, 0, gw * CELL, gh * CELL);
   ctx.restore();
 }
 
 // -------------------------------------------------------------------- sky ----
 
 const TILE = 512;
+/** 2×2 wrapped star tiles baked into one 1024×1024 sheet so the full plate takes ~6 `drawImage` calls per layer instead of ~440. */
+const SHEET = TILE * 2;
 
-/** A star: its own little picture, and where its middle lies in the tile. */
-interface Speck {
-  sprite: HTMLCanvasElement;
-  x: number;
-  y: number;
-}
-
-/**
- * Each layer is a tile of specks repeated over the plate. The specks are drawn one by one rather than the tile filled in
- * as a pattern: the tile is nearly all empty, and a pattern has every pixel of the plate
- * sampled from it, which a canvas drawn without a GPU (Firefox on many machines) paid for with most of its frame.
- */
 interface Tiles {
   dpr: number;
-  farA: Speck[];
-  farB: Speck[];
+  farA: HTMLCanvasElement;
+  farB: HTMLCanvasElement;
 }
 let tiles: Tiles | null = null;
 
-/** A speck's picture, `reach` pixels out from its middle each way; `draw` paints it round (0, 0). */
-function speck(reach: number, x: number, y: number, draw: (c: CanvasRenderingContext2D) => void): Speck {
-  const sprite = document.createElement('canvas');
-  sprite.width = sprite.height = Math.ceil(reach) * 2 + 2;
-  const c = sprite.getContext('2d')!;
-  c.translate(sprite.width / 2, sprite.height / 2);
-  draw(c);
-  return { sprite, x, y };
-}
-
-function buildTiles(dpr: number): Tiles {
-  const stars = (count: number, seed: number): Speck[] => {
-    const rng = createRng(seed);
-    return Array.from({ length: count }, () => {
-      const x = rng() * TILE;
-      const y = rng() * TILE;
-      const m = rng() ** 2;
-      const r = (0.5 + m * 0.9) * dpr;
-      const warm = rng();
-      const [cr, cg, cb] = warm < 0.2 ? [255, 214, 160] : warm < 0.45 ? [170, 210, 255] : [232, 236, 248];
-      return speck(m > 0.75 ? r * 5 : r, x, y, (c) => {
+function buildStarSheet(dpr: number, count: number, seed: number): HTMLCanvasElement {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = TILE;
+  const c = tile.getContext('2d')!;
+  c.globalCompositeOperation = 'lighter';
+  const rng = createRng(seed);
+  for (let i = 0; i < count; i++) {
+    const x = rng() * TILE;
+    const y = rng() * TILE;
+    const m = rng() ** 2;
+    const r = (0.5 + m * 0.9) * dpr;
+    const warm = rng();
+    const [cr, cg, cb] = warm < 0.2 ? [255, 214, 160] : warm < 0.45 ? [170, 210, 255] : [232, 236, 248];
+    const reach = m > 0.75 ? r * 5 : r + 1;
+    // Wrap any star whose halo crosses the 512px tile boundary so tiling is completely seamless.
+    for (const ox of [-TILE, 0, TILE]) {
+      const sx = x + ox;
+      if (sx + reach < 0 || sx - reach > TILE) continue;
+      for (const oy of [-TILE, 0, TILE]) {
+        const sy = y + oy;
+        if (sy + reach < 0 || sy - reach > TILE) continue;
         if (m > 0.75) {
-          const halo = c.createRadialGradient(0, 0, 0, 0, 0, r * 5);
+          const halo = c.createRadialGradient(sx, sy, 0, sx, sy, r * 5);
           halo.addColorStop(0, `rgba(${cr},${cg},${cb},0.16)`);
           halo.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
           c.fillStyle = halo;
-          c.fillRect(-r * 5, -r * 5, r * 10, r * 10);
+          c.fillRect(sx - r * 5, sy - r * 5, r * 10, r * 10);
         }
         c.fillStyle = `rgba(${cr},${cg},${cb},${0.45 + m * 0.5})`;
         c.beginPath();
-        c.arc(0, 0, r, 0, Math.PI * 2);
+        c.arc(sx, sy, r, 0, Math.PI * 2);
         c.fill();
-      });
-    });
-  };
-  return { dpr, farA: stars(26, 0xf0a1), farB: stars(26, 0xf0b2) };
+      }
+    }
+  }
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = SHEET;
+  const sc = sheet.getContext('2d')!;
+  sc.drawImage(tile, 0, 0);
+  sc.drawImage(tile, TILE, 0);
+  sc.drawImage(tile, 0, TILE);
+  sc.drawImage(tile, TILE, TILE);
+  return sheet;
 }
 
-function layer(ctx: CanvasRenderingContext2D, specks: readonly Speck[], f: FrameInfo, alpha: number): void {
+function buildTiles(dpr: number): Tiles {
+  return { dpr, farA: buildStarSheet(dpr, 26, 0xf0a1), farB: buildStarSheet(dpr, 26, 0xf0b2) };
+}
+
+function layer(ctx: CanvasRenderingContext2D, sheet: HTMLCanvasElement, f: FrameInfo, alpha: number): void {
   const { x: px, y: py, w, h } = f.plate;
   ctx.globalAlpha = alpha;
-  // Every copy of the tile that reaches the plate, starting a tile early for the specks that hang over its edge. A close-up
-  // of a field view has a plate far larger than its canvas: only what is on the canvas is walked.
   const x0 = Math.max(px, 0);
   const y0 = Math.max(py, 0);
   const x1 = Math.min(px + w, f.width);
   const y1 = Math.min(py + h, f.height);
-  for (let ty = (Math.floor(y0 / TILE) - 1) * TILE; ty < y1; ty += TILE) {
-    for (let tx = (Math.floor(x0 / TILE) - 1) * TILE; tx < x1; tx += TILE) {
-      for (const s of specks) {
-        const half = s.sprite.width / 2;
-        const x = tx + s.x;
-        const y = ty + s.y;
-        if (x + half < px || x - half > px + w || y + half < py || y - half > py + h) continue;
-        ctx.drawImage(s.sprite, x - half, y - half);
-      }
+  for (let ty = Math.floor(y0 / SHEET) * SHEET; ty < y1; ty += SHEET) {
+    for (let tx = Math.floor(x0 / SHEET) * SHEET; tx < x1; tx += SHEET) {
+      ctx.drawImage(sheet, tx, ty);
     }
   }
 }
