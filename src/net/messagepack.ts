@@ -1,5 +1,5 @@
 import { isPowerUp } from '../sim/powerups';
-import { BONUS_KINDS, FIELD_MAX, isFieldSize, KILL_SOURCES, seatLimit, SUDDEN_DEATH_KINDS } from '../sim/config';
+import { BONUS_KINDS, FIELD_MAX, isFieldSize, KILL_SOURCES, SEAT_CEILING, SUDDEN_DEATH_KINDS } from '../sim/config';
 import { Packr, Unpackr } from 'msgpackr';
 import type { StatePatch } from './netsync';
 import { isExtraBonusName, MAX_EXTRA_BONUSES } from '../game/bonuses';
@@ -180,8 +180,8 @@ function isGameEvent(value: unknown): boolean {
     case 'suddenDeath':
       return (SUDDEN_DEATH_KINDS as readonly unknown[]).includes(event.kind);
     case 'supernova':
-      // Each ship sets off a blast of its own on screen and in the speakers: no more of them than a room seats.
-      return onField(event.x, event.y) && Array.isArray(event.ships) && event.ships.length <= seatLimit() && event.ships.every((ship) => record(ship)
+      // Each ship sets off a blast of its own on screen and in the speakers: no more of them than any room seats (the host's room may seat more than this build opens).
+      return onField(event.x, event.y) && Array.isArray(event.ships) && event.ships.length <= SEAT_CEILING && event.ships.every((ship) => record(ship)
         && Number.isSafeInteger(ship.ship) && (ship.ship as number) >= 0
         && onField(ship.x, ship.y) && typeof ship.angle === 'number' && Number.isFinite(ship.angle))
         && Array.isArray(event.planets) && event.planets.length <= NOVA_PLANETS && event.planets.every((planet) => record(planet) && typeof planet.color === 'string'

@@ -5,7 +5,7 @@ import type { RoomColor, RoomSymbol, RoomVisibility } from '../../data/roomLook'
 import type { RoomRules } from '../../data/roomRules';
 import { DEFAULT_SERVER, type MultiplayerSession } from '../../net/multiplayer';
 import type { NetworkCpuLevel, RoomMode } from '../../net/net';
-import { GALLERY, seatLimit } from '../../sim/config';
+import { GALLERY, SEAT_CEILING } from '../../sim/config';
 import { isAnyGameMode, type AnyGameMode } from '../../sim/modes';
 import { roomCan, startHints, type OnlineCan } from './room-actions';
 import { tableNotes } from './table-note';
@@ -189,7 +189,7 @@ export function describeRooms(from: MultiplayerSession | null = session): Online
   if (!from) return [];
   return (from.rooms ?? []).map((room) => {
     const known = isAnyGameMode(room.gameMode);
-    const fits = room.maxPlayers <= seatLimit();
+    const fits = room.maxPlayers <= SEAT_CEILING;
     const waiting = room.status === 'waiting';
     const yours = from.room?.id === room.id;
     return {

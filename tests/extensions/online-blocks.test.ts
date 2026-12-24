@@ -221,6 +221,30 @@ describe('the names a page can rely on', () => {
   /** The names a block draws, in the states a page meets it in. */
   const drawn = (block: { el: object }) => new Set(walk(block.el).map(partName).filter(Boolean));
 
+  it('joins and watches a room of ten from the list, and keeps one past the ceiling closed', async () => {
+    await session.connect(DEFAULT_SERVER);
+    const list = roomListBlock(app);
+    const listed = (maxPlayers: number) => ({ id: 'K7QX', name: 'Ada', host: 'Ada', number: 1, symbol: 'planet', color: '#ff8660', mode: 'ffa', gameMode: 'classic', mayhem: 0, players: 7, cpus: 0, maxPlayers, locked: false, status: 'waiting', spectators: 0 });
+    const show = (maxPlayers: number) => relay.say({ type: 'lobby_update', rooms: [listed(maxPlayers)], maxSeats: 10 } as ServerMessage);
+    const buttons = () => ['room-join', 'room-watch'].map((name) => part(list.el, name) as FakeElement & { disabled: boolean });
+
+    show(11);
+    expect(buttons().map((b) => b.disabled)).toEqual([true, true]);
+
+    show(10);
+    const [join, watch] = buttons();
+    expect([join.disabled, watch.disabled]).toEqual([false, false]);
+    click(join);
+    await vi.waitFor(() => expect(relay.of('join_room')).toHaveLength(1));
+    click(watch);
+    await vi.waitFor(() => expect(relay.of('join_room')).toHaveLength(2));
+    const [joined, watched] = relay.of('join_room');
+    expect(joined).toMatchObject({ roomId: 'K7QX' });
+    expect(joined.spectate).toBeFalsy();
+    expect(watched).toMatchObject({ roomId: 'K7QX', spectate: true });
+    list.dispose();
+  });
+
   it('every data-part a part lists is drawn by it', async () => {
     // Out of a room, not connected, then connected: the blocks of the lobby's pages.
     const lobby = {

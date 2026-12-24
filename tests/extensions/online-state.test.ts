@@ -82,7 +82,14 @@ describe('the list of open rooms', () => {
     expect(onlineRooms()[0].name).toBe('First');
   });
 
-  it('lets a person take the seat of a CPU in a full room, and not a seat of a room laid out for more ships than the build holds', async () => {
+  it('opens a room of ten to joining and watching, though the build opens rooms of six at the most', async () => {
+    await session.connect('ws://relay.example:8080');
+    transport.say({ type: 'lobby_update', rooms: [listing({ maxPlayers: 10 })], maxSeats: 10 });
+    expect(onlineRooms()[0]).toMatchObject({ maxPlayers: 10, joinable: true, watchable: true });
+    expect(session.seatLimit).toBe(6);
+  });
+
+  it('lets a person take the seat of a CPU in a full room, and not a seat of a room laid out for more ships than any build holds', async () => {
     await session.connect('ws://relay.example:8080');
     transport.say({ type: 'lobby_update', rooms: [listing({ players: 4, cpus: 1 }), listing({ id: 'r2', players: 4, cpus: 0 }), listing({ id: 'r3', maxPlayers: 99 })] });
     expect(onlineRooms().map((room) => room.joinable)).toEqual([true, false, false]);

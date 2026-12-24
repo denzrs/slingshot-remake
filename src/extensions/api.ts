@@ -45,8 +45,9 @@ export { parseSector, serializeSector } from '../sim/sector-file';
 
 // What the player has set (and which seats and teams that makes), the colours of seats and teams, and the language.
 export { activeSeats, seatTeamsFor, type Settings } from '../data/settings';
-// How many ships a match and a room hold: `seatLimit()` is six unless the build that embeds the game raised it with `setSeatLimit(n)` before the game
-// started (at most ten). Online, a room has the smaller of this and what its relay allows. A list of seats you lay out is that long.
+// How many ships this build sets up: `seatLimit()` is six unless the build that embeds the game raised it with `setSeatLimit(n)` before the game
+// started (at most ten). A list of seats you lay out is that long. A room this build opens has the smaller of this and what its relay allows. A room
+// somebody else opened may have more, up to ten, and is joined and watched all the same: take a match's number of ships from the match.
 export { seatLimit, setSeatLimit } from '../sim/config';
 export { choosePalette, seatColor, teamColor } from '../data/palette';
 export { extensionStore } from '../data/extension-store';

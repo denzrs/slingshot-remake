@@ -77,16 +77,36 @@ describe('how many seats a client offers', () => {
     expect(createRoomOptions(prefs, 'Ada', 'Room', '', 8).maxPlayers).toBe(8);
   });
 
-  it('leaves a room with more seats than the build holds', () => {
+  const room = (maxPlayers: number) => ({ id: 'AB12', name: 'Room', mode: 'ffa', gameMode: 'classic', maxPlayers, players: [], status: 'waiting' }) as unknown as Extract<ServerMessage, { type: 'room_update' }>['room'];
+
+  it('stays in a room of more seats than the build opens, up to the ceiling', () => {
     const transport = fakeTransport();
     const s = session(transport);
-    const room = (maxPlayers: number) => ({ id: 'AB12', name: 'Room', mode: 'ffa', gameMode: 'classic', maxPlayers, players: [], status: 'waiting' }) as unknown as Extract<ServerMessage, { type: 'room_update' }>['room'];
+    transport.say({ type: 'room_update', room: room(SEAT_CEILING), you: { playerId: 0, host: false } });
+    expect(s.room?.maxPlayers).toBe(10);
+    expect(s.notice).toBeNull();
+    expect(transport.sent).toEqual([]);
+  });
+
+  it('leaves a room with more seats than any build holds', () => {
+    const transport = fakeTransport();
+    const s = session(transport);
     transport.say({ type: 'room_update', room: room(6), you: { playerId: 0, host: false } });
     expect(s.room?.maxPlayers).toBe(6);
-    transport.say({ type: 'room_update', room: room(8), you: { playerId: 0, host: false } });
+    transport.say({ type: 'room_update', room: room(SEAT_CEILING + 1), you: { playerId: 0, host: false } });
     expect(s.room).toBeNull();
     expect(s.notice).toContain('more seats');
     expect(transport.sent).toContainEqual({ type: 'leave_room' });
+  });
+
+  it('opens a room of six at the most on a relay that seats ten, also from inside a room of ten', () => {
+    const transport = fakeTransport();
+    const s = session(transport);
+    transport.say({ type: 'lobby_update', rooms: [], maxSeats: SEAT_CEILING });
+    transport.say({ type: 'room_update', room: room(SEAT_CEILING), you: { playerId: 0, host: false } });
+    expect(s.seatLimit).toBe(DEFAULT_SEATS);
+    const prefs = { ...loadLobbyPrefs('ws://x'), capacity: SEAT_CEILING };
+    expect(createRoomOptions(prefs, 'Ada', 'Room', '', s.seatLimit).maxPlayers).toBe(DEFAULT_SEATS);
   });
 });
 

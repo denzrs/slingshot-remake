@@ -1,4 +1,4 @@
-import { GALLERY, seatLimit } from '../../sim/config';
+import { GALLERY, SEAT_CEILING } from '../../sim/config';
 import { relayText, t } from '../../platform/i18n';
 import type { LobbyPrefs } from '../../data/lobbyPrefs';
 import type { MultiplayerSession } from '../../net/multiplayer';
@@ -65,8 +65,8 @@ export function createRoomList({ app, session, prefs, lock = null, filter = null
   const roomRow = (room: LobbyRoom) => {
     // A room whose seats are CPUs still has room for a person: the newest CPU gives its seat up.
     const full = room.players >= room.maxPlayers && room.cpus === 0;
-    // Laid out for more ships than this build holds (`seatLimit`): it can neither be joined nor watched.
-    const tooBig = room.maxPlayers > seatLimit();
+    // Laid out for more ships than any build holds (`SEAT_CEILING`): it can neither be joined nor watched. The build's own limit is for the rooms it opens.
+    const tooBig = room.maxPlayers > SEAT_CEILING;
     // A game under way has no seat to take, but anybody may watch it from the stands.
     const running = room.status === 'playing';
     // A mode of an extension this build does not have: the room can neither be joined nor watched (the relay would turn the attempt away).

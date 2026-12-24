@@ -161,7 +161,8 @@ export function waitForSession(session: MultiplayerSession, predicate: () => boo
   return promise;
 }
 
-export function createRelayHarness(dbPrefix = 'slingshot') {
+/** `extraEnv` sets what an operator would, such as `MAX_SEATS`. */
+export function createRelayHarness(dbPrefix = 'slingshot', extraEnv: Record<string, string> = {}) {
   const activeTransports = new Set<RustTransport>();
   let serverProcess: ChildProcess;
   let serverUrl = '';
@@ -188,6 +189,7 @@ export function createRelayHarness(dbPrefix = 'slingshot') {
         DB_REQUESTS_PER_MINUTE: '1000000',
         DATABASE: join(tmpdir(), `${dbPrefix}-${port}.db`),
         RUST_LOG: process.env.RUST_LOG ?? 'info',
+        ...extraEnv,
       },
       stdio: process.env.RELAY_LOG ? 'inherit' : 'ignore',
     });
