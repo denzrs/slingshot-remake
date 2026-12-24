@@ -759,8 +759,8 @@ export class MultiplayerSession {
         console.warn(`The relay did not take the pass (${message.reason})`);
         break;
       case 'room_update':
-        // A room laid out for more ships than this build holds cannot be shown or played here (the lobby does not offer it; a code or an invite can still lead to it).
-        if (message.room.maxPlayers > seatLimit()) {
+        // Any room up to the ceiling is shown and played here, whatever this build's own limit (`seatLimit` is for the rooms it opens). One past it cannot be: the lobby does not offer it, a code or an invite can still lead to it.
+        if (message.room.maxPlayers > SEAT_CEILING) {
           this.leaveRoom();
           this.notice = ROOM_TOO_BIG;
           this.emit();

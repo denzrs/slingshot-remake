@@ -99,8 +99,11 @@ describe('state wire envelope', () => {
     expect(send({ type: 'suddenDeath' })).toThrow('Invalid state events');
     expect(send({ type: 'suddenDeath', kind: 'meteors' })).toThrow('Invalid state events');
 
-    expect(send(nova([0, 1, 2, 3, 4, 5].map(ship), [planet]))).not.toThrow();
-    expect(send(nova([0, 1, 2, 3, 4, 5, 6].map(ship), []))).toThrow('Invalid state events');
+    const ships = (n: number) => Array.from({ length: n }, (_, i) => ship(i));
+    expect(send(nova(ships(6), [planet]))).not.toThrow();
+    // As many as any room seats, also in a build that opens rooms of six: the host's room may be bigger.
+    expect(send(nova(ships(10), []))).not.toThrow();
+    expect(send(nova(ships(11), []))).toThrow('Invalid state events');
     expect(send(nova([], Array(17).fill(planet)))).toThrow('Invalid state events');
     expect(send(nova([], [{ ...planet, radius: 1e9 }]))).toThrow('Invalid state events');
     expect(send(nova([], [{ ...planet, radius: -5 }]))).toThrow('Invalid state events');

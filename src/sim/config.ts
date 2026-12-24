@@ -103,8 +103,9 @@ export const SEAT_CEILING = 10;
 let seats = DEFAULT_SEATS;
 
 /**
- * The most ships a match, a setup and a room hold in this build: `DEFAULT_SEATS` until a build that embeds the game raises it,
- * never above `SEAT_CEILING`. A relay seats what its operator allows (`MAX_SEATS`); online, the smaller of the two counts.
+ * The most ships this build sets up, in a match of its own or a room it opens: `DEFAULT_SEATS` until a build that embeds the game
+ * raises it, never above `SEAT_CEILING`. A relay seats what its operator allows (`MAX_SEATS`); for a new room, the smaller of the
+ * two counts. It does not bound a room somebody else opened: every build joins and watches one of up to `SEAT_CEILING` seats.
  */
 export const seatLimit = (): number => seats;
 

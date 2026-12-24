@@ -3832,7 +3832,7 @@ export function untranslatedKeys(id: string): Key[] | null {
   return entry ? (missingKeys(entry.checked, en) as Key[]) : null;
 }
 
-/** The notice for a room with more seats than this build holds (`seatLimit`): said by the client, which leaves the room, not by the relay. */
+/** The notice for a room with more seats than any build holds (`SEAT_CEILING`): said by the client, which leaves the room, not by the relay. */
 export const ROOM_TOO_BIG = 'This room has more seats than your version offers';
 
 /** The relay's refusal of a room bigger than this connection may open, with the number it may. */
