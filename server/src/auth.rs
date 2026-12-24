@@ -329,6 +329,7 @@ mod proofs {
     const MAX_EQUAL_COMPARED: usize = 32;
 
     #[kani::proof]
+    #[kani::unwind(1)]
     fn different_lengths_are_never_equal() {
         let left_len: usize = kani::any_where(|len: &usize| *len <= MAX_LENGTH_CHECK);
         let right_len: usize = kani::any_where(|len: &usize| *len <= MAX_LENGTH_CHECK);
