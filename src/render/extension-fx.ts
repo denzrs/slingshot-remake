@@ -65,7 +65,7 @@ export function createFx(effects: Effects, extensionId: string, audible: () => b
       const line = typeof text === 'string' ? text : (text ? pick(text) : undefined);
       if (typeof line !== 'string' || !line) return;
       spent.callouts++;
-      effects.callout(line.slice(0, 40), x, y, colorOf(color), options.big === true, clamp(options.up, -200, 200, 0));
+      effects.callout('extension', line.slice(0, 40), x, y, colorOf(color), options.big === true, clamp(options.up, -200, 200, 0));
     },
     shake(amount) {
       effects.jolt(clamp(amount, 0, 1, 0) * 11);

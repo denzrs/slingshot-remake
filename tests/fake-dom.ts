@@ -26,6 +26,11 @@ export class FakeElement {
     this.children.push(...nodes);
   }
 
+  prepend(...nodes: (FakeElement | string)[]): void {
+    for (const node of nodes) if (typeof node !== 'string') { node.remove(); node.parent = this; }
+    this.children.unshift(...nodes);
+  }
+
   /** Takes the element out of its parent, as in a browser (an element has one parent: appending it elsewhere moves it). */
   remove(): void {
     if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);

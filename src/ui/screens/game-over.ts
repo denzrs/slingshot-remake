@@ -1,5 +1,7 @@
 import { COLORS, type AnyBonus } from '../../sim/config';
+import { playerIcon } from '../room/avatars';
 import { badgeIcon } from '../room/badges';
+import { resultAvatars } from './result-avatars';
 import { teamColor } from '../../data/palette';
 import { teamTitle, type Match } from '../../game';
 import { fmtInt, t, tn } from '../../platform/i18n';
@@ -35,17 +37,22 @@ export function gameOverScreen(app: App, match: Match, view: ResultPage = 'resul
   // The highlights the card flips through; a match with no shot to show still gets its first record as a number.
   const moments = matchMoments(records);
   const featured = moments.length ? moments : records.slice(0, 1);
-  const entry = (place: number, name: string, color: string, score: number | string, player?: number) => {
+  const entry = (place: number, name: string, color: string, score: number | string, player?: number, withAvatar = false) => {
     const label = h('span.ranking__name', null, name);
     label.style.color = color;
     const row = h('li', null, h('span.ranking__place', null, `${place}.`), label, h('span.ranking__score', null, typeof score === 'number' ? fmtInt(score) : score));
     row.style.setProperty('--player', color);
     const badge = player === undefined ? null : badgeIcon(match.players[player]?.badge, color);
     if (badge) label.append(badge);
+    const avatar = withAvatar && player !== undefined && resultAvatars() ? match.players[player]?.avatar : null;
+    if (avatar) {
+      label.prepend(playerIcon(avatar, color));
+      row.classList.add('has-avatar');
+    }
     if (player !== undefined && match.viewer === player) label.append(h('span.result-standing__you', null, t('over.you')));
     return row;
   };
-  const playerRanking = () => h('ol.ranking', null, ...match.ranking().map((p, i) => entry(i + 1, p.name, p.color, p.score, p.id)));
+  const playerRanking = () => h('ol.ranking', null, ...match.ranking().map((p, i) => entry(i + 1, p.name, p.color, p.score, p.id, true)));
   const teamRanking = () => h('ol.ranking', null, ...match.teamRanking().map((r, i) => entry(i + 1, teamTitle(r.team), teamColor(r.team), r.score)));
   const section = (title: string, ...content: Node[]) => h('section.report-section', null, h('h3.ranking-label', null, title), ...content);
   let page: HTMLElement;

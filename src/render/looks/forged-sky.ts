@@ -146,9 +146,14 @@ function buildTiles(dpr: number): Tiles {
 function layer(ctx: CanvasRenderingContext2D, specks: readonly Speck[], f: FrameInfo, alpha: number): void {
   const { x: px, y: py, w, h } = f.plate;
   ctx.globalAlpha = alpha;
-  // Every copy of the tile that reaches the plate, starting a tile early for the specks that hang over its edge.
-  for (let ty = (Math.floor(py / TILE) - 1) * TILE; ty < py + h; ty += TILE) {
-    for (let tx = (Math.floor(px / TILE) - 1) * TILE; tx < px + w; tx += TILE) {
+  // Every copy of the tile that reaches the plate, starting a tile early for the specks that hang over its edge. A close-up
+  // of a field view has a plate far larger than its canvas: only what is on the canvas is walked.
+  const x0 = Math.max(px, 0);
+  const y0 = Math.max(py, 0);
+  const x1 = Math.min(px + w, f.width);
+  const y1 = Math.min(py + h, f.height);
+  for (let ty = (Math.floor(y0 / TILE) - 1) * TILE; ty < y1; ty += TILE) {
+    for (let tx = (Math.floor(x0 / TILE) - 1) * TILE; tx < x1; tx += TILE) {
       for (const s of specks) {
         const half = s.sprite.width / 2;
         const x = tx + s.x;

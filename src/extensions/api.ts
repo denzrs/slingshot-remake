@@ -18,7 +18,7 @@ export type { SettingsGroup } from '../ui/screens/settings-rows';
 
 // Matches to build a game mode on, and what they report.
 // `MatchOptions`, `PlayerState` and `RoundTitle` are `game/match-types`'s own, which `../game` re-exports: one name, one type.
-export { ChallengeMatch, ClassicMatch, HorizonMatch, MAX_SECRET_BYTES, SolarMatch, type GameEvent, type KillRecord, type Match, type MatchOptions, type PlayerState, type RoundSummary, type RoundTitle } from '../game';
+export { ChallengeMatch, ClassicMatch, HorizonMatch, MAX_SECRET_BYTES, SolarMatch, type GameEvent, type KillRecord, type Match, type MatchOptions, type PlayerState, type RoundNames, type RoundSummary, type RoundTitle } from '../game';
 // Dark Matter: the matter that hides the field from each player but where their own shots flew, and how close a rival's shot must come to a ship to find it.
 export { DARK_FOUND_RADIUS, type DarkMatter } from '../game/dark-matter';
 export type { ClassicSnapshot } from '../game/classic';
@@ -52,9 +52,11 @@ export { getLang, getLangCode, pick, t, tn, type Lang } from '../platform/i18n';
 // Drawing: colours, the ship's hull, which seat flies which ship design, and the registered kinds of world and sun, for a page that lists them.
 export { rgba } from '../render/color';
 export { setLookOverlay, type LookOverlay } from '../render/looks';
+// The floating texts an overlay's `callout` may draw itself: what one says, and what it is about.
+export type { CalloutKind, CalloutText } from '../render/effects';
 // A small live field of your own, drawn by the game's painters in any look, with an overlay and seat colours for itself (see "A field of your own" in docs/extensions.md).
 // `allLooks()` lists the looks this build has (the game's own, then the extensions') for a page that shows one view in each.
-export { createFieldView, type FieldPlanet, type FieldScene, type FieldShip, type FieldShot, type FieldView, type FieldViewOptions } from '../render/field-view';
+export { createFieldView, type FieldPlanet, type FieldCamera, type FieldScene, type FieldShip, type FieldShot, type FieldView, type FieldViewOptions } from '../render/field-view';
 export { allLooks, type Look } from '../data/look';
 export type { FrameInfo } from '../render/looks/painter';
 export { strokePolyline } from '../render/polyline';
@@ -126,6 +128,8 @@ export { prepareModeScreen } from '../ui/screens/setup';
 // the build's setting that puts those three in the header, and the names a stylesheet may go by.
 export { openHelp, openSettings, openStatistics, setUtilityPlace, type UtilityPlace } from '../ui/screens/utilities';
 export { setTickerPlace, titleTicker, type TickerPlace, type TitleTicker } from '../ui/screens/title-ticker';
+// Each player's avatar on the results page, for a build that embeds the game.
+export { setResultAvatars } from '../ui/screens/result-avatars';
 export { setTitleFootPlace, type TitleFootPlace } from '../ui/screens/title-foot';
 export { TITLE_SCREEN_ATTRIBUTES, TITLE_SCREEN_KINDS, TITLE_SCREEN_PARTS, TITLE_SCREEN_PROPERTIES, type TitleScreenPart } from '../ui/screens/title-parts';
 // The game's own cards of the title screen, for a section to show beside its own (`launcherCards(app, 'modes')`; see "A section of the title screen" in docs/extensions.md).

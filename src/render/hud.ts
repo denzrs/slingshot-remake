@@ -1537,7 +1537,8 @@ export class Hud {
     const top = field.y + 18 * k;
     const heading = match.heading();
     const label = heading.title;
-    const sector = `${t('daily.hud.sector')} ${match.round}${match.totalRounds > 0 ? ` / ${match.totalRounds}` : ''}`;
+    const name = match.roundNames().label?.(match.round) ?? `${t('daily.hud.sector')} ${match.round}`;
+    const sector = `${name}${match.totalRounds > 0 ? ` / ${match.totalRounds}` : ''}`;
     ctx.textBaseline = 'top';
 
     // Left: which challenge, which theme.
@@ -1769,7 +1770,8 @@ export class Hud {
     const fade = Math.min(1, Math.max(0, (match.phaseTime - 0.35) / 0.4));
     if (fade <= 0 || !res) return;
     const color = res.cleared ? COLORS.sodium : COLORS.danger;
-    const title = t(`title.${s.title}`);
+    const names = match.roundNames();
+    const title = (res.cleared ? names.cleared : undefined) ?? t(`title.${s.title}`);
     const cx = field.x + field.w / 2;
     const cy = field.y + field.h / 2;
     const h = 150 * k;
@@ -1791,7 +1793,7 @@ export class Hud {
 
     const tricks = [...new Set(res.shots.flatMap((x) => x.combo))].map((c) => styleLabel(c));
     const parts = [t('daily.hud.shotsUsed', { used: res.shots.length, budget: res.budget })];
-    if (res.bonus) parts.push(t('daily.hud.clearBonus', { n: res.bonus }));
+    if (res.bonus) parts.push(names.bonus?.(res.bonus) ?? t('daily.hud.clearBonus', { n: res.bonus }));
     if (tricks.length) parts.push(tricks.join(' · '));
     ctx.fillStyle = COLORS.boneDim;
     ctx.font = `400 ${12.5 * k}px ${FONTS.mono}`;
@@ -2063,7 +2065,7 @@ export class Hud {
     } else if (match.phase === 'collapse') {
       items = [['', t('hud.collapse')]];
     } else if (match.phase === 'roundOver' && match.phaseTime > 0.6) {
-      const next = match.isLastRound ? t('hud.finalStandings') : match instanceof ChallengeMatch ? t('daily.hud.nextSector') : t('hud.nextRound');
+      const next = match.isLastRound ? t('hud.finalStandings') : match instanceof ChallengeMatch ? (match.roundNames().next ?? t('daily.hud.nextSector')) : t('hud.nextRound');
       items = [match.canAdvance ? [touch ? '' : cap(t('common.space')), next] : ['', t('hud.waitingHost')]];
       if (match.canSaveClip && !touch) items.push([cap('C'), t('hud.saveKillcam')]);
     }

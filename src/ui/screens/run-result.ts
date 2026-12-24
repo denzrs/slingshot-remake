@@ -18,7 +18,7 @@ export function runResultScreen(app: App, match: ChallengeMatch): Screen {
       className: 'menu-page--daily-result',
       body: [
         h('p.daily__score', null, h('span.daily__num', null, fmtInt(match.total)), h('span.daily__unit', null, t('daily.result.points'))),
-        h('p.daily__meta', null, t('run.result.cleared', { n: cleared })),
+        h('p.daily__meta', null, match.roundNames().count?.(cleared) ?? t('run.result.cleared', { n: cleared })),
       ],
     }),
     items: [

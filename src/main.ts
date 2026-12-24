@@ -283,7 +283,7 @@ function wire(m: Match): void {
       case 'shotdown':
         effects.intercepted(e.x, e.y, POWER_UP_COLORS.defense, color(e.player), e.vx, e.vy);
         if (audible) sound.intercepted();
-        if (e.points > 0) effects.callout(`${t('hud.intercepted')} +${e.points}`, e.x, e.y, POWER_UP_COLORS.defense, true, 14);
+        if (e.points > 0) effects.callout('intercepted', `${t('hud.intercepted')} +${e.points}`, e.x, e.y, POWER_UP_COLORS.defense, true, 14);
         break;
       case 'split':
         effects.split(e.x, e.y, POWER_UP_COLORS.splitter);
@@ -299,7 +299,7 @@ function wire(m: Match): void {
         break;
       case 'armed':
         effects.armed(e.x, e.y, color(e.player));
-        effects.callout(t('anomaly.armed'), e.x, e.y, color(e.player), false, 14);
+        effects.callout('armed', t('anomaly.armed'), e.x, e.y, color(e.player), false, 14);
         if (audible) sound.split();
         break;
       case 'warning':
@@ -321,7 +321,7 @@ function wire(m: Match): void {
       case 'clash':
         effects.clash(e.x, e.y, color(e.players[0]), color(e.players[1]), e.velocities);
         if (audible) sound.clash();
-        if (e.points > 0) effects.callout(`${t('hud.highFive')} +${e.points}`, e.x, e.y, COLORS.sodium, true);
+        if (e.points > 0) effects.callout('clash', `${t('hud.highFive')} +${e.points}`, e.x, e.y, COLORS.sodium, true);
         break;
       case 'fall':
         if (audible) sound.devour();
@@ -331,28 +331,28 @@ function wire(m: Match): void {
         if (audible) sound.devour();
         break;
       case 'style':
-        effects.callout(`${styleLabel(e.kind).toUpperCase()} ×${fmt(STYLE_MULTIPLIER[e.kind], 2).replace(/[.,]?0+$/, '')}`, e.x, e.y, COLORS.sodium);
+        effects.callout('style', `${styleLabel(e.kind).toUpperCase()} ×${fmt(STYLE_MULTIPLIER[e.kind], 2).replace(/[.,]?0+$/, '')}`, e.x, e.y, COLORS.sodium);
         if (audible) sound.combo();
         break;
       case 'kill': {
         const r = e.record;
         const ship = m.world.ships[r.victim];
-        if (r.friendly) effects.callout(`${t('title.friendlyFire')} ${r.points}`, ship.x, ship.y, COLORS.danger, true, 10);
+        if (r.friendly) effects.callout('friendlyFire', `${t('title.friendlyFire')} ${r.points}`, ship.x, ship.y, COLORS.danger, true, 10);
         else if (r.killer !== null && !r.self) {
-          effects.callout(`+${r.points}`, ship.x, ship.y, color(r.killer), true, 10);
+          effects.callout('points', `+${r.points}`, ship.x, ship.y, color(r.killer), true, 10);
           cheer(m, r.killer);
         }
         break;
       }
       case 'multiKill': {
         const name = t(`multiKill.${Math.min(e.kills, 5)}` as Key);
-        effects.callout(`${name} ×${e.kills}  +${e.points}`, e.x, e.y, COLORS.sodium, true, 46);
+        effects.callout('multiKill', `${name} ×${e.kills}  +${e.points}`, e.x, e.y, COLORS.sodium, true, 46);
         if (audible) sound.combo();
         break;
       }
       case 'bonus':
         // Stacked above the kill's points and a multi-kill's callout.
-        e.bonuses.forEach((b, i) => effects.callout(`${bonusName(b.kind).toUpperCase()} +${b.points}`, e.x, e.y, bonusColor(b.kind, COLORS.sodium), true, 72 + i * 24));
+        e.bonuses.forEach((b, i) => effects.callout('bonus', `${bonusName(b.kind).toUpperCase()} +${b.points}`, e.x, e.y, bonusColor(b.kind, COLORS.sodium), true, 72 + i * 24));
         break;
       case 'collapse':
         effects.collapse(e.x, e.y);
@@ -1257,7 +1257,7 @@ function cheer(m: Match, killer: number): void {
   if (!fans) return;
   renderer.cheer(m, killer);
   const ship = m.world.ships[killer];
-  if (m.rooting) effects.callout(t('bets.cheer', { n: fans }), ship.x, ship.y, COLORS.sodium, fans >= 3, -46);
+  if (m.rooting) effects.callout('cheer', t('bets.cheer', { n: fans }), ship.x, ship.y, COLORS.sodium, fans >= 3, -46);
 }
 
 /** The newest settled bet per match, so each one is announced on the field once. */
@@ -1274,7 +1274,7 @@ function announceBets(m: Match): void {
     seen = bet.id;
     if (bet.player !== m.bettor || m.bettor === null) continue;
     const at = bet.pick === PICK_DRAW ? { x: FIELD.width / 2, y: FIELD.height / 2 } : m.world.ships[bet.pick];
-    effects.callout(`${bet.delta > 0 ? '+' : '−'}${fmtInt(Math.abs(bet.delta))}`, at.x, at.y, bet.won ? COLORS.sodium : COLORS.boneDim, bet.won, -48);
+    effects.callout('bet', `${bet.delta > 0 ? '+' : '−'}${fmtInt(Math.abs(bet.delta))}`, at.x, at.y, bet.won ? COLORS.sodium : COLORS.boneDim, bet.won, -48);
     if (bet.won) sound.combo();
   }
   announced.set(m, seen);
