@@ -13,6 +13,18 @@
 .crew-roster__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 12px; }
 .crew-roster__heading .setup__title { margin: 0; color: var(--bone); font: 800 26px/1.2 var(--font-display); letter-spacing: .02em; text-transform: uppercase; }
 .crew-roster__status { margin: 0; color: var(--bone-dim); font-size: 11px; line-height: 1.6; }
+/* Rows a build or an extension puts beside the ship count: compact, and a choice is only ‹ value ›. */
+.crew-roster__title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+.crew-rows { flex-wrap: wrap; gap: 8px; margin: 0; }
+.crew-rows .item { width: auto; min-height: 38px; padding: 6px 12px; border-color: var(--menu-line); font-size: 11px; }
+.crew-rows .item.item--choice { justify-content: center; padding: 0 2px; }
+.crew-rows .item--choice .item__name { display: none; }
+.crew-rows .item--choice .item__picker { margin: 0; }
+.crew-rows .item__value { min-width: 3.6em; }
+@media (max-width: 720px), (max-height: 620px), (pointer: coarse) {
+  .crew-rows .item { min-height: 46px; }
+  .crew-rows .item__arrow { width: 44px; height: 44px; }
+}
 .pilot-art { display: block; width: 100%; height: 100%; }
 .pilot__name { color: var(--slot-tone); font: 800 23px/1 var(--font-display); text-transform: uppercase; }
 .pilot__assignment { display: grid; gap: 6px; }

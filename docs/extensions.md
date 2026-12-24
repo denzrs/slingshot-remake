@@ -152,12 +152,28 @@ return {
 | --- | --- |
 | `menuPage`, `menuGroup`, `h` | The frame of a page, a labelled group of rows (`menuGroup(title, section)`: the rows whose `section` is that name go in), and element building. |
 | `MenuItem`, `Screen` | The types of a row (`action`, `choice`, `toggle`, `slider`, `segmented`, …) and of a page. |
-| `openPlayers(app, options?)` | Opens the players page, as the crew panel's row does. `options.teams` (`readonly TeamCount[] \| false`, `TeamCount` being `2 \| 3 \| 4 \| 5`) names the team counts the page offers next to free for all, or with `false` leaves the team choice out; see below. |
+| `openPlayers(app, options?)`, `setPlayersRows(rows)` | Opens the players page, as the crew panel's row does. `options.rows` and `setPlayersRows` put rows beside the ship count; see below. `options.teams` (`readonly TeamCount[] \| false`, `TeamCount` being `2 \| 3 \| 4 \| 5`) names the team counts the page offers next to free for all, or with `false` leaves the team choice out; see below. |
 | `activeSeats(settings)`, `seatTeamsFor(settings, seats)`, `Settings` | Which seats take part and which team each is in. |
 | `seatColor(seat)`, `teamColor(team, shade?)` | The colour of a seat or a team (a chosen palette and the colour-blind setting apply). |
 | `t`, `tn`, `pick` | The game's own texts by key (`t('common.back')`), a count in the right form (`tn('lineup.human', 2)`), and a `{ de, en }` pair in the language in force (`pick(text)`, or `localized`). Never read `text[getLang()]`. |
 
 **Limiting the teams of the players page.** Without a second argument the page offers free for all, 2 teams and 3 teams, and 4 teams and 5 teams where the seat limit holds two ships a team at the least: 4 while `seatLimit()` is 8 or more, 5 while it is 10 (see the seat-limit paragraph under [What decides which extensions are on](#what-decides-which-extensions-are-on)). A match that plays only two teams passes `{ teams: [2] }`: the choice then shows "Free for all" and "2 teams", and a game last set to three teams is dealt out to two (`balanceTeams`) when the page opens, so the page never shows a state it cannot produce. A game set to a count the page does not offer is dealt to the largest count it does. A count the seat limit does not allow is left out, as an unknown count is: `{ teams: [2, 5] }` offers 2 with six seats and 2 and 5 with ten. An empty list, or one with no count the seat limit allows, counts as not given. The option belongs to that one page: nothing is stored in `Settings`, nothing is sent, and the game's own setup page and every other call are unchanged. (An online room's lobby offers two teams only, a tournament keeps its team sizes, and neither needs the option.)
+
+**Rows beside the ship count.** `options.rows` is a function `(app) => MenuItem[]`. Its rows stand in the roster's heading right after "Ships · 4/10", and ↑/↓ visit them between the team choice and the first ship. `setPlayersRows(rows)` does the same for every players page whose caller gave no `rows`, the one the game's own setup page opens included; call it once, before that page is opened, and with `null` to take the rows away. `rows: () => []` on a call means none, whatever was set. The function is asked each time the page is built (and again when a ship is added or removed), so a row can depend on free for all or teams; it has to be cheap and leave the settings alone. A row's own `section` is ignored. Its `set` may change `seats`, `seatTeams` and `teamMode` and call `app.menu.rebuild()`: the page shows the new crew and the focus stays on the row. A `choice` there is its value between two arrows, with the label for screen readers only. A function that throws is named once on the console and the page opens without the rows. An online room's lobby and the crew of a tournament are other pages and have no such rows.
+
+```ts
+// my-ext: one row that seats a game of a size at once.
+const sizeRow = (app: App): MenuItem => ({
+  kind: 'choice', label: pick({ de: 'Größe', en: 'Size' }),
+  options: [2, 3, 4, 5].map((n) => ({ value: n, label: `${n}v${n}` })),
+  get: () => sizeOf(app.settings),
+  set: (n) => { seat(app.settings, n as number); app.settingsChanged(); app.menu.rebuild(); },
+});
+
+openPlayers(app, { teams: [2], rows: (app) => [sizeRow(app)] }); // this page
+setPlayersRows((app) => [sizeRow(app)]);                         // every page opened without `rows`
+```
+
 
 `{ teams: false }` is the page for a match without teams: no row for free for all or teams, one roster without team columns, and the crew drawn as free for all whatever `teamMode` holds. `teamMode` and `seatTeams` of the settings are the player's, shared with every other mode, so the page neither changes nor stores them (it does not deal the ships out with `balanceTeams`, and a seat added there takes no team). Other parts of the app that read them, `crewSection` among them, still show the player's team setup.
 

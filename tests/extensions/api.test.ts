@@ -7,7 +7,7 @@ import { PHYSICS, POWER_RANGE } from '../../src/sim/config';
 import { generateWorld } from '../../src/sim/world';
 
 /** What a page of an extension builds from, so that it imports nothing from inside the game. */
-const FOR_PAGES = ['menuPage', 'menuGroup', 'h', 'crewSection', 'openPlayers', 'activeSeats', 'seatTeamsFor', 'seatColor', 'teamColor', 't', 'tn', 'pick', 'localized'] as const;
+const FOR_PAGES = ['menuPage', 'menuGroup', 'h', 'crewSection', 'openPlayers', 'setPlayersRows', 'activeSeats', 'seatTeamsFor', 'seatColor', 'teamColor', 't', 'tn', 'pick', 'localized'] as const;
 
 describe('the extension api', () => {
   it('offers what a page of its own is made of', () => {
