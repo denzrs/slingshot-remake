@@ -11,6 +11,7 @@ import { cpuLevelName } from '../sim/cpu-levels';
 import { awards } from '../data/stats';
 import type { View } from './backdrop';
 import { drawAvatar } from './avatar';
+import { compactHeight, compactLayout, drawCompactBoard, needsCompactBoard, shipState, type CompactLayout } from './compact-board';
 import { badgeRoom, drawBadge } from './badge';
 import { rgba } from './color';
 import { HUD_TOP, hudField, hudScale, rayHitsRect } from './layout';
@@ -30,6 +31,12 @@ const DUEL_DROP = 24;
 /** Cards narrower than this (field units) have no room for marks beside the score: they grow a row of their own for them, of this height. */
 const MARK_ROOM = 132;
 const MARK_ROW = 15;
+
+/** Where the compact board starts (HUD units below the field's top): under the round label, and on an upright phone under the pause button. */
+const COMPACT_TOP = 46;
+const COMPACT_TOP_UPRIGHT = 54;
+/** What the player's own power-up takes under the compact board. */
+const COMPACT_SLOT = 26;
 
 /** The least a kill must pay beyond its points for the card to be outlined as the one worth the most. */
 const MARK_STANDOUT = 200;
@@ -75,6 +82,8 @@ export class Hud {
 
   /** How far the duel's blocks sit lower on a phone held upright, where the round label's row is shared with the pause button. */
   private drop = 0;
+  /** Where the round's chips end on screen, 0 without chips: under the compact board the kill feed starts below them. */
+  private chipsBottom = 0;
 
   /** Where the aim card stands: the ship it belongs to, its place around the ship, and where it was last drawn. */
   private readoutSlot = { id: -1, slot: 0, x: 0, y: 0, seen: -1 };
@@ -131,6 +140,7 @@ export class Hud {
     this.drop = duel && view.stage ? DUEL_DROP * this.k : 0;
     // A match with its own overview leaves the top block out: the round label, the twist chips, the scores and the kill feed.
     if (!match.ownHud) {
+      this.chipsBottom = 0;
       this.drawRoundLabel(match);
       this.drawTwistChips(match);
       // Worked out once a frame: the blocks, the cards and their outline all read the same.
@@ -139,7 +149,8 @@ export class Hud {
         this.drawDuelBlock(match, match.players[0], 'left', marks);
         this.drawDuelBlock(match, match.players[1], 'right', marks);
       } else {
-        this.drawScoreboard(match, marks);
+        if (this.compact(match)) this.drawCompact(match, marks);
+        else this.drawScoreboard(match, marks);
         this.drawKillFeed(match);
       }
     }
@@ -262,8 +273,9 @@ export class Hud {
     }
     // The duel has its blocks in the corners; with a scoreboard across the top the chips go under it (and under its power-up strip).
     const duel = match.mode === 'classic' && match.players.length === 2;
-    const below = duel ? 34 : (match.teamMode ? 66 : 50) + 40 + this.markRowHeight(match) + (match.powerUps ? 32 : 10);
-    this.drawChips(labels, this.field.x + this.field.w / 2, this.field.y + (below + (duel ? 18 : 0)) * this.k + this.drop, colors, anomalyChips);
+    const compact = this.compact(match);
+    const below = duel ? 34 : compact ? this.compactBottom(match, compact) + 8 : (match.teamMode ? 66 : 50) + 40 + this.markRowHeight(match) + (match.powerUps ? 32 : 10);
+    this.chipsBottom = this.drawChips(labels, this.field.x + this.field.w / 2, this.field.y + (below + (duel ? 18 : 0)) * this.k + this.drop, colors, anomalyChips);
   }
 
   /**
@@ -1207,9 +1219,7 @@ export class Hud {
     const planning = match.phase === 'aiming';
     // What a kill of each ship pays beyond its points, for the person at the screen; the card that pays most gets an outline.
     const viewer = match.markViewer;
-    const payout = (id: number) => (id === viewer ? 0 : killPayout(marks[id] ?? []));
-    const best = Math.max(0, ...players.map((p) => payout(p.id)));
-    const standout = best >= MARK_STANDOUT && players.filter((p) => payout(p.id) === best).length === 1 ? players.find((p) => payout(p.id) === best)!.id : -1;
+    const standout = this.standout(match, marks);
 
     players.forEach((p, i) => {
       const firstOfTeam = match.teamMode && (i === 0 || players[i - 1].team !== p.team);
@@ -1230,8 +1240,8 @@ export class Hud {
         ctx.fillText(String(team.score), x + width, y - 8 * k);
       }
 
-      // Everybody still aiming counts as active when all aim at once.
-      const active = planning && (match.simultaneous ? match.canAim(p.id) : match.current === p.id);
+      const state = shipState(match, p);
+      const active = state === 'aiming';
       // Shot down, or dropped out for now: the card steps back.
       ctx.globalAlpha = p.alive && !p.away ? 1 : 0.38;
       ctx.fillStyle = rgba(COLORS.plate, 0.62);
@@ -1243,7 +1253,7 @@ export class Hud {
       // An online player's symbol leads the card, in the player's colour; the name and score sit beside it, above any mark row.
       const textX = p.avatar ? x + 26 * k : x + 10 * k;
       if (p.avatar) drawAvatar(ctx, p.avatar, x + 17 * k, y + (h - row) / 2, 16 * k, p.color);
-      const status = p.left ? [t('hud.left'), COLORS.boneDim] : p.away ? [t('hud.away'), COLORS.boneDim] : !p.alive ? ['✕', COLORS.boneDim] : active ? [t('hud.aiming'), p.color] : planning && p.locked ? [t('hud.ready'), COLORS.boneDim] : null;
+      const status = state === 'left' ? [t('hud.left'), COLORS.boneDim] : state === 'away' ? [t('hud.away'), COLORS.boneDim] : state === 'down' ? ['✕', COLORS.boneDim] : active ? [t('hud.aiming'), p.color] : state === 'ready' ? [t('hud.ready'), COLORS.boneDim] : null;
       const name = p.name.toUpperCase();
       const room = w - (textX - x) - 4 * k;
       ctx.textAlign = 'left';
@@ -1293,6 +1303,42 @@ export class Hud {
     });
   }
 
+  /** The ship whose kill pays the person at the screen most, when that is a lot and only one ship pays it, else -1. */
+  private standout(match: Match, marks: Mark[][]): number {
+    const viewer = match.markViewer;
+    const payout = (id: number) => (id === viewer ? 0 : killPayout(marks[id] ?? []));
+    const best = Math.max(0, ...match.players.map((p) => payout(p.id)));
+    const paying = match.players.filter((p) => payout(p.id) === best);
+    return best >= MARK_STANDOUT && paying.length === 1 ? paying[0].id : -1;
+  }
+
+  /** The layout of the compact board, where the match has more ships than its cards can show; else null. */
+  private compact(match: Match): CompactLayout | null {
+    if (!needsCompactBoard(match.players.length, this.cardLayout(match).w, this.k)) return null;
+    return compactLayout(this.ctx, match, this.k, this.field);
+  }
+
+  private compactTop(): number {
+    return this.portrait ? COMPACT_TOP_UPRIGHT : COMPACT_TOP;
+  }
+
+  /** How far below the field's top (HUD units) the compact board and the power-up under it end; the same for the whole round. */
+  private compactBottom(match: Match, layout: CompactLayout): number {
+    return this.compactTop() + compactHeight(layout) + (match.powerUps ? COMPACT_SLOT : 0);
+  }
+
+  private drawCompact(match: Match, marks: Mark[][]): void {
+    const { ctx, k, field } = this;
+    const layout = this.compact(match)!;
+    const y = field.y + this.compactTop() * k;
+    const viewer = match.markViewer;
+    const id = this.standout(match, marks);
+    drawCompactBoard(ctx, match, k, layout, y, viewer, id < 0 ? null : { id, color: MARK_COLORS[topMark(marks[id]).kind] });
+    // Of the power-ups only your own stays: it and its key are needed to play.
+    const own = viewer === null ? undefined : match.players[viewer];
+    if (match.powerUps && own?.alive) this.drawPowerUpSlot(own, field.x + field.w / 2 - 64 * k, y + (compactHeight(layout) + 3) * k, 'left', match.placing && match.focus === own.id);
+  }
+
   /** How wide the scoreboard's cards are (as wide as the field allows, at most 172) and the gaps between them; teams get a wider gap between groups. */
   private cardLayout(match: Match): { w: number; gap: number; groupGap: number; groups: number } {
     const { k, field } = this;
@@ -1305,7 +1351,9 @@ export class Hud {
 
   /** The height (field units) the scoreboard's cards grow by when they are too narrow to hold their marks beside the score; the same for the whole round, so nothing below jumps. */
   private markRowHeight(match: Match): number {
-    return match.paysKillBonuses && this.cardLayout(match).w < MARK_ROOM * this.k ? MARK_ROW : 0;
+    const { w } = this.cardLayout(match);
+    // The compact board has no such row.
+    return match.paysKillBonuses && w < MARK_ROOM * this.k && !needsCompactBoard(match.players.length, w, this.k) ? MARK_ROW : 0;
   }
 
   /**
@@ -1387,7 +1435,10 @@ export class Hud {
     const { ctx, k, field } = this;
     const entries = match.killFeed.filter((r) => match.clock - r.at < 6).slice(-4);
     // Under the scoreboard's cards the power-up areas take a line, so the feed starts below them.
-    let y = field.y + (match.teamMode ? 118 : 102) * k + this.markRowHeight(match) * k + (match.powerUps ? 30 * k : 0);
+    const compact = this.compact(match);
+    let y = field.y + (compact ? (this.compactBottom(match, compact) + 8) * k : (match.teamMode ? 118 : 102) * k + this.markRowHeight(match) * k + (match.powerUps ? 30 * k : 0));
+    // On an upright phone the lines run the whole width: there they would write over the chips.
+    if (compact && this.portrait) y = Math.max(y, this.chipsBottom + 2 * k);
     ctx.textBaseline = 'top';
     ctx.font = `700 ${11.5 * k}px ${FONTS.mono}`;
     for (const r of entries) {
@@ -1428,6 +1479,8 @@ export class Hud {
    */
   private readoutTop(match: Match): number {
     if (match.mode === 'classic' && match.players.length === 2) return match.paysKillBonuses ? (match.powerUps ? 172 : 146) : 130;
+    const compact = this.compact(match);
+    if (compact) return this.compactBottom(match, compact) + 8;
     return (match.teamMode ? 114 : 98) + this.markRowHeight(match);
   }
 
@@ -1619,8 +1672,9 @@ export class Hud {
     return fade * (Math.sin(this.time * 61 + i) > -0.4 ? 1 : 0.35);
   }
 
-  private drawChips(labels: string[], cx: number, y: number, colors: string[] = [], glitching = 0): void {
-    if (!labels.length) return;
+  /** Chips side by side around `cx`, from `y` down; where they end. */
+  private drawChips(labels: string[], cx: number, y: number, colors: string[] = [], glitching = 0): number {
+    if (!labels.length) return 0;
     const { ctx, k } = this;
     ctx.font = `700 ${9.5 * k}px ${FONTS.body}`;
     setSpacing(ctx, 1.4 * k);
@@ -1654,6 +1708,7 @@ export class Hud {
     });
     setSpacing(ctx, 0);
     ctx.textBaseline = 'top';
+    return y + rows.length * (17 * k + rowGap);
   }
 
   private drawChip(label: string, x: number, y: number, width: number, padX: number, color: string, glitch: number, i: number): void {

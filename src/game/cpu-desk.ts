@@ -52,6 +52,8 @@ export class CpuDesk {
   private readonly rngs = new Map<number, Rng>();
   /** The plain plan of a CPU that armed a power-up of an extension and planned again: what it falls back on when the plan with the rider is worse. */
   private readonly plain = new Map<number, { target: Aim; blind: boolean }>();
+  /** The CPU that had the last planning step, or -1: the next frame goes on with the one after it. */
+  private lastStepped = -1;
 
   constructor(private readonly deps: CpuDeskDeps) {}
 
@@ -59,18 +61,21 @@ export class CpuDesk {
   newMatch(): void {
     this.rngs.clear();
     this.plain.clear();
+    this.lastStepped = -1;
   }
 
   /** A new round: nobody is planning yet. */
   startRound(): void {
     this.jobs.clear();
     this.plain.clear();
+    this.lastStepped = -1;
   }
 
   /** Whatever the CPUs were working on is no longer what the game asks of them. */
   clear(): void {
     this.jobs.clear();
     this.plain.clear();
+    this.lastStepped = -1;
   }
 
   job(id: number): CpuJob | undefined {
@@ -159,7 +164,11 @@ export class CpuDesk {
     return cpuPlacementAim(this.deps.world(), this.deps.players(), p, this.deps.friendsOf(p.id));
   }
 
-  /** Think for the given CPU players, sharing a per-frame time budget round-robin. */
+  /**
+   * Think for the given CPU players, in the order of their ids, sharing a per-frame time budget round-robin. The clock is read after each
+   * step, so a call overruns its budget by one step at most, however many CPUs there are; the next call goes on with the CPU whose turn
+   * is next. With `deterministicCpu` every planner runs to its end within the call.
+   */
   run(ids: number[], budgetMs: number, effort: number, lookahead?: number): void {
     const { deps } = this;
     const options = deps.options();
@@ -219,20 +228,48 @@ export class CpuDesk {
       });
       this.jobs.set(id, { planner, target: null, settle: 0 });
     }
-    const deadline = options.deterministicCpu ? 0 : performance.now() + budgetMs;
+    if (options.deterministicCpu) this.finishPlanning(ids);
+    else this.planWithin(ids, budgetMs);
+  }
+
+  private finishPlanning(ids: number[]): void {
     let busy = true;
-    while (busy && (options.deterministicCpu || performance.now() < deadline)) {
+    while (busy) {
       busy = false;
       for (const id of ids) {
         const job = this.jobs.get(id);
         if (!job?.planner) continue;
         busy = true;
-        const r = job.planner.next();
-        if (r.done) {
-          job.target = r.value;
-          job.planner = null;
-        }
+        this.step(job);
       }
+    }
+  }
+
+  /** Takes steps in turn until the budget is spent: one at the least, so that a slow device still gets on. */
+  private planWithin(ids: number[], budgetMs: number): void {
+    const deadline = performance.now() + budgetMs;
+    // By id, not by place: `ids` gets shorter as CPUs lock in.
+    const first = ids.findIndex((id) => id > this.lastStepped);
+    // `passed` counts the CPUs in a row with nothing left to plan: once it is all of them, there is nothing to do.
+    for (let i = Math.max(0, first), passed = 0; passed < ids.length; i++) {
+      const id = ids[i % ids.length];
+      const job = this.jobs.get(id);
+      if (!job?.planner) {
+        passed++;
+        continue;
+      }
+      passed = 0;
+      this.step(job);
+      this.lastStepped = id;
+      if (performance.now() >= deadline) return;
+    }
+  }
+
+  private step(job: CpuJob): void {
+    const r = job.planner!.next();
+    if (r.done) {
+      job.target = r.value;
+      job.planner = null;
     }
   }
 
