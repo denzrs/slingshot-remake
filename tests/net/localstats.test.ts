@@ -5,9 +5,14 @@ import type { LocalGameReport } from '../../src/net/net';
 import { cloneSettings, DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
 
 const seats: Seat[] = ['medium', 'hard', 'easy', 'off', 'off', 'off'];
-const settings = { ...cloneSettings(DEFAULT_SETTINGS), rounds: 3, seats, powerUps: true };
+const settings = { ...cloneSettings(DEFAULT_SETTINGS), rounds: 3, seats, powerUps: true, maxPlanets: 2 };
+const easySeats: Seat[] = ['easy', 'easy', 'off', 'off', 'off', 'off'];
+const easySettings = { ...cloneSettings(DEFAULT_SETTINGS), rounds: 3, seats: easySeats, powerUps: true, maxPlanets: 2 };
+
+let played: { reports: LocalGameReport[]; match: ReturnType<typeof createMatch> } | null = null;
 
 function play(): { reports: LocalGameReport[]; match: ReturnType<typeof createMatch> } {
+  if (played) return played;
   const match = createMatch('classic', settings, { seats, seed: 4, deterministicCpu: true });
   const reports: LocalGameReport[] = [];
   trackLocalGame(match, settings, (report) => reports.push(report));
@@ -15,7 +20,8 @@ function play(): { reports: LocalGameReport[]; match: ReturnType<typeof createMa
     match.update(1 / 30);
     if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();
   }
-  return { reports, match };
+  played = { reports, match };
+  return played;
 }
 
 describe('telling the relay of a game played here', () => {
@@ -40,9 +46,9 @@ describe('telling the relay of a game played here', () => {
   });
 
   it('says nothing of a game that was left halfway, and starts over on a rematch', () => {
-    const match = createMatch('classic', settings, { seats, seed: 9, deterministicCpu: true });
+    const match = createMatch('classic', easySettings, { seats: easySeats, seed: 9, deterministicCpu: true });
     const reports: LocalGameReport[] = [];
-    trackLocalGame(match, settings, (report) => reports.push(report));
+    trackLocalGame(match, easySettings, (report) => reports.push(report));
     for (let i = 0; i < 100_000 && match.round < 2; i++) {
       match.update(1 / 30);
       if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();

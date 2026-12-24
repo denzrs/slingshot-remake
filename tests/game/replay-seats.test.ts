@@ -5,7 +5,7 @@ import type { ReplayScript, SeatChange } from '../../src/game/replay';
 import { turnReport } from '../../src/game/roundReport';
 import { DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
 
-const seats: Seat[] = ['hard', 'medium', 'medium', 'off', 'off', 'off'];
+const seats: Seat[] = ['easy', 'easy', 'easy', 'off', 'off', 'off'];
 const settings = { ...DEFAULT_SETTINGS, rounds: 3, seats };
 const DT = 1 / 30;
 /** The seat whose person drops out and comes back. */
@@ -43,7 +43,7 @@ function replayOf(reports: ReturnType<typeof turnReport>[], seatChanges: SeatCha
 }
 
 /** A game in which seat `GONE` leaves the table and comes back as `act` says; the replay must end where the game did. */
-function flownAgain(act: Step, mode: Mode = 'classic', rules: Rules = settings, replayRules: Rules = rules): { original: ClassicMatch; again: ClassicMatch; changes: SeatChange[] } {
+function flownAgain(act: Step, mode: Mode = 'classic', rules: Rules = settings, replayRules: Rules = rules): { original: ClassicMatch; again: ClassicMatch; reports: ReturnType<typeof turnReport>[]; changes: SeatChange[] } {
   const original = createMatch(mode, rules, { seats, seed: 5, deterministicCpu: true }) as unknown as ClassicMatch;
   const reports: ReturnType<typeof turnReport>[] = [];
   const changes: SeatChange[] = [];
@@ -51,7 +51,7 @@ function flownAgain(act: Step, mode: Mode = 'classic', rules: Rules = settings, 
   original.onSeatChange((change) => changes.push(change));
   play(original, act);
   expect(original.phase).toBe('gameOver');
-  return { original, again: replayOf(reports, changes, mode, replayRules), changes };
+  return { original, again: replayOf(reports, changes, mode, replayRules), reports, changes };
 }
 
 function expectSameGame(original: ClassicMatch, again: ClassicMatch): void {
@@ -150,12 +150,12 @@ describe('a seat that drops out and comes back is flown again the way it was pla
       once((m) => m.phase === 'killcam' && m.decided, (m) => m.setAway(GONE, true)),
       once((m) => m.phase === 'aiming' && m.shotLog.turn >= 2 && m.players[GONE].away, (m) => m.setAway(GONE, false)),
     );
-    const { original, again, changes } = flownAgain(act(), 'classic', killcams);
+    const { original, again, reports, changes } = flownAgain(act(), 'classic', killcams);
     // The round it came at was already reported: filed under it, the relay would turn it away.
     expect(changes[0]).toMatchObject({ round: 2, turn: 1, player: GONE, change: 'away', when: 'between' });
     expectSameGame(original, again);
     // A replay watched without the killcam makes it at the same point of the game.
-    expectSameGame(original, flownAgain(act(), 'classic', killcams, { ...killcams, killcam: 'off' }).again);
+    expectSameGame(original, replayOf(reports, changes, 'classic', { ...killcams, killcam: 'off' }));
   });
 
   it('when the person leaves for good', () => {

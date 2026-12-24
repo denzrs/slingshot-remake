@@ -3,7 +3,7 @@ import { cloneSettings, DEFAULT_SETTINGS, type Seat, type Settings } from '../..
 import { createMatch } from '../../src/game';
 import type { Anomaly } from '../../src/sim/config';
 import type { GameMode } from '../../src/sim/modes';
-import { checkGolden, hash, num } from './golden';
+import { checkGoldenSlice, hash, num } from './golden';
 
 /**
  * Whole matches played by CPUs from a fixed seed, with the power-ups on: every flight, every kill, every placement and
@@ -21,6 +21,46 @@ const SETS: { name: string; anomalies: Anomaly[] }[] = [
 ];
 const SEEDS = [11];
 const DT = 1 / 60;
+
+interface MatchCase {
+  key: string;
+  mode: GameMode;
+  anomalies: Anomaly[];
+  seed: number;
+}
+
+const CASES: MatchCase[] = [];
+for (const mode of MODES) {
+  for (const set of SETS) {
+    // Pinball bounces in a world that turns under its sun amplify the last bits of a float until the CPUs' choices differ: the same match
+    // ends in the same score on another Node version or CPU, with another list of events. The other eleven records hold across them.
+    if (mode === 'solar' && set.name === 'pinball-fusion') continue;
+    for (const seed of SEEDS) CASES.push({ key: `${mode}/${set.name}/${seed}`, mode, anomalies: set.anomalies, seed });
+  }
+}
+
+const ALL_KEYS = CASES.map((c) => c.key);
+
+/** Spread across worker files so the 11 full matches run in parallel instead of serially in one worker. */
+export const GOLDEN_MATCH_FILES = 4;
+
+/**
+ * Balanced slice assignment (by recorded update count) so the two longest matches
+ * (`solar/trick-fuse` and `horizon/white-unstable`) never share a worker.
+ */
+const SLICE_OF: Record<string, number> = {
+  'solar/trick-fuse/11': 0,
+  'classic/trick-fuse/11': 0,
+  'horizon/white-unstable/11': 1,
+  'solar/none/11': 1,
+  'classic/pinball-fusion/11': 2,
+  'horizon/none/11': 2,
+  'solar/white-unstable/11': 2,
+  'horizon/pinball-fusion/11': 3,
+  'classic/white-unstable/11': 3,
+  'horizon/trick-fuse/11': 3,
+  'classic/none/11': 0,
+};
 
 function settings(mode: GameMode, anomalies: Anomaly[]): Settings {
   return { ...cloneSettings(DEFAULT_SETTINGS), rounds: 2, seats, powerUps: true, maxPlanets: 5, simultaneousShots: mode === 'classic', anomalies: [...anomalies] };
@@ -42,17 +82,13 @@ function play(mode: GameMode, anomalies: Anomaly[], seed: number): string {
   return `${match.phase}:${updates}:${scores}:${hash(events.join('|'))}`;
 }
 
-describe('golden matches', () => {
-  it('play out as they played out when they were recorded', () => {
-    const actual: Record<string, string> = {};
-    for (const mode of MODES) {
-      for (const set of SETS) {
-        // Pinball bounces in a world that turns under its sun amplify the last bits of a float until the CPUs' choices differ: the same match
-        // ends in the same score on another Node version or CPU, with another list of events. The other eleven records hold across them.
-        if (mode === 'solar' && set.name === 'pinball-fusion') continue;
-        for (const seed of SEEDS) actual[`${mode}/${set.name}/${seed}`] = play(mode, set.anomalies, seed);
-      }
-    }
-    checkGolden('matches', actual);
-  }, 300_000);
-});
+export function defineGoldenMatchTests(slice: number): void {
+  const own = CASES.filter((item, i) => (SLICE_OF[item.key] ?? (i % GOLDEN_MATCH_FILES)) === slice);
+  describe(`golden matches (${slice + 1} of ${GOLDEN_MATCH_FILES})`, () => {
+    it('play out as they played out when they were recorded', () => {
+      const actual: Record<string, string> = {};
+      for (const item of own) actual[item.key] = play(item.mode, item.anomalies, item.seed);
+      checkGoldenSlice('matches', actual, ALL_KEYS);
+    }, 120_000);
+  });
+}

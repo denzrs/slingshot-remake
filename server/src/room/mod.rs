@@ -54,6 +54,8 @@ pub struct RoomManager {
     net: Connections,
     /// When each connection last renamed itself, so a rename cannot be repeated at the connection's message rate.
     last_rename: HashMap<u64, std::time::Instant>,
+    /// Minimum time between two renames on one connection (`RENAME_COOLDOWN` by default).
+    rename_cooldown: std::time::Duration,
     /// Where the host's round reports go; none in the tests that have no business writing files.
     stats: Option<Arc<Stats>>,
     /// The room list goes out at most once per `lobby_interval`; see `broadcast_lobby`.
@@ -99,6 +101,7 @@ impl RoomManager {
             watching: HashMap::new(),
             net: Connections::default(),
             last_rename: HashMap::new(),
+            rename_cooldown: RENAME_COOLDOWN,
             stats: None,
             // Unthrottled unless asked for: the tests read every broadcast as it happens.
             lobby: LobbyThrottle::default(),
@@ -126,6 +129,12 @@ impl RoomManager {
     /// Send the room list at most once per `interval`, the last change always included.
     pub fn with_lobby_interval(mut self, interval: std::time::Duration) -> Self {
         self.lobby.interval = interval;
+        self
+    }
+
+    /// Shortest allowed interval between two renames of one connection.
+    pub fn with_rename_cooldown(mut self, cooldown: std::time::Duration) -> Self {
+        self.rename_cooldown = cooldown;
         self
     }
 

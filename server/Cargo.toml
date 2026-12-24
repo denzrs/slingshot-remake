@@ -26,3 +26,16 @@ rustrict = "0.7"
 [lints.rust]
 # `cargo kani` sets `cfg(kani)` for the proofs next to the tests (see AGENTS.md).
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+# Optimize password hashing primitives in debug builds so `cargo test` and local
+# relay tests do not spend seconds per scrypt derivation.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
