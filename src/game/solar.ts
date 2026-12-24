@@ -1,4 +1,4 @@
-import { PHYSICS, SOLAR, SOLAR_STORM, SUDDEN_DEATH, type SuddenDeathKind } from '../sim/config';
+import { fieldGrowth, PHYSICS, SOLAR, SOLAR_STORM, SUDDEN_DEATH, type SuddenDeathKind } from '../sim/config';
 import type { Nebula, Planet } from '../sim/physics';
 import { createRng, intRange, range, type Rng } from '../sim/rng';
 import { onOrbit, orbitOf, orbitTurn } from '../sim/world';
@@ -109,7 +109,7 @@ export class SolarMatch extends ClassicMatch {
     if (!sun) return;
     this.swelling = {
       fromRadius: sun.radius,
-      toRadius: SUDDEN_DEATH.GIANT_RADII[step - 1],
+      toRadius: SUDDEN_DEATH.GIANT_RADII[step - 1] * fieldGrowth(this.world),
       fromMass: sun.mass,
       toMass: sun.mass * SUDDEN_DEATH.GIANT_MASS,
       fromGiant: sun.giant ?? 0,
@@ -200,7 +200,7 @@ export class SolarMatch extends ClassicMatch {
     const wanted = intRange(rng, SOLAR_STORM.MIN_CLOUDS, SOLAR_STORM.MAX_CLOUDS);
     for (let tries = 0; tries < 60 && clouds.length < wanted; tries++) {
       const radius = range(rng, SOLAR_STORM.MIN_RADIUS, SOLAR_STORM.MAX_RADIUS);
-      const spot = onOrbit(range(rng, SOLAR_STORM.MIN_DIST, SOLAR_STORM.MAX_DIST), rng() * Math.PI * 2, this.world);
+      const spot = onOrbit(range(rng, SOLAR_STORM.MIN_DIST, SOLAR_STORM.MAX_DIST) * fieldGrowth(this.world), rng() * Math.PI * 2, this.world);
       const inside = spot.x > radius * 0.4 && spot.x < this.world.width - radius * 0.4 && spot.y > radius * 0.4 && spot.y < this.world.height - radius * 0.4;
       if (!inside || clouds.some((c) => Math.hypot(c.x - spot.x, c.y - spot.y) < (c.radius + radius) * SOLAR_STORM.OVERLAP)) continue;
       clouds.push({ ...spot, radius, seed: rng(), storm: true });
@@ -246,7 +246,7 @@ export class SolarMatch extends ClassicMatch {
     const world = this.world;
     const move = (o: { x: number; y: number }, free = false): void => {
       const { r, a } = orbitOf(o.x, o.y, this.world);
-      const to = onOrbit(r, a + orbitTurn(r) * share, this.world);
+      const to = onOrbit(r, a + orbitTurn(r, this.world) * share, this.world);
       // What was dropped off its orbit (a teleported ship, a pickup) is kept on the field.
       o.x = free ? Math.min(this.world.width - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.x)) : to.x;
       o.y = free ? Math.min(this.world.height - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.y)) : to.y;

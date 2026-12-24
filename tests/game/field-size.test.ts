@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createChallenge, createMatch, registerGameMode, unregisterGameMode, ClassicMatch, type GameModeDefinition, type Match, type MatchOptions } from '../../src/game';
+import { createChallenge, createMatch, registerGameMode, unregisterGameMode, ClassicMatch, type GameModeDefinition, type HorizonMatch, type Match, type MatchOptions } from '../../src/game';
 import { Training } from '../../src/game/training';
 import { turnReport, roundReport } from '../../src/game/roundReport';
+import { orbitLimits } from '../../src/sim/world';
 import { dailyChallenge } from '../../src/sim/challenge';
-import { FIELD, FIELD_MAX, fieldSizeFor, fitFieldSize, setFieldSize, setSeatLimit, DEFAULT_SEATS } from '../../src/sim/config';
+import { FIELD, FIELD_MAX, HORIZON, SOLAR, fieldSizeFor, fitFieldSize, setFieldSize, setSeatLimit, DEFAULT_SEATS } from '../../src/sim/config';
 import { packWireMessage, unpackWireMessage } from '../../src/net/messagepack';
 import { netMatch, type NetGame } from '../../src/net/netMatch';
 import { SnapshotDecoder, SnapshotEncoder } from '../../src/net/netsync';
@@ -73,10 +74,10 @@ describe('a match on a bigger field', () => {
     const opts = { ...options, simultaneous: mode === 'horizon' };
     const match = createMatch(mode, settings, opts);
     expect(size(match)).toEqual(BIG);
-    if (mode !== 'solar') {
-      expect(Math.max(...match.world.ships.map((s) => s.x))).toBeGreaterThan(FIELD.width);
-      expect(Math.max(...match.world.ships.map((s) => s.y))).toBeGreaterThan(FIELD.height);
-    }
+    // Out beyond where the usual field would have its ships: round the rim, and in a Solar System on the wider orbits.
+    const far = mode === 'solar' ? SOLAR.OUTER_ORBIT : FIELD.height / 2;
+    const centre = { x: BIG.width / 2, y: BIG.height / 2 };
+    expect(Math.max(...match.world.ships.map((s) => Math.hypot((s.x - centre.x) / SOLAR.STRETCH, s.y - centre.y)))).toBeGreaterThan(far);
     const reports = play(match);
     expect(match.phase).toBe('gameOver');
     expect(roundReport(match).field).toEqual(BIG);
@@ -93,6 +94,15 @@ describe('a match on a bigger field', () => {
     expect(again.replayState).not.toBe('drifted');
     expect(replayed.map((r) => r.players)).toEqual(reports.map((r) => r.players));
   }, 60_000);
+
+  it('scales the orbits of a Solar System and the hole of Event Horizon with it', () => {
+    expect(orbitLimits(BIG)).toEqual({ inner: SOLAR.INNER_ORBIT * 1.25, outer: SOLAR.OUTER_ORBIT * 1.25 });
+    expect(orbitLimits(FIELD)).toEqual({ inner: SOLAR.INNER_ORBIT, outer: SOLAR.OUTER_ORBIT });
+    big();
+    const match = createMatch('horizon', settings, options) as HorizonMatch;
+    expect(match.world.holes[0].radius).toBe(HORIZON.START_RADIUS * 1.25);
+    expect(match.nextHoleRadius).toBe((HORIZON.START_RADIUS + HORIZON.GROWTH + HORIZON.GROWTH_ACCEL) * 1.25);
+  });
 
   it('is shown by a guest whose build asks for no size, and by one whose build asks for another', () => {
     big();

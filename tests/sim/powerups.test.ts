@@ -84,8 +84,8 @@ describe('power-up placement', () => {
     const world = { ...emptyWorld(), planets: [sun] };
     world.ships[1] = { ...onOrbit(260, 0, FIELD), alive: true };
     const lands = teleportLanding(world, 0);
-    expect(orbitSector(240)).not.toBe(orbitSector(260));
-    expect(orbitSector(300)).toBe(orbitSector(260));
+    expect(orbitSector(240, FIELD)).not.toBe(orbitSector(260, FIELD));
+    expect(orbitSector(300, FIELD)).toBe(orbitSector(260, FIELD));
     // Across the sun, but at another speed, 20 apart: the faster one laps the other and runs into it.
     expect(lands(onOrbit(240, Math.PI, FIELD))).toBe(false);
     expect(lands(onOrbit(200, Math.PI, FIELD))).toBe(true);
@@ -103,7 +103,7 @@ describe('power-up placement', () => {
     const lands = teleportLanding(world, 0);
     const gap = POWER_UP.TELEPORT_AIMED_SHIP_GAP;
     // Beside it, on the same orbit's speed: more than the gap on the field, but a quarter turn on the two lie one above the other, 1.6 times closer.
-    expect(orbitSector(300 - (gap * 1.2) / SOLAR.STRETCH)).toBe(orbitSector(300));
+    expect(orbitSector(300 - (gap * 1.2) / SOLAR.STRETCH, FIELD)).toBe(orbitSector(300, FIELD));
     expect(lands({ x: ship.x - gap * 1.2, y: ship.y })).toBe(false);
     expect(lands({ x: ship.x - gap * SOLAR.STRETCH - 5, y: ship.y })).toBe(true);
   });
@@ -122,7 +122,7 @@ describe('power-up placement', () => {
     const planet = { ...onOrbit(150, 0, FIELD), radius: 20, mass: 1, seed: 2, style: 'rocky' as const, tint: '#fff' };
     const world = { ...emptyWorld([[300, 400]]), planets: [sun, planet] };
     const lands = teleportLanding(world, 0);
-    expect(orbitSector(185)).not.toBe(orbitSector(150));
+    expect(orbitSector(185, FIELD)).not.toBe(orbitSector(150, FIELD));
     // Across the sun, far from the planet now, but on an orbit it passes within its own size of.
     expect(lands(onOrbit(175, Math.PI, FIELD))).toBe(false);
     expect(lands(onOrbit(185, Math.PI, FIELD))).toBe(true);

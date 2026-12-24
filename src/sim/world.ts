@@ -1,4 +1,4 @@
-import { FIELD, HORIZON, SOLAR, type FieldSize } from './config';
+import { FIELD, fieldGrowth, HORIZON, SOLAR, type FieldSize } from './config';
 import type { AnyPlanetStyle, BlackHole, Planet, PlanetStyle, Ship, World } from './physics';
 import { extraStyleFor, placedDensity, shaped, sunSeedFor, tintsOf, type WorldStyles } from './planet-styles';
 import { cloneObject, generateObjects, type ObjectGenerator, type WorldObject } from './objects';
@@ -148,7 +148,7 @@ function generateBase(seed: number, opts: WorldOptions): World {
     ? [{
         x: width / 2 + range(rng, -40, 40),
         y: height / 2 + range(rng, -30, 30),
-        radius: HORIZON.START_RADIUS,
+        radius: HORIZON.START_RADIUS * fieldGrowth(field),
         mass: HORIZON.START_MASS,
       }]
     : [];
@@ -271,6 +271,9 @@ export function onOrbit(r: number, a: number, field: FieldSize): { x: number; y:
   return { x: c.x + Math.cos(a) * r * SOLAR.STRETCH, y: c.y + Math.sin(a) * r };
 }
 
+/** The innermost and outermost orbit on this field. */
+export const orbitLimits = (field: FieldSize): { inner: number; outer: number } => ({ inner: SOLAR.INNER_ORBIT * fieldGrowth(field), outer: SOLAR.OUTER_ORBIT * fieldGrowth(field) });
+
 /** The widest orbit that stays `SOLAR.FREE_EDGE` inside the field all the way round: on one wider, a body dropped off its orbit is pushed along the edge and leaves it. */
 export function freeOrbitLimit(field: FieldSize): number {
   const c = solarCenter(field);
@@ -279,11 +282,13 @@ export function freeOrbitLimit(field: FieldSize): number {
 }
 
 /** Which of the three sectors an orbit of radius `r` lies in: 0 near the sun, 2 far out. */
-export const orbitSector = (r: number): number =>
-  Math.min(SOLAR.SECTOR_STEPS.length - 1, Math.max(0, Math.floor(((r - SOLAR.INNER_ORBIT) / (SOLAR.OUTER_ORBIT - SOLAR.INNER_ORBIT)) * SOLAR.SECTOR_STEPS.length)));
+export function orbitSector(r: number, field: FieldSize): number {
+  const { inner, outer } = orbitLimits(field);
+  return Math.min(SOLAR.SECTOR_STEPS.length - 1, Math.max(0, Math.floor(((r - inner) / (outer - inner)) * SOLAR.SECTOR_STEPS.length)));
+}
 
 /** How far a body on an orbit of radius `r` turns in one step: it moves slowly near the sun and faster farther out. */
-export const orbitTurn = (r: number): number => (Math.PI * 2) / SOLAR.SECTOR_STEPS[orbitSector(r)];
+export const orbitTurn = (r: number, field: FieldSize): number => (Math.PI * 2) / SOLAR.SECTOR_STEPS[orbitSector(r, field)];
 
 /** One orbit: shared by up to three planets (spread evenly round it, same speed), or by some of the ships, who may have a planet along (its radius is in `guests`). */
 type Body = { kind: 'planets'; radii: number[] } | { kind: 'ships'; guests: number[] };
@@ -312,7 +317,8 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
   for (let i = 0; i < radii.length; i += 3) bodies.push({ kind: 'planets', radii: radii.slice(i, i + 3) });
   const half = (b: Body): number => (b.kind === 'planets' ? Math.max(...b.radii) : Math.max(SOLAR.SHIP_BAND, ...b.guests));
   const span = (list: readonly Body[]): number => list.reduce((sum, b) => sum + 2 * half(b) + SOLAR.ORBIT_GAP, -SOLAR.ORBIT_GAP);
-  const room = SOLAR.OUTER_ORBIT - SOLAR.INNER_ORBIT;
+  const { inner, outer } = orbitLimits(field);
+  const room = outer - inner;
   bodies.push(...lanes);
   // Too many for the room: the planets give way, the ships' orbits stay.
   while (span(bodies) > room) {
@@ -343,7 +349,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
   }];
   const bandRadii: number[] = [];
   const bandGuests: number[][] = [];
-  let cursor = SOLAR.INNER_ORBIT + slack * rng();
+  let cursor = inner + slack * rng();
   for (const body of order) {
     const r = cursor + half(body);
     cursor += 2 * half(body) + SOLAR.ORBIT_GAP + slack;

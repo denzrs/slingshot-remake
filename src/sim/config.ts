@@ -31,6 +31,12 @@ export function fitFieldSize(size: FieldSize | null | undefined): FieldSize {
   return width === FIELD.width ? FIELD : { width, height: (width / 8) * 5 };
 }
 
+/**
+ * How much longer the sides of a field are than `FIELD`'s (1 on the usual one). What is laid out as a distance over the field
+ * grows by it: a Solar System's orbits, storm and red giant, and Event Horizon's hole with its pull inwards.
+ */
+export const fieldGrowth = ({ height }: FieldSize): number => height / FIELD.height;
+
 type FieldChoice = (match: { mode: AnyGameMode; ships: number }) => FieldSize | null;
 let fieldChoice: FieldChoice | null = null;
 

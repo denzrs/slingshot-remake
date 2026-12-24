@@ -71,7 +71,7 @@ describe('solar system world', () => {
   it('turns a circle in 12 steps near the sun, 8 in the middle and 4 far out', () => {
     const third = (SOLAR.OUTER_ORBIT - SOLAR.INNER_ORBIT) / 3;
     for (const [r, steps] of [[SOLAR.INNER_ORBIT + 1, 12], [SOLAR.INNER_ORBIT + third * 0.9, 12], [SOLAR.INNER_ORBIT + third * 1.5, 8], [SOLAR.OUTER_ORBIT - third * 0.1, 4], [SOLAR.OUTER_ORBIT, 4]] as const) {
-      expect(orbitTurn(r) * steps).toBeCloseTo(Math.PI * 2, 9);
+      expect(orbitTurn(r, FIELD) * steps).toBeCloseTo(Math.PI * 2, 9);
     }
   });
 });
@@ -88,7 +88,7 @@ describe('solar system orbits', () => {
       for (let step = 0; step < 200; step++) {
         for (const { o } of bodies) {
           const { r, a } = orbitOf(o.x, o.y, FIELD);
-          const to = onOrbit(r, a + orbitTurn(r) * 0.2, FIELD);
+          const to = onOrbit(r, a + orbitTurn(r, FIELD) * 0.2, FIELD);
           o.x = to.x;
           o.y = to.y;
         }
@@ -283,7 +283,7 @@ describe('what the power-ups planted', () => {
         const to = orbitOf(o.x, o.y, FIELD);
         expect(to.r).toBeCloseTo(from.r, 3);
         // A whole step on its own orbit, the way a planet there would go.
-        expect((to.a - from.a + Math.PI * 4) % (Math.PI * 2)).toBeCloseTo(orbitTurn(from.r), 3);
+        expect((to.a - from.a + Math.PI * 4) % (Math.PI * 2)).toBeCloseTo(orbitTurn(from.r, FIELD), 3);
       });
     } finally {
       match.dispose();

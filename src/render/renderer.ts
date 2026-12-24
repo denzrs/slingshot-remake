@@ -11,7 +11,7 @@ import { POWER_UP, PREVIEW_POINTS } from '../sim/powerups';
 import { renderBackdrop, type View } from './backdrop';
 import { applyUpright, fieldToScreen, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale, type FieldPlacement } from './layout';
 import { fillTextUpright, isTurned, strokeTextUpright, screenOffset, setTurned, uprightFrame } from './orientation';
-import { orbitOf, solarCenter } from '../sim/world';
+import { orbitLimits, orbitOf, solarCenter } from '../sim/world';
 import { drawLens } from './blackhole';
 import { lighten, rgba } from './color';
 import { acrossOf, gatePoint, lensAt, type Lens } from './loop-gate';
@@ -497,7 +497,7 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(255, 90, 110, 0.35)';
-    for (const r of [SOLAR.INNER_ORBIT, SOLAR.OUTER_ORBIT]) {
+    for (const r of Object.values(orbitLimits(world))) {
       ctx.beginPath();
       ctx.ellipse(centre.x, centre.y, r * SOLAR.STRETCH, r, 0, 0, Math.PI * 2);
       ctx.stroke();

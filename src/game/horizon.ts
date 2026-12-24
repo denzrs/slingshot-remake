@@ -1,4 +1,4 @@
-import { AIM, HORIZON, PHYSICS, SCORING, COLORS, WORMHOLE } from '../sim/config';
+import { fieldGrowth, AIM, HORIZON, PHYSICS, SCORING, COLORS, WORMHOLE } from '../sim/config';
 import { t } from '../platform/i18n';
 import type { StyleKind } from '../sim/physics';
 import { POWER_UP } from '../sim/powerups';
@@ -138,7 +138,12 @@ export class HorizonMatch extends Match {
     const hole = this.world.holes[0];
     if (!hole || this.phase === 'roundOver' || this.phase === 'gameOver') return null;
     if (this.collapse) return this.collapse.toRadius;
-    return hole.radius + HORIZON.GROWTH + HORIZON.GROWTH_ACCEL * this.volleyNo;
+    return hole.radius + this.holeGrowth;
+  }
+
+  /** How much the hole's radius grows at the end of this volley: more on a bigger field, so it gets to the ships after as many volleys. */
+  private get holeGrowth(): number {
+    return (HORIZON.GROWTH + HORIZON.GROWTH_ACCEL * this.volleyNo) * fieldGrowth(this.world);
   }
 
   devourProgress(seed: number): number {
@@ -339,14 +344,16 @@ export class HorizonMatch extends Match {
   /** The black hole grows, eats what comes too close and pulls everything else inwards. */
   private startCollapse(): void {
     const hole = this.world.holes[0];
-    const toRadius = hole.radius + HORIZON.GROWTH + HORIZON.GROWTH_ACCEL * this.volleyNo;
+    const toRadius = hole.radius + this.holeGrowth;
+    // The drift falls with the square of the distance: distances `k` times as long need `k³` for a pull `k` times as long.
+    const k = fieldGrowth(this.world);
     let toMass = hole.mass + HORIZON.MASS_PER_VOLLEY;
     const pull = (x: number, y: number, factor: number, margin: number): Drift => {
       const d = Math.hypot(x - hole.x, y - hole.y);
-      const drift = Math.min(HORIZON.MAX_DRIFT, Math.max(HORIZON.MIN_DRIFT, (HORIZON.DRIFT * hole.mass) / (d * d))) * factor;
+      const drift = Math.min(HORIZON.MAX_DRIFT * k, Math.max(HORIZON.MIN_DRIFT * k, (HORIZON.DRIFT * hole.mass * k ** 3) / (d * d))) * factor;
       const lost = d - drift < toRadius + margin;
-      const k = lost ? 1 : drift / d;
-      return { fromX: x, fromY: y, toX: x + (hole.x - x) * k, toY: y + (hole.y - y) * k, lost };
+      const way = lost ? 1 : drift / d;
+      return { fromX: x, fromY: y, toX: x + (hole.x - x) * way, toY: y + (hole.y - y) * way, lost };
     };
 
     const planets = new Map<number, Drift>();
