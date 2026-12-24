@@ -1,4 +1,4 @@
-import { ChallengeMatch, FIELD, buildSector, clearOfBodies, dailyChallenge, defineExtension, defineWorldObject, range, type Challenge, type ObjectGenerator, type Sector, type Settings, type Shot, type World, type WorldObject } from '../api';
+import { ChallengeMatch, buildSector, clearOfBodies, dailyChallenge, defineExtension, defineWorldObject, range, type Challenge, type ObjectGenerator, type Sector, type Settings, type Shot, type World, type WorldObject } from '../api';
 
 /**
  * Example of an object of the world: a mirror wall. A wall of light that a shot bounces off, with its angle kept (angle in, angle out),
@@ -86,8 +86,8 @@ export function mirrorWalls(count: number): ObjectGenerator {
     for (let attempt = 0; made.length < count && attempt < 200; attempt++) {
       const length = Math.round(range(rng, 70, 150));
       const angle = Math.round(range(rng, 0, 180) / 5) * 5;
-      const x = range(rng, 220, FIELD.width - 220);
-      const y = range(rng, 170, FIELD.height - 120);
+      const x = range(rng, 220, world.width - 220);
+      const y = range(rng, 170, world.height - 120);
       const mirror: Mirror = { kind: KIND, x, y, data: { length, angle } };
       const { ax, ay, bx, by } = mirrorEnds(mirror);
       // Clear at both ends and in the middle, and of the mirrors already standing.

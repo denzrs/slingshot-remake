@@ -1,17 +1,13 @@
 import { DARK_CELL, DARK_MARGIN } from '../../game/dark-matter';
-import { COLORS, FIELD } from '../../sim/config';
+import { COLORS } from '../../sim/config';
 import { rgba } from '../color';
 import { traceDarkIso, type DarkIso } from '../dark-iso';
-import { beyondClearing, createDarkDissolve, hash2, stepDarkDissolve, tile, type DarkDissolve } from './dark-fog';
+import { matterSize, beyondClearing, createDarkDissolve, hash2, stepDarkDissolve, tile, type DarkDissolve } from './dark-fog';
 import { holoPolygon } from './holo-art';
 import type { DarkMasks } from './painter';
 
 const GLOW = '#7fe8ff';
-const FULL_W = FIELD.width + 2 * DARK_MARGIN;
-const FULL_H = FIELD.height + 2 * DARK_MARGIN;
 const BODY_SCALE = 0.5;
-const BODY_W = Math.ceil(FULL_W * BODY_SCALE);
-const BODY_H = Math.ceil(FULL_H * BODY_SCALE);
 const IDLE_FPS = 6;
 /** Honeycomb size in field units for cells that light up and shrink as a shot scans/dissolves the projection. */
 const HEX_R = 11;
@@ -146,13 +142,16 @@ export function drawHoloDark(ctx: CanvasRenderingContext2D, masks: DarkMasks, ti
   });
 
   const { id, cover, cols, rows, version } = masks.field;
+  const full = matterSize(masks);
+  const bodyW = Math.ceil(full.w * BODY_SCALE);
+  const bodyH = Math.ceil(full.h * BODY_SCALE);
   let state = holoByCtx.get(ctx);
   if (!state) {
     state = {
       dissolve: createDarkDissolve(),
       mask: Object.assign(document.createElement('canvas'), { width: cols, height: rows }),
       maskData: null,
-      body: Object.assign(document.createElement('canvas'), { width: BODY_W, height: BODY_H }),
+      body: Object.assign(document.createElement('canvas'), { width: bodyW, height: bodyH }),
       basePattern: null,
       glowPattern: null,
       stamp: null,
@@ -162,6 +161,11 @@ export function drawHoloDark(ctx: CanvasRenderingContext2D, masks: DarkMasks, ti
       isoOuter: null,
     };
     holoByCtx.set(ctx, state);
+  }
+  if (state.body.width !== bodyW || state.body.height !== bodyH) {
+    state.body.width = bodyW;
+    state.body.height = bodyH;
+    state.stamp = null;
   }
   const active = stepDarkDissolve(state.dissolve, id, cover, cols, rows, version, time);
   const clearingKey = masks.clearing ? `${Math.round(masks.clearing.x)},${Math.round(masks.clearing.y)},${Math.round(masks.clearing.r)}` : '-';
@@ -184,18 +188,18 @@ export function drawHoloDark(ctx: CanvasRenderingContext2D, masks: DarkMasks, ti
     bc.globalCompositeOperation = 'source-over';
     bc.globalAlpha = 1;
     bc.fillStyle = state.basePattern ??= bc.createPattern(base, 'repeat')!;
-    bc.fillRect(0, 0, BODY_W, BODY_H);
+    bc.fillRect(0, 0, bodyW, bodyH);
     // the lattice breathes: slowly a little brighter, slowly back, as the projector keeps searching
     const pulse = 0.5 - 0.5 * Math.cos((time / 6) * Math.PI * 2);
     if (pulse > 0.01) {
       bc.globalAlpha = 0.35 * pulse;
       bc.fillStyle = state.glowPattern ??= bc.createPattern(hex, 'repeat')!;
-      bc.fillRect(0, 0, BODY_W, BODY_H);
+      bc.fillRect(0, 0, bodyW, bodyH);
     }
     bc.globalAlpha = 1;
     bc.globalCompositeOperation = 'destination-in';
     bc.imageSmoothingEnabled = true;
-    bc.drawImage(state.mask, 0, 0, BODY_W, BODY_H);
+    bc.drawImage(state.mask, 0, 0, bodyW, bodyH);
     if (masks.clearing) {
       const hx = (masks.clearing.x + DARK_MARGIN) * BODY_SCALE;
       const hy = (masks.clearing.y + DARK_MARGIN) * BODY_SCALE;
@@ -214,7 +218,7 @@ export function drawHoloDark(ctx: CanvasRenderingContext2D, masks: DarkMasks, ti
 
   ctx.save();
   ctx.globalAlpha = masks.fade;
-  ctx.drawImage(state.body, -DARK_MARGIN, -DARK_MARGIN, FULL_W, FULL_H);
+  ctx.drawImage(state.body, -DARK_MARGIN, -DARK_MARGIN, full.w, full.h);
   ctx.restore();
 
   beyondClearing(ctx, masks, () => {

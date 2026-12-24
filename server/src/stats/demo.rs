@@ -468,6 +468,7 @@ fn demo_round(index: usize, round: i64, team_mode: bool, local: bool) -> RoundRe
         tips,
         bonuses: Some(bonuses),
         secrets: None,
+        field: None,
         records,
     }
 }

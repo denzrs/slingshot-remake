@@ -1,4 +1,4 @@
-import { FIELD, PHYSICS, SOLAR, SOLAR_STORM, SUDDEN_DEATH, type SuddenDeathKind } from '../sim/config';
+import { PHYSICS, SOLAR, SOLAR_STORM, SUDDEN_DEATH, type SuddenDeathKind } from '../sim/config';
 import type { Nebula, Planet } from '../sim/physics';
 import { createRng, intRange, range, type Rng } from '../sim/rng';
 import { onOrbit, orbitOf, orbitTurn } from '../sim/world';
@@ -148,7 +148,7 @@ export class SolarMatch extends ClassicMatch {
    * the planets too, each as it gets there, and the round's banner waits until it has swept the field.
    */
   private supernova(): void {
-    const sun = this.sun ?? { x: FIELD.width / 2, y: FIELD.height / 2 };
+    const sun = this.sun ?? { x: this.world.width / 2, y: this.world.height / 2 };
     this.nova = true;
     const doomed = this.players.filter((p) => p.alive);
     this.emit({
@@ -200,8 +200,8 @@ export class SolarMatch extends ClassicMatch {
     const wanted = intRange(rng, SOLAR_STORM.MIN_CLOUDS, SOLAR_STORM.MAX_CLOUDS);
     for (let tries = 0; tries < 60 && clouds.length < wanted; tries++) {
       const radius = range(rng, SOLAR_STORM.MIN_RADIUS, SOLAR_STORM.MAX_RADIUS);
-      const spot = onOrbit(range(rng, SOLAR_STORM.MIN_DIST, SOLAR_STORM.MAX_DIST), rng() * Math.PI * 2);
-      const inside = spot.x > radius * 0.4 && spot.x < FIELD.width - radius * 0.4 && spot.y > radius * 0.4 && spot.y < FIELD.height - radius * 0.4;
+      const spot = onOrbit(range(rng, SOLAR_STORM.MIN_DIST, SOLAR_STORM.MAX_DIST), rng() * Math.PI * 2, this.world);
+      const inside = spot.x > radius * 0.4 && spot.x < this.world.width - radius * 0.4 && spot.y > radius * 0.4 && spot.y < this.world.height - radius * 0.4;
       if (!inside || clouds.some((c) => Math.hypot(c.x - spot.x, c.y - spot.y) < (c.radius + radius) * SOLAR_STORM.OVERLAP)) continue;
       clouds.push({ ...spot, radius, seed: rng(), storm: true });
     }
@@ -245,11 +245,11 @@ export class SolarMatch extends ClassicMatch {
   private turn(share: number): void {
     const world = this.world;
     const move = (o: { x: number; y: number }, free = false): void => {
-      const { r, a } = orbitOf(o.x, o.y);
-      const to = onOrbit(r, a + orbitTurn(r) * share);
+      const { r, a } = orbitOf(o.x, o.y, this.world);
+      const to = onOrbit(r, a + orbitTurn(r) * share, this.world);
       // What was dropped off its orbit (a teleported ship, a pickup) is kept on the field.
-      o.x = free ? Math.min(FIELD.width - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.x)) : to.x;
-      o.y = free ? Math.min(FIELD.height - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.y)) : to.y;
+      o.x = free ? Math.min(this.world.width - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.x)) : to.x;
+      o.y = free ? Math.min(this.world.height - SOLAR.FREE_EDGE, Math.max(SOLAR.FREE_EDGE, to.y)) : to.y;
     };
     for (const p of world.planets) {
       if (p.sun) continue;

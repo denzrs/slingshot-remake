@@ -302,6 +302,8 @@ export interface MatchOptions {
   simultaneous?: boolean;
   /** Played online, against the people of a room: the shot-down may bet on the round (with the room's rule on). */
   online?: boolean;
+  /** A guest or somebody in the stands of an online game: the host's state says how big the field is, so this build is not asked (`setFieldSize`). */
+  follower?: boolean;
   /**
    * The extras of extensions this match pays (`game/bonuses.ts`), by name. Without it every registered one is paid, as on this device.
    * An online game plays by the table's smallest set that the relay names in `game_start`; a replay by none.

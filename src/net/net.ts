@@ -1,3 +1,4 @@
+import type { FieldSize } from '../sim/config';
 import { registeredRuleIds } from '../data/extraRules';
 import { registeredAnomalies } from '../sim/anomalies';
 import { registeredGameModes, registeredSecretModes } from '../sim/modes';
@@ -292,6 +293,8 @@ export interface StatsReplay {
   /** Who sat where: a CPU's level, or null for a person; the team in team games. */
   seats: { cpu: NetworkCpuLevel | null; team: 0 | 1 | null }[];
   turns: ReplayTurn[];
+  /** The field the game was played on; absent for the usual one (1280 × 800). */
+  field?: FieldSize;
   /** The rounds the room skipped by vote. */
   skipped?: number[];
   /** Who dropped out, came back or left, in the order it came; absent when nobody did. */
@@ -507,7 +510,7 @@ export type ServerMessage =
  * by hand: a test notices when the wire changed (the messages, the state patches, the rules) and `npm run protocol` raises it here, in
  * `server/src/protocol.rs` and in `server/protocol-contract.json`.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /**
  * The address to open a socket on, with the protocol this client speaks added and, when the build has any, the power-ups (`?x=`)

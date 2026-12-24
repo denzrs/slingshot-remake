@@ -58,7 +58,7 @@ export function replayNeeds(game: Pick<NetGame, 'planetStyles' | 'sunKinds' | 'r
  * for offline games: from this device only the display settings (lines, particles, menu and game sounds, language) carry over.
  * A `script` makes it a replay.
  */
-export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions, 'online' | 'script'> = {}): NetMatch | null {
+export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions, 'online' | 'script' | 'follower'> = {}): NetMatch | null {
   // A game of a mode this build does not have (an extension's, off here) cannot be played or flown again: it would be Classic by mistake.
   if (!isAnyGameMode(game.gameMode)) return null;
   // A replay of worlds of styles this build lacks would fly into other worlds (`replayNeeds`; the stats page says which before it gets here).

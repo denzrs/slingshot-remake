@@ -1,4 +1,4 @@
-import { FIELD, HORIZON, SOLAR } from './config';
+import { FIELD, HORIZON, SOLAR, type FieldSize } from './config';
 import type { AnyPlanetStyle, BlackHole, Planet, PlanetStyle, Ship, World } from './physics';
 import { extraStyleFor, placedDensity, shaped, sunSeedFor, tintsOf, type WorldStyles } from './planet-styles';
 import { cloneObject, generateObjects, type ObjectGenerator, type WorldObject } from './objects';
@@ -119,6 +119,8 @@ interface WorldOptions {
   exactPlanets?: boolean;
   /** Kinds of world and sun that extensions added, which this match asks for: some planets and the sun may be of them. Left out, the world is the game's own and does not depend on any extension. */
   worldStyles?: WorldStyles;
+  /** The size of the field (`FIELD` when left out): see `setFieldSize`. */
+  field?: FieldSize;
   /** Objects of extensions to lay on the world once it is made (`objects.ts`). Each draws from a stream of its own, so the world is the same with or without them. */
   objects?: readonly ObjectGenerator[];
 }
@@ -137,9 +139,10 @@ export function generateWorld(seed: number, opts: WorldOptions): World {
 function generateBase(seed: number, opts: WorldOptions): World {
   const rng = createRng(seed);
   if (opts.solar) return generateSolarWorld(rng, opts);
-  const { width, height } = FIELD;
+  const field = opts.field ?? FIELD;
+  const { width, height } = field;
   const duel = opts.players === 2 && !opts.blackHole;
-  const ships = duel ? duelShips(rng) : ringShips(rng, opts.players, opts.teams ?? null);
+  const ships = duel ? duelShips(rng, field) : ringShips(rng, opts.players, opts.teams ?? null, field);
 
   const holes: BlackHole[] = opts.blackHole
     ? [{
@@ -192,7 +195,7 @@ export interface PlacedPlanet {
 }
 
 /** A world laid out by hand: no dice, the planets, holes and ships exactly where they were put. Ship 0 is the first player. */
-export function layoutWorld(layout: { planets: readonly PlacedPlanet[]; ships: readonly { x: number; y: number }[]; holes?: readonly BlackHole[]; objects?: readonly WorldObject[] }): World {
+export function layoutWorld(layout: { planets: readonly PlacedPlanet[]; ships: readonly { x: number; y: number }[]; holes?: readonly BlackHole[]; objects?: readonly WorldObject[]; field?: FieldSize }): World {
   const planets: Planet[] = layout.planets.map((placed, i) => {
     const rng = createRng(placed.seed ?? hashSeed('placed-planet', placed.x, placed.y, placed.radius, i));
     return shaped({
@@ -204,8 +207,8 @@ export function layoutWorld(layout: { planets: readonly PlacedPlanet[]; ships: r
     }, 1, false);
   });
   return {
-    width: FIELD.width,
-    height: FIELD.height,
+    width: (layout.field ?? FIELD).width,
+    height: (layout.field ?? FIELD).height,
     planets,
     ships: layout.ships.map(({ x, y }) => ({ x, y, alive: true })),
     holes: (layout.holes ?? []).map((hole) => ({ ...hole })),
@@ -217,8 +220,7 @@ export function layoutWorld(layout: { planets: readonly PlacedPlanet[]; ships: r
   };
 }
 
-function duelShips(rng: Rng): Ship[] {
-  const { width, height } = FIELD;
+function duelShips(rng: Rng, { width, height }: FieldSize): Ship[] {
   return [
     { x: range(rng, 70, 190), y: range(rng, 130, height - 130), alive: true },
     { x: range(rng, width - 190, width - 70), y: range(rng, 130, height - 130), alive: true },
@@ -231,8 +233,7 @@ function duelShips(rng: Rng): Ship[] {
  * With teams, teammates take neighbouring slots and the first team's arc faces left,
  * so two teams line up left vs right like the original duel.
  */
-function ringShips(rng: Rng, n: number, teams: readonly number[] | null): Ship[] {
-  const { width, height } = FIELD;
+function ringShips(rng: Rng, n: number, teams: readonly number[] | null, { width, height }: FieldSize): Ship[] {
   const cy = height / 2 + 25;
   const rx = width / 2 - 95;
   const ry = height / 2 - 115;
@@ -254,27 +255,27 @@ function ringShips(rng: Rng, n: number, teams: readonly number[] | null): Ship[]
 }
 
 /** The sun's place, and the centre everything in a Solar System turns around. */
-export const solarCenter = (): { x: number; y: number } => ({ x: FIELD.width / 2, y: FIELD.height / 2 + SOLAR.CENTER_Y_SHIFT });
+export const solarCenter = (field: FieldSize): { x: number; y: number } => ({ x: field.width / 2, y: field.height / 2 + SOLAR.CENTER_Y_SHIFT });
 
 /** Where on its orbit a point is: its orbit's radius (half-height) and its angle round the sun. */
-export function orbitOf(x: number, y: number): { r: number; a: number } {
-  const c = solarCenter();
+export function orbitOf(x: number, y: number, field: FieldSize): { r: number; a: number } {
+  const c = solarCenter(field);
   const dx = (x - c.x) / SOLAR.STRETCH;
   const dy = y - c.y;
   return { r: Math.hypot(dx, dy), a: Math.atan2(dy, dx) };
 }
 
 /** The point at angle `a` on the orbit of radius `r`. */
-export function onOrbit(r: number, a: number): { x: number; y: number } {
-  const c = solarCenter();
+export function onOrbit(r: number, a: number, field: FieldSize): { x: number; y: number } {
+  const c = solarCenter(field);
   return { x: c.x + Math.cos(a) * r * SOLAR.STRETCH, y: c.y + Math.sin(a) * r };
 }
 
 /** The widest orbit that stays `SOLAR.FREE_EDGE` inside the field all the way round: on one wider, a body dropped off its orbit is pushed along the edge and leaves it. */
-export function freeOrbitLimit(): number {
-  const c = solarCenter();
+export function freeOrbitLimit(field: FieldSize): number {
+  const c = solarCenter(field);
   const edge = SOLAR.FREE_EDGE;
-  return Math.min((c.x - edge) / SOLAR.STRETCH, (FIELD.width - edge - c.x) / SOLAR.STRETCH, c.y - edge, FIELD.height - edge - c.y);
+  return Math.min((c.x - edge) / SOLAR.STRETCH, (field.width - edge - c.x) / SOLAR.STRETCH, c.y - edge, field.height - edge - c.y);
 }
 
 /** Which of the three sectors an orbit of radius `r` lies in: 0 near the sun, 2 far out. */
@@ -292,8 +293,9 @@ type Body = { kind: 'planets'; radii: number[] } | { kind: 'ships'; guests: numb
  * that no two bodies ever come near, however far each has turned.
  */
 function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
-  const { width, height } = FIELD;
-  const centre = solarCenter();
+  const field = opts.field ?? FIELD;
+  const { width, height } = field;
+  const centre = solarCenter(field);
   const bands = Math.min(3, opts.players);
 
   const bodies: Body[] = [];
@@ -355,7 +357,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
       const a = turn + (k * Math.PI * 2) / body.radii.length;
       const style = styleFor(rng, radius, 24);
       planets.push(shaped({
-        ...onOrbit(r, a),
+        ...onOrbit(r, a, field),
         radius,
         mass: range(rng, 0.75, 1.3) * radius ** 3 * SOLAR.PLANET_HEAVY,
         ...dress(rng, style, radius <= 24, true, opts.worldStyles && { styles: opts.worldStyles, radius }),
@@ -374,7 +376,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
     const a = offset + (slot * Math.PI * 2) / n;
     const lane = slot % bandRadii.length;
     angles[lane].push(a);
-    ships[player] = { ...onOrbit(bandRadii[lane], a), alive: true };
+    ships[player] = { ...onOrbit(bandRadii[lane], a, field), alive: true };
   });
   // The guest planet takes the middle of the widest gap between the ships of its orbit, if it clears them all.
   bandGuests.forEach((guests, lane) => {
@@ -389,7 +391,7 @@ function generateSolarWorld(rng: Rng, opts: WorldOptions): World {
           at = a + gap / 2;
         }
       });
-      const spot = onOrbit(bandRadii[lane], at);
+      const spot = onOrbit(bandRadii[lane], at, field);
       if (ships.some((sh) => Math.hypot(sh.x - spot.x, sh.y - spot.y) < radius + SOLAR.SHIP_CLEARANCE)) continue;
       const style = styleFor(rng, radius, 24);
       planets.push(shaped({ ...spot, radius, mass: range(rng, 0.75, 1.3) * radius ** 3 * SOLAR.PLANET_HEAVY, ...dress(rng, style, radius <= 24, true, opts.worldStyles && { styles: opts.worldStyles, radius }) }, SOLAR.PLANET_HEAVY));

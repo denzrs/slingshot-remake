@@ -118,7 +118,7 @@ describe('sudden death in a Solar System', () => {
     try {
       const sun = match.world.planets.find((p) => p.sun)!;
       // A ship riding close round the sun is inside the first size the giant swells to, wherever its orbit takes it.
-      Object.assign(match.world.ships[2], onOrbit(50, 1));
+      Object.assign(match.world.ships[2], onOrbit(50, 1, FIELD));
       endPass(match, SUDDEN_DEATH.START_PASS);
       expect(match.phase).toBe('orbit');
       expect(match.notice?.text).toBe(t('notice.redGiant'));
@@ -139,7 +139,7 @@ describe('sudden death in a Solar System', () => {
     const match = play('solar', 5, 2) as SolarMatch;
     try {
       const scores = match.players.map((p) => p.score);
-      Object.assign(match.world.ships[1], onOrbit(50, 1));
+      Object.assign(match.world.ships[1], onOrbit(50, 1, FIELD));
       endPass(match, SUDDEN_DEATH.START_PASS);
       turn(match);
       expect(match.phase).toBe('roundOver');

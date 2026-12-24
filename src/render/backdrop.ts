@@ -1,4 +1,4 @@
-import { COLORS, type EdgeMode } from '../sim/config';
+import { COLORS, type EdgeMode, type FieldSize } from '../sim/config';
 import { createRng } from '../sim/rng';
 import { plateUnits } from './layout';
 import { rgba } from './color';
@@ -17,6 +17,8 @@ export interface View {
   stage?: { x: number; y: number; w: number; h: number };
   /** The field is turned a quarter round (its left side at the bottom): see `layout.ts`. */
   rotated?: boolean;
+  /** How big the field on screen is (`FIELD` when left out). */
+  field?: FieldSize;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface View {
  */
 export function renderBackdrop(view: View, edges: EdgeMode, painter: Pick<LookPainter, 'backdropArt' | 'border'>, drawFrame = true): HTMLCanvasElement {
   const { cssWidth, cssHeight, dpr, scale, offsetX, offsetY } = view;
-  const plate = plateUnits(!!view.rotated);
+  const plate = plateUnits(!!view.rotated, view.field);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(cssWidth * dpr);
   canvas.height = Math.round(cssHeight * dpr);

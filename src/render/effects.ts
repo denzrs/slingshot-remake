@@ -1,4 +1,4 @@
-import { COLORS, DEBRIS, FIELD, FONTS, PHYSICS, SUDDEN_DEATH, type Debris } from '../sim/config';
+import { COLORS, DEBRIS, FONTS, PHYSICS, SUDDEN_DEATH, type Debris } from '../sim/config';
 import type { Falling } from '../game';
 import type { BlackHole, World } from '../sim/physics';
 import { rgba } from './color';
@@ -906,8 +906,8 @@ export class Effects {
       gm[b] = PHYSICS.G * h.mass;
       r2[b] = h.radius * h.radius;
     }
-    const cx = FIELD.width / 2;
-    const cy = FIELD.height / 2;
+    const cx = world.width / 2;
+    const cy = world.height / 2;
     const fragments = this.fragments;
     const sparks = this.sparks;
     let kept = 0;

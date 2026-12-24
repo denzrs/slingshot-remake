@@ -1,5 +1,46 @@
-/** Logical play field. Physics runs in these units; rendering scales to the window. */
+import type { AnyGameMode } from './modes';
+
+/** A size of the play field, in field units. */
+export interface FieldSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The logical play field: physics runs in these units, rendering scales to the window. It is the size of a match unless a build
+ * asks for a bigger one (`setFieldSize`); whatever shows or checks a match reads the size from its `world`.
+ */
 export const FIELD = { width: 1280, height: 800 } as const;
+/** The biggest field a build can ask for. */
+export const FIELD_MAX = { width: 1920, height: 1200 } as const;
+/** A field is 16:10 and grows in these steps of its width, so that both sides stay whole cells of the dark matter (10 units). */
+const FIELD_STEP = 80;
+
+/** Whether a match can be played on this size. */
+export const isFieldSize = (width: unknown, height: unknown): boolean =>
+  typeof width === 'number' && width >= FIELD.width && width <= FIELD_MAX.width && width % FIELD_STEP === 0 && height === (width / 8) * 5;
+
+/**
+ * The field size closest to `size` that a match can be played on: the smallest one that holds it, inside `FIELD` to `FIELD_MAX`.
+ * `FIELD` for none, and for one that is no number.
+ */
+export function fitFieldSize(size: FieldSize | null | undefined): FieldSize {
+  if (!size || !Number.isFinite(size.width) || !Number.isFinite(size.height)) return FIELD;
+  const needed = Math.max(size.width, (size.height * 8) / 5);
+  const width = Math.min(FIELD_MAX.width, Math.max(FIELD.width, Math.ceil(needed / FIELD_STEP) * FIELD_STEP));
+  return width === FIELD.width ? FIELD : { width, height: (width / 8) * 5 };
+}
+
+type FieldChoice = (match: { mode: AnyGameMode; ships: number }) => FieldSize | null;
+let fieldChoice: FieldChoice | null = null;
+
+/** Sets how big the field of a match is, by its mode and its number of ships: once, before the game starts. `null` takes it back. */
+export function setFieldSize(choose: FieldChoice | null): void {
+  fieldChoice = choose;
+}
+
+/** The field a match of this mode with this many ships is played on in this build (`setFieldSize`). */
+export const fieldSizeFor = (mode: AnyGameMode, ships: number): FieldSize => fitFieldSize(fieldChoice?.({ mode, ships }));
 
 /** What the edge of the field does to a shot: lets it fly out and lose itself (void), throws it back (wall), or closes the field into a loop, so it comes out on the opposite side. */
 export const EDGE_MODES = ['void', 'wall', 'loop'] as const;

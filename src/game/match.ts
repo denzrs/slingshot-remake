@@ -1,5 +1,7 @@
 import { interceptPoints } from '../sim/scoring';
-import { AIM, ANOMALY, COLORS, FIELD, GRACE, KILLCAM, MAX_TRAILS_PER_PLAYER, MAYHEM, BETS, FANS, PHYSICS, SCORING, TRAIL_FADE } from '../sim/config';
+import { AIM, ANOMALY, COLORS, FIELD, fieldSizeFor, fitFieldSize, GRACE, KILLCAM, MAX_TRAILS_PER_PLAYER, MAYHEM, BETS, FANS, PHYSICS, SCORING, TRAIL_FADE } from '../sim/config';
+import type { FieldSize } from '../sim/config';
+import type { AnyGameMode } from '../sim/modes';
 import { seatColor, teamColor } from '../data/palette';
 import { t } from '../platform/i18n';
 import { applyTwists, MayhemDeck, setsPlanets, type MayhemRound } from './mayhem';
@@ -204,6 +206,9 @@ export abstract class Match {
     return this.replay.active;
   }
   protected simClock = 0;
+  /** The id of the extension's game mode this match was made for (`createMatch`); unset for the game's own modes, whose id is `mode`. */
+  gameModeId?: AnyGameMode;
+  private fieldSize: FieldSize = FIELD;
   /** Power-ups: the pickups on the field, who holds what, and what each one does. */
   readonly power = new PowerUpField({
     enabled: () => this.powerUps,
@@ -1133,6 +1138,7 @@ export abstract class Match {
     this.clock = s.clock;
     this.round = s.round;
     this.worldSeed = s.worldSeed ?? 0;
+    this.fieldSize = { width: s.world.width, height: s.world.height };
     this.totalRounds = s.totalRounds;
     this.hiddenPlanets = s.hiddenPlanets;
     this.teamMode = s.teamMode;
@@ -1170,6 +1176,18 @@ export abstract class Match {
     return true;
   }
 
+  /**
+   * The field this game is played on: a replay keeps the recording's, a guest of an online game the one the host's state says
+   * (`restoreBase`), a game asks the build (`setFieldSize`). The title screen, training and the daily keep `FIELD`.
+   */
+  private askFieldSize(ships: number): FieldSize {
+    const { script, follower } = this.options;
+    if (script) return fitFieldSize(script.field);
+    if (follower) return this.fieldSize;
+    if (this.attract || this.practice || this.mode === 'challenge') return FIELD;
+    return fieldSizeFor(this.gameModeId ?? this.mode, ships);
+  }
+
   /** A match from `seed`: the first one grows from the seed it was made with, a rematch from a fresh one (see `rematch`). */
   newMatch(seed = this.options.seed ?? randomSeed()): void {
     this.matchSeed = seed;
@@ -1185,6 +1203,7 @@ export abstract class Match {
     this.teamMode = teams ? this.settings.teamMode : 0;
     // Whoever left the game stays out of the rematch, and whoever dropped out is still away: the room says so.
     const before = this.players;
+    this.fieldSize = this.askFieldSize(taken.length);
     this.players = taken.map(({ seat, kind }, id) => newPlayer(id, seat, kind, teams?.[id] ?? null, false, this.options.names?.[id], this.options.avatars?.[id] ?? null, this.options.badges?.[id] ?? null));
     for (const p of this.players) {
       p.left = !!before[p.id]?.left;
@@ -1247,6 +1266,7 @@ export abstract class Match {
       teams: this.teamMode ? this.players.map((p) => p.team!) : null,
       worldStyles: this.options.worldStyles,
       objects: this.worldObjects(),
+      field: this.fieldSize,
     });
     this.hiddenPlanets = (this.mode === 'classic' || this.mode === 'solar') && this.settings.invisiblePlanets;
     this.trails = [];
@@ -1265,7 +1285,7 @@ export abstract class Match {
       p.powerUp = null;
       p.armed = false;
       // Face the middle of the field; the classic duel keeps the original's straight 0° / 180°.
-      p.angle = duel ? (p.id === 0 ? 0 : 180) : normalizeAngle(Math.round((Math.atan2(ship.y - FIELD.height / 2, FIELD.width / 2 - ship.x) * 180) / Math.PI));
+      p.angle = duel ? (p.id === 0 ? 0 : 180) : normalizeAngle(Math.round((Math.atan2(ship.y - this.world.height / 2, this.world.width / 2 - ship.x) * 180) / Math.PI));
       p.power = startPower(this.settings);
     }
     this.ledger.scoresAtStart(this.players.map((p) => p.score));
@@ -1308,7 +1328,7 @@ export abstract class Match {
   get dark(): DarkMatter | null {
     if (!this.darkMatterOn) return (this.darkState = null);
     const key = `${this.round}:${this.worldSeed}`;
-    if (this.darkState?.key !== key) this.darkState = { key, dark: new DarkMatter(this.players.length), read: new Map(), spotting: new Set() };
+    if (this.darkState?.key !== key) this.darkState = { key, dark: new DarkMatter(this.players.length, this.world), read: new Map(), spotting: new Set() };
     const { dark, read, spotting } = this.darkState;
     const feed = (id: string, owner: number, points: readonly number[], live: boolean): void => {
       let from = read.get(id) ?? 0;
@@ -2170,7 +2190,7 @@ export abstract class Match {
       scores: this.players.map((p, i) => facts.launchScores[i] ?? p.score),
       payFactor: this.payFactor,
       paid: own.map((b) => b.kind).filter(isOwnBonus),
-      field: { width: FIELD.width, height: FIELD.height },
+      field: { width: this.world.width, height: this.world.height },
     };
     return extensionBonuses(context, share, this.options.bonuses);
   }

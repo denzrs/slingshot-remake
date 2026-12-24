@@ -3,6 +3,7 @@
  * seat they belong to: no names, nothing that says who is who. The relay takes it at face value, like
  * the daily board does, and keeps it for a week.
  */
+import { FIELD, type FieldSize } from '../sim/config';
 import type { RoundTitle } from './match';
 import type { TipReport } from './bets';
 import type { ReplayPlacement, SecretAnswer } from './replay';
@@ -58,6 +59,8 @@ export interface RoundReport {
   tips?: TipReport[];
   /** The extras paid in the round (first blood, a bounty …), in the order they were paid: always sent, empty when there were none. */
   bonuses: BonusRecord[];
+  /** The field the match is played on, for a replay; left out for `FIELD`. */
+  field?: FieldSize;
   /** A game that keeps secrets: what the seats answered in secret up to this round, for a replay. Left out for any other game. */
   secrets?: SecretAnswer[];
   records: {
@@ -108,7 +111,7 @@ export interface ReportSource {
   roundStats: StatBook;
   summary: { title: RoundTitle; survivor: number | null; team: number | null } | null;
   players: readonly { score: number; shots: number; alive: boolean; away?: boolean }[];
-  world: { planets: readonly unknown[] };
+  world: { planets: readonly unknown[]; width?: number; height?: number };
   shotLog: { turn: number };
   /** The shot-down players' tipping game and the stands'. */
   bets?: { judged: readonly TipReport[] };
@@ -157,6 +160,7 @@ export function roundReport(match: ReportSource): RoundReport {
       alive: stillIn(p),
     })),
     ...(tips.length ? { tips } : {}),
+    ...(match.world.width && match.world.width !== FIELD.width ? { field: { width: match.world.width, height: match.world.height! } } : {}),
     bonuses: (book.bonuses ?? []).map((b) => ({ ...b, points: Math.round(b.points) })),
     records,
   };

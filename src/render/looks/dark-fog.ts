@@ -1,5 +1,4 @@
-import { DARK_MARGIN } from '../../game/dark-matter';
-import { FIELD } from '../../sim/config';
+import { DARK_CELL, DARK_MARGIN } from '../../game/dark-matter';
 import type { DarkMasks } from './painter';
 
 /**
@@ -17,8 +16,8 @@ export interface FogQuality {
 /** A shot tears the matter every step, but the picture is repainted at most this often (s): the edge may trail a frame or two. */
 const MIN_GAP = 1 / 30;
 
-const FULL_W = FIELD.width + 2 * DARK_MARGIN;
-const FULL_H = FIELD.height + 2 * DARK_MARGIN;
+/** How much the matter covers, in field units: the field of the match and its margin, as the masks have it. */
+export const matterSize = ({ field: { cols, rows } }: DarkMasks): { w: number; h: number } => ({ w: cols * DARK_CELL, h: rows * DARK_CELL });
 
 interface Kept {
   stamp: string | null;
@@ -37,17 +36,18 @@ interface Layer {
   rimBox: { x: number; y: number; w: number; h: number } | null;
 }
 
-const layers = new Map<number, Layer>();
+const layers = new Map<string, Layer>();
 
-function layerFor(scale: number): Layer {
-  let l = layers.get(scale);
+function layerFor(scale: number, full: { w: number; h: number }): Layer {
+  const w = Math.ceil(full.w * scale);
+  const h = Math.ceil(full.h * scale);
+  const key = `${scale}:${w}x${h}`;
+  let l = layers.get(key);
   if (!l) {
-    const w = Math.ceil(FULL_W * scale);
-    const h = Math.ceil(FULL_H * scale);
     const make = (): HTMLCanvasElement => Object.assign(document.createElement('canvas'), { width: w, height: h });
     const kept = (): Kept => ({ stamp: null, bucket: -1, at: -1 });
     l = { body: make(), rim: make(), w, h, keptBody: kept(), keptRim: kept(), rimBox: null };
-    layers.set(scale, l);
+    layers.set(key, l);
   }
   return l;
 }
@@ -118,10 +118,11 @@ export function fog(
   body: (c: CanvasRenderingContext2D, w: number, h: number) => void,
   rim?: (c: CanvasRenderingContext2D, w: number, h: number) => void,
 ): void {
-  const l = layerFor(quality.scale);
+  const full = matterSize(masks);
+  const l = layerFor(quality.scale, full);
   const blur = quality.blur ?? 0;
   if (due(l.keptBody, masks.stamp, quality.fps, time)) paintMasked(l.body, null, soften(masks.body, blur), body);
-  ctx.drawImage(l.body, -DARK_MARGIN, -DARK_MARGIN, FULL_W, FULL_H);
+  ctx.drawImage(l.body, -DARK_MARGIN, -DARK_MARGIN, full.w, full.h);
   if (!rim) return;
   if (due(l.keptRim, masks.stamp, quality.rimFps ?? quality.fps, time)) {
     const b = masks.rimBounds;
@@ -149,7 +150,8 @@ export function beyondClearing(ctx: CanvasRenderingContext2D, masks: DarkMasks, 
   const c = masks.clearing;
   if (c) {
     const cut = new Path2D();
-    cut.rect(-DARK_MARGIN, -DARK_MARGIN, FULL_W, FULL_H);
+    const full = matterSize(masks);
+    cut.rect(-DARK_MARGIN, -DARK_MARGIN, full.w, full.h);
     cut.arc(c.x, c.y, c.r * 0.8, 0, Math.PI * 2);
     ctx.clip(cut, 'evenodd');
   }

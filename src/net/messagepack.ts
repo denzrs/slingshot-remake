@@ -1,5 +1,5 @@
 import { isPowerUp } from '../sim/powerups';
-import { BONUS_KINDS, FIELD, KILL_SOURCES, seatLimit, SUDDEN_DEATH_KINDS } from '../sim/config';
+import { BONUS_KINDS, FIELD_MAX, isFieldSize, KILL_SOURCES, seatLimit, SUDDEN_DEATH_KINDS } from '../sim/config';
 import { Packr, Unpackr } from 'msgpackr';
 import type { StatePatch } from './netsync';
 import { isExtraBonusName, MAX_EXTRA_BONUSES } from '../game/bonuses';
@@ -152,7 +152,15 @@ function validateStateMessage(message: { seq?: unknown; patch?: unknown; events?
   if (!message.patch || typeof message.patch !== 'object' || Array.isArray(message.patch)) {
     throw new Error('Invalid state patch');
   }
+  checkFieldSize((message.patch as { world?: unknown }).world);
   if (!Array.isArray(message.events) || !message.events.every(isGameEvent)) throw new Error('Invalid state events');
+}
+
+/** A world on the wire says how big its field is: a size no match can be played on is a bad state. */
+function checkFieldSize(world: unknown): void {
+  if (!world || typeof world !== 'object') return;
+  const { width, height } = world as { width?: unknown; height?: unknown };
+  if ((width !== undefined || height !== undefined) && !isFieldSize(width, height)) throw new Error('Invalid state field size');
 }
 
 function isGameEvent(value: unknown): boolean {
@@ -164,7 +172,8 @@ function isGameEvent(value: unknown): boolean {
   const record = (candidate: unknown): candidate is Record<string, unknown> =>
     !!candidate && typeof candidate === 'object' && !Array.isArray(candidate);
   const within = (n: unknown, size: number) => typeof n === 'number' && n >= -NOVA_MARGIN && n <= size + NOVA_MARGIN;
-  const onField = (x: unknown, y: unknown) => within(x, FIELD.width) && within(y, FIELD.height);
+  // An event does not say how big its game's field is, so it is held against the biggest.
+  const onField = (x: unknown, y: unknown) => within(x, FIELD_MAX.width) && within(y, FIELD_MAX.height);
   switch (event.type) {
     case 'round': case 'gameOver': case 'roundEnd': case 'volley': case 'collapse': case 'fall': case 'freeFire':
       return true;

@@ -34,6 +34,9 @@ export { aimedSpot, teleportLanding, type CpuPowerUpContext } from '../sim/power
 export type { CpuCandidate } from '../sim/cpu-levels';
 // `AIM` itself also holds the menu's lists of caps and steps, which stay the game's: an extension gets the two ends of a power, `POWER_RANGE`.
 export { FIELD, PHYSICS, POWER_RANGE } from '../sim/config';
+// How big the field of a match is: `FIELD` unless the build asked for more with `setFieldSize(choose)` before the game started. Read the size of the
+// match on screen from its `world`.
+export { setFieldSize, type FieldSize } from '../sim/config';
 export { createRng, range } from '../sim/rng';
 export { PLANET_TINTS } from '../sim/world';
 export { clearOfBodies, type ObjectGenerator, type WorldObject } from '../sim/objects';
