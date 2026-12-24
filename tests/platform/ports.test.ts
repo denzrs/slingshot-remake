@@ -62,6 +62,10 @@ describe('the web build', () => {
     expect(needsOnboarding()).toBe(true);
   });
 
+  it('has no pass for any relay', () => {
+    expect(platform().relayPass.current('wss://relay.example')).toBeNull();
+  });
+
   it('unlocks the features its build names, none when it names none', () => {
     expect(featuresFromConfig(undefined)('extras')).toBe(false);
     expect(featuresFromConfig('')('extras')).toBe(false);

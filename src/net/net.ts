@@ -56,6 +56,8 @@ type ClientMessage =
   | { type: 'lobby' }
   /** From a room: no more room lists, after a `lobby` there. Nothing is answered, and it is no error to say it without having asked. */
   | { type: 'lobby_stop' }
+  /** The operator's signed pass for bigger rooms, only to a relay whose list said `passes`. */
+  | { type: 'pass'; pass: string }
   | ({ type: 'create_room'; name: string; roomName?: string; mode: RoomMode; gameMode: AnyGameMode; rules: RoomRules; maxPlayers: number; password?: string; avatar?: Avatar } & Partial<RoomLook>)
   /** `spectate` takes a place in the stands instead of a seat: it works for a running game of a public room without a password, too. */
   | { type: 'join_room'; roomId: string; name: string; password?: string; avatar?: Avatar; spectate?: boolean }
@@ -404,11 +406,15 @@ export interface RoomInfo extends RoomLook {
 
 export type ServerMessage =
   /**
-   * `maxSeats`: the most seats a room may have on this relay (its operator's `MAX_SEATS`); a relay that does not say seats six.
+   * `maxSeats`: the most seats of a room a client without a pass may open (the operator's `OPEN_SEATS`, else `MAX_SEATS`); a relay that
+   * does not say seats six. `passes`: the relay has keys and takes a `pass`.
    * `live`: only in the answer to a `lobby` sent from a waiting room, when the relay will send every change of the list there until `lobby_stop`,
    * until the player leaves the room or until it starts a game. A relay that does not say it answers the one `lobby` and sends nothing after it.
    */
-  | { type: 'lobby_update'; rooms: LobbyRoom[]; maxSeats?: number; live?: boolean }
+  | { type: 'lobby_update'; rooms: LobbyRoom[]; maxSeats?: number; live?: boolean; passes?: boolean }
+  /** The pass was taken: a room opened on this connection may have this many seats. */
+  | { type: 'pass'; maxSeats: number }
+  | { type: 'pass_refused'; reason: 'expired' | 'invalid' }
   | {
       type: 'room_update';
       room: RoomInfo;

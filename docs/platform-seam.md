@@ -23,8 +23,20 @@ platform().storage.getItem(key);          // in the game, at the moment of use, 
 | `sharing` | `copy(text)`, rejecting when it could not | `navigator.clipboard.writeText` | the room code and invite link (`ui/lobby`), the tournament code (`ui/tournament`), the daily result (`ui/daily`) |
 | `links` | `open(url)` | `window.open(url, '_blank', 'noopener')` | the privacy page (`ui/screens/online.ts`) |
 | `fullscreen` | `toggle()`, `isActive()` | `requestFullscreen`, `fullscreenElement` | the pause menu and the F key (`main.ts`) |
+| `relayPass` | `current(relay)` (the pass for the relay at that address, or `null`), `onChange(listener)` returning the unsubscribe | `null`: the web build has no pass | `net/multiplayer.ts`, for a relay that says it takes [passes](multiplayer.md#passes) |
 
 **Storage contract.** Reads are synchronous: a host loads its file or keychain into memory when it starts. A write may be saved later. Any call may throw (blocked, full, missing); every caller already catches that and carries on without the value, so an adapter may throw rather than invent an answer. The adapter looks up the browser's storage at each call, so a blocked `localStorage` fails inside the caller's own `try`, as before. `memoryStorage()` is the in-memory stand-in for a host that is not ready yet and for tests. The size limit stays with the callers that care (`extensionStore` refuses a value over 200 KB); a port has none of its own.
+
+**Relay pass contract.** `current` answers at once: a host fetches a pass in its own time, keeps it, and calls the `onChange` listeners when there is a new one. The address is handed over so that a host does not give its pass to a relay somebody typed in.
+
+```ts
+setPlatform({
+  relayPass: {
+    current: (relay) => (relay === MY_RELAY ? keptPass : null),
+    onChange: (listener) => onPassRenewed(listener),   // returns the unsubscribe
+  },
+});
+```
 
 **Entitlements contract.** A feature is a short name that the game or an extension picks. Whoever answers (a build setting, a host's own source) is its own business; the game never learns where the answer comes from, and nothing is reported anywhere. `Extension.requires` keeps an extension out of `enabledExtensions` while its feature is locked. It is asked on top of the enabled rule (`setEnabledRule`), so a rule cannot let a locked extension in. The list is built once when the game starts: a feature granted while playing is picked up through `onChange`: `main.ts` asks `enabledExtensions` again and `ExtensionHost.add` starts the ones that are new. Nothing is turned off that way: a feature that locks again takes effect at the next start.
 

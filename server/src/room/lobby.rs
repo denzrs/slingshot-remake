@@ -15,10 +15,17 @@ use super::RoomManager;
 
 impl RoomManager {
     pub(super) fn send_lobby(&mut self, conn: u64) {
-        self.send_value(
-            conn,
-            &json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit }),
-        );
+        self.send_value(conn, &self.lobby_update());
+    }
+
+    /// The room list as it goes on the wire. `maxSeats` is what a client without a pass may open: the list is the same for
+    /// everybody, so it cannot say what each connection may. `passes` is said only when the relay has keys.
+    fn lobby_update(&self) -> Value {
+        let mut message = json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.open_seats() });
+        if !self.pass_keys.is_empty() {
+            message["passes"] = json!(true);
+        }
+        message
     }
 
     /// A connection asks for the room list. One outside a room gets it, as it gets every change anyway. One in a waiting
@@ -34,10 +41,9 @@ impl RoomManager {
             return;
         }
         self.lobby_followers.insert(conn, room);
-        self.send_value(
-            conn,
-            &json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit, "live": true }),
-        );
+        let mut message = self.lobby_update();
+        message["live"] = json!(true);
+        self.send_value(conn, &message);
     }
 
     /// The connection no longer wants the room list while it sits in a room.
@@ -86,7 +92,7 @@ impl RoomManager {
     }
 
     fn send_lobby_to_everybody(&mut self) {
-        let message = json!({ "type": "lobby_update", "rooms": self.visible_rooms(), "maxSeats": self.seat_limit });
+        let message = self.lobby_update();
         // The same list goes to everybody, so it is encoded once and the bytes are shared.
         let Ok(bytes) = rmp_serde::to_vec_named(&message) else {
             return;
@@ -182,14 +188,15 @@ impl RoomManager {
         let Some(max_players) = self.accept(conn, max_players) else {
             return;
         };
-        if max_players > self.seat_limit as i64 {
-            self.error(
-                conn,
-                &format!(
-                    "This relay seats at most {} players in a room",
-                    self.seat_limit
-                ),
-            );
+        // The date of a pass is looked at again here: it may have run out since it was shown.
+        let limit = self.seats_for(conn, crate::pass::now());
+        if max_players > limit as i64 {
+            let refusal = if limit < self.seat_limit {
+                format!("You can open rooms of up to {limit} seats here")
+            } else {
+                format!("This relay seats at most {limit} players in a room")
+            };
+            self.error(conn, &refusal);
             return;
         }
         let Some(password_text) = self.accept(conn, password) else {

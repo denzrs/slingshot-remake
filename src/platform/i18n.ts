@@ -521,6 +521,7 @@ const en = {
   'relay.room.notFound': 'Room not found.',
   'relay.room.full': 'The room is full.',
   'relay.room.tooBig': 'This room has more seats than your version offers.',
+  'relay.room.seatsHere': 'You can open rooms of up to {n} seats here.',
   'relay.stands.full': 'The stands are full.',
   'relay.stands.fromStart': 'This game can only be watched from the start.',
   'relay.room.leaveFirst.join': 'Leave your current room before joining another.',
@@ -2344,6 +2345,7 @@ const de: Dict = {
   'relay.room.notFound': 'Raum nicht gefunden.',
   'relay.room.full': 'Der Raum ist voll.',
   'relay.room.tooBig': 'Dieser Raum hat mehr Plätze, als deine Version anbietet.',
+  'relay.room.seatsHere': 'Du kannst hier Räume mit bis zu {n} Plätzen eröffnen.',
   'relay.stands.full': 'Die Tribüne ist voll.',
   'relay.stands.fromStart': 'Dieses Spiel lässt sich nur von Anfang an verfolgen.',
   'relay.room.leaveFirst.join': 'Verlasse zuerst deinen Raum, bevor du einem anderen beitrittst.',
@@ -3833,6 +3835,9 @@ export function untranslatedKeys(id: string): Key[] | null {
 /** The notice for a room with more seats than this build holds (`seatLimit`): said by the client, which leaves the room, not by the relay. */
 export const ROOM_TOO_BIG = 'This room has more seats than your version offers';
 
+/** The relay's refusal of a room bigger than this connection may open, with the number it may. */
+export const SEATS_HERE = /^You can open rooms of up to (\d+) seats here$/;
+
 /** What the relay says is English text; the ones a player can run into are said in the player's language. */
 const RELAY_MESSAGES: Record<string, Key> = {
   'Room not found or no longer accepting players': 'relay.room.gone',
@@ -3893,7 +3898,9 @@ const RELAY_MESSAGES: Record<string, Key> = {
 
 export function relayText(message: string): string {
   const key = RELAY_MESSAGES[message];
-  return key ? t(key) : message;
+  if (key) return t(key);
+  const seats = SEATS_HERE.exec(message);
+  return seats ? t('relay.room.seatsHere', { n: Number(seats[1]) }) : message;
 }
 
 /** Pick the `.one` or `.other` variant of a key for a count. */

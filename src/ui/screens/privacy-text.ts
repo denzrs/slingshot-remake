@@ -19,7 +19,7 @@ export interface PrivacyText {
 }
 
 const de: PrivacyText = {
-  updated: 'Stand: 20. November 2026',
+  updated: 'Stand: 24. Dezember 2026',
   sections: [
     {
       title: 'Kurz gesagt',
@@ -77,6 +77,7 @@ const de: PrivacyText = {
       body: [
         'Wenn die Online-Funktionen an sind, verbindest du dich für Online-Spiele, die Tagesrangliste und die Statistik mit unserem Relay unter slingshot-relay.eu (verschlüsselt per TLS). Dabei sieht das Relay technisch deine IP-Adresse. Wenn außerdem „Statistik anzeigen“ eingeschaltet ist (Einstellungen → Statistik anzeigen), zeigt das Menü Zahlen aus dem Spiel und verbindet sich schon beim Anzeigen mit dem Relay, auch bevor du online spielst.',
         'Zum Schutz vor Missbrauch zählt das Relay Verbindungen pro Adresse. Das passiert nur im Arbeitsspeicher. Damit sich Leute hinter einer gemeinsamen Adresse (VPN, Mobilfunk) nicht gegenseitig aussperren, schickt dein Browser eine zufällige Kennung (128 Bit, ohne Bezug zu dir) mit; das Relay hält sie nur so lange im Arbeitsspeicher, wie die Begrenzung gilt, und schreibt sie nirgends auf.',
+        'Manche Fassungen von Slingshot schicken dem Relay zusätzlich einen Pass: einen kurzen, vom Betreiber unterschriebenen Text, der nur sagt, wie viele Plätze ein neuer Raum haben darf und bis wann. Er nennt niemanden. Das Relay speichert und protokolliert ihn nicht und unterscheidet damit niemanden.',
         'In einem Online-Raum gibt das Relay deinen Anzeigenamen, dein Symbol, Chat-Nachrichten und deine Spielzüge an die anderen im Raum weiter. Das ist für das Spiel nötig; die Nachrichten und Züge werden vom Relay nicht dauerhaft gespeichert. Wähle keinen Namen, der dich identifiziert, wenn du das nicht möchtest – andere im Raum sehen ihn.',
         'Das Relay läuft auf einem Server von IONOS SE in Deutschland. Wie IONOS Daten verarbeitet, steht in der [Datenschutzerklärung von IONOS](https://www.ionos.de/terms-gtc/datenschutzerklaerung/).',
         'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Spielbetrieb) und lit. f (Schutz vor Missbrauch).',
@@ -123,7 +124,7 @@ const de: PrivacyText = {
 };
 
 const en: PrivacyText = {
-  updated: 'Last updated: 20 November 2026',
+  updated: 'Last updated: 24 December 2026',
   sections: [
     {
       title: 'In short',
@@ -181,6 +182,7 @@ const en: PrivacyText = {
       body: [
         'With online features on, for online games, the daily leaderboard and the statistics you connect to our relay at slingshot-relay.eu (encrypted with TLS). The relay technically sees your IP address. If “Show statistics” is on as well (Settings → Show statistics), the menu shows numbers from the game and connects to the relay as soon as it is shown, before you play online.',
         'To protect against abuse, the relay counts connections per address, in memory only. So that people behind a shared address (VPN, mobile network) do not lock each other out, your browser sends a random identifier (128 bits, unrelated to you); the relay holds it in memory only for as long as a limit applies and writes it down nowhere.',
+        'Some builds of Slingshot also send the relay a pass: a short text signed by the operator that only says how many seats a new room may have, and until when. It names nobody. The relay does not store or log it and does not use it to tell anyone apart.',
         'In an online room the relay passes your display name, symbol, chat messages and moves to the others in the room. That is needed for the game; the relay does not keep messages or moves permanently. Do not choose a name that identifies you if you would rather not: others in the room see it.',
         'The relay runs on a server of IONOS SE in Germany. How IONOS processes data is described in [IONOS\' privacy policy](https://www.ionos.de/terms-gtc/datenschutzerklaerung/).',
         'The legal basis is Art. 6(1)(b) GDPR (running the game) and (f) (protection against abuse).',

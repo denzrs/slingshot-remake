@@ -39,6 +39,7 @@ use crate::auth::Hashed;
 use crate::codec::{Frame, Outbound, OutboundPool};
 use crate::command::{CreateRoom, JoinRoom, RoomCommand};
 use crate::leaderboard::Board;
+use crate::pass::{Pass, PassKeys, Refusal};
 use crate::stats::{Overview, Stats};
 
 use connections::Connections;
@@ -74,6 +75,10 @@ pub struct RoomManager {
     bots: HashMap<u64, crate::wire::CpuLevel>,
     /// The most seats a room may have here (the operator's `MAX_SEATS`); sent with the room list.
     seat_limit: usize,
+    /// The most seats of a room opened without a pass (`OPEN_SEATS`); none is the same as `seat_limit`.
+    open_seats: Option<usize>,
+    /// Whose passes raise a connection's limit; none, and the relay takes no passes.
+    pass_keys: PassKeys,
 }
 
 /// The shortest time between two room-list broadcasts on the relay (`LOBBY_INTERVAL` in the tests'
@@ -112,6 +117,8 @@ impl RoomManager {
             bots_allowed: false,
             bots: HashMap::new(),
             seat_limit: crate::config::DEFAULT_SEATS,
+            open_seats: None,
+            pass_keys: PassKeys::default(),
         }
     }
 
@@ -124,6 +131,55 @@ impl RoomManager {
     pub fn with_seat_limit(mut self, limit: usize) -> Self {
         self.seat_limit = limit.clamp(2, crate::config::SEAT_CEILING);
         self
+    }
+
+    /// Sets the most seats of a room opened without a pass; kept from 2 to the seat limit.
+    pub fn with_open_seats(mut self, seats: usize) -> Self {
+        self.open_seats = Some(seats);
+        self
+    }
+
+    pub fn with_pass_keys(mut self, keys: PassKeys) -> Self {
+        self.pass_keys = keys;
+        self
+    }
+
+    /// The most seats of a room opened without a pass.
+    fn open_seats(&self) -> usize {
+        self.open_seats
+            .map_or(self.seat_limit, |seats| seats.clamp(2, self.seat_limit))
+    }
+
+    /// The most seats a pass lets its bearer open: never more than the relay seats, never fewer than without one.
+    fn seats_of_pass(&self, pass: &Pass) -> usize {
+        usize::try_from(pass.max_seats)
+            .unwrap_or(usize::MAX)
+            .clamp(self.open_seats(), self.seat_limit)
+    }
+
+    /// The most seats a room this connection opens at `now` (unix seconds) may have.
+    fn seats_for(&self, conn: u64, now: u64) -> usize {
+        self.net
+            .pass(conn)
+            .filter(|pass| !pass.is_expired(now))
+            .map_or(self.open_seats(), |pass| self.seats_of_pass(&pass))
+    }
+
+    /// A connection shows its pass. The new one takes the place of the one before, also when it is refused. The text is
+    /// read here and dropped: only what it says is kept, and only as long as the connection lasts.
+    fn show_pass(&mut self, conn: u64, pass: Option<&str>) {
+        if self.pass_keys.is_empty() || !self.net.allow_pass(conn) {
+            return;
+        }
+        let checked = pass
+            .ok_or(Refusal::Invalid)
+            .and_then(|pass| self.pass_keys.check(pass, crate::pass::now()));
+        self.net.set_pass(conn, checked.ok());
+        let answer = match checked {
+            Ok(pass) => json!({ "type": "pass", "maxSeats": self.seats_of_pass(&pass) }),
+            Err(refusal) => json!({ "type": "pass_refused", "reason": refusal.as_str() }),
+        };
+        self.send_value(conn, &answer);
     }
 
     /// Send the room list at most once per `interval`, the last change always included.
@@ -349,6 +405,7 @@ impl RoomManager {
                 self.error(conn, &format!("Unknown message type: {other}"))
             }
             // Every change is sent anyway: a client asking over and over is only refused the copies.
+            RoomCommand::Pass(pass) => self.show_pass(conn, pass),
             RoomCommand::Lobby => {
                 if self.net.allow_lobby_request(conn) {
                     self.answer_lobby_request(conn);
