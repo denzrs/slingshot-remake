@@ -79,7 +79,7 @@ export interface ObserverContext {
    * Where a point of the field is in the coordinates of `overlay` (CSS px from its top left corner), with the field placed as the renderer
    * places it: the plate centred with its margin, the touch layout, a phone held upright with the field turned. The overlay's size is
    * the window's, so a thing placed at the returned point (`left` and `top` of an absolutely positioned element) lies over that point
-   * of the field. Field units are those of the match (`FIELD`: 1280 × 800). `null` while no such place exists: before the first frame,
+   * of the field. Field units are those of the match (1280 × 800, or what the build asked for with `setFieldSize`). `null` while no such place exists: before the first frame,
    * while a menu is open over the field and its picture is stretched over the window, and while the killcam's camera moves. Ask again
    * every frame or after every resize: the place follows the window.
    */

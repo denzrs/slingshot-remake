@@ -876,7 +876,7 @@ export class MultiplayerSession {
   }
 
   private startMatch(message: GameStart): void {
-    const match = netMatch({ ...message, players: message.players.map((p) => ({ cpu: p.cpu, team: p.team, name: p.name, avatar: p.avatar, badge: p.badge })) }, this.hooks.settings(), { online: true });
+    const match = netMatch({ ...message, players: message.players.map((p) => ({ cpu: p.cpu, team: p.team, name: p.name, avatar: p.avatar, badge: p.badge })) }, this.hooks.settings(), { online: true, follower: !this.isHost });
     if (!match) return;
     // In the stands there is no ship to be: the match is seen from nowhere in particular.
     match.viewer = this.isSpectator ? null : this.you.playerId;

@@ -1,5 +1,4 @@
 import { DARK_CELL, DARK_MARGIN, type DarkMatter } from '../game/dark-matter';
-import { FIELD } from '../sim/config';
 import { traceDarkIso, type DarkIso } from './dark-iso';
 import type { DarkMasks, LookPainter } from './looks/painter';
 
@@ -45,7 +44,8 @@ export class DarkView {
     if (this.owner !== dark) {
       this.owner = dark;
       this.players = dark.covers.map(() => ({ body: make(), rim: make(), version: -1, bounds: null }));
-      this.frame ??= { body: make(), rim: make() };
+      // The canvases are a cell a pixel, so a field of another size needs new ones.
+      if (this.frame?.body.width !== dark.cols || this.frame.body.height !== dark.rows) this.frame = { body: make(), rim: make() };
     }
     const mine = this.players[f.who];
     const frame = this.frame!;
@@ -66,7 +66,7 @@ export class DarkView {
         fc.drawImage(mine[part], 0, 0);
         fc.globalAlpha = 1;
         if (clearing) {
-          const k = dark.cols / (FIELD.width + 2 * DARK_MARGIN);
+          const k = 1 / DARK_CELL;
           const hx = (clearing.x + DARK_MARGIN) * k;
           const hy = (clearing.y + DARK_MARGIN) * k;
           const r = CLEARING * k;

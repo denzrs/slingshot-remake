@@ -4,7 +4,7 @@ import { Effects } from '../../src/render/effects';
 import type { World } from '../../src/sim/physics';
 
 const hole = { x: 500, y: 300, radius: 40, mass: 200_000 };
-const world = (planets: { x: number; y: number; radius: number; mass: number }[] = []) => ({ planets, holes: [hole] }) as unknown as World;
+const world = (planets: { x: number; y: number; radius: number; mass: number }[] = []) => ({ width: 1280, height: 800, planets, holes: [hole] }) as unknown as World;
 const fall = (x: number, t: number): Falling => ({ key: 'planet1', x, y: hole.y, fromX: 700, fromY: hole.y, toX: hole.x, toY: hole.y, radius: 30, color: '#ff0000', t });
 const sparks = (effects: Effects) => (effects as unknown as { sparks: { x: number; y: number; falling?: boolean }[] }).sparks;
 

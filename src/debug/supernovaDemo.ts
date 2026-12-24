@@ -24,7 +24,7 @@ export class SupernovaDemo {
 
   /** The round skips on to two passes before sudden death, with one ship on an orbit the red giant will reach. */
   private prime(): void {
-    Object.assign(this.match.world.ships[3], onOrbit(70, 2.2));
+    Object.assign(this.match.world.ships[3], onOrbit(70, 2.2, this.match.world));
     this.match.debugEndPass(SUDDEN_DEATH.START_PASS - 2);
     this.wait = 0;
   }

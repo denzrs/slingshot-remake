@@ -4,6 +4,7 @@
  * simulation is deterministic: the same world and the same aims fly the same flight, a flight leaves the same
  * pick-ups in the same hands, and the next turn starts from there.
  */
+import type { FieldSize } from '../sim/config';
 import type { PlacementKind } from './powerup-field';
 import type { ExtraPowerUp, PowerUpKind } from '../sim/powerups';
 
@@ -97,6 +98,8 @@ export interface ReplayTurn {
 
 export interface ReplayScript {
   turns: ReplayTurn[];
+  /** The field the match was played on; absent for `FIELD`. */
+  field?: FieldSize;
   /** The rounds that were skipped by vote: they end after their last turn, and nobody scored in them. */
   skipped?: number[];
   /** The changes at the table, in the order they came. Absent when there were none, and from a client that did not record them. */

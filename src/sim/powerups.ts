@@ -319,14 +319,14 @@ export function teleportLanding(world: World, owner: number): (spot: { x: number
   }
   // Each as a point on the orbits (where turning keeps distances), with how close it may stay and how close it may pass. A planet only must not run into the ship.
   const onOrbits = (x: number, y: number) => {
-    const { r, a } = orbitOf(x, y);
-    return { r, sector: orbitSector(r), u: Math.cos(a) * r, v: Math.sin(a) * r };
+    const { r, a } = orbitOf(x, y, world);
+    return { r, sector: orbitSector(r, world), u: Math.cos(a) * r, v: Math.sin(a) * r };
   };
   const bodies = [
     ...ships.map((s) => ({ ...onOrbits(s.x, s.y), stay: gap, pass: gap })),
     ...world.planets.filter((p) => !p.sun).map((p) => ({ ...onOrbits(p.x, p.y), stay: p.radius + POWER_UP.TELEPORT_PLANET_GAP, pass: p.radius + PHYSICS.SHIP_RADIUS })),
   ];
-  const widest = freeOrbitLimit();
+  const widest = freeOrbitLimit(world);
   return (spot) => {
     if (!isLanded(world, spot.x, spot.y)) return false;
     const o = onOrbits(spot.x, spot.y);

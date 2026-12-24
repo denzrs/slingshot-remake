@@ -234,6 +234,8 @@ pub struct RoundReport {
     /// What the seats of a game that keeps secrets answered up to this round, in the order the host heard it, for a replay (see
     /// `SecretReport`). None from a client that does not say: that game is not offered as a replay.
     pub secrets: Option<Vec<SecretReport>>,
+    /// The field the match is played on, width and height in field units, for a replay. None for the usual 1280 x 800.
+    pub field: Option<(i64, i64)>,
     /// Indexed like `RECORD_KEYS`.
     pub records: [Option<RecordRound>; RECORD_KEYS.len()],
 }
@@ -431,8 +433,20 @@ pub fn parse_round_report(value: &Value) -> Option<RoundReport> {
         tips,
         bonuses,
         secrets,
+        field: match value.get("field") {
+            None | Some(Value::Null) => None,
+            Some(field) => Some(parse_field(field)?),
+        },
         records,
     })
+}
+
+/// A size a match can be played on, as `isFieldSize` in `src/sim/config.ts` has it: 16:10, from 1280 x 800 to 1920 x 1200, the
+/// width in steps of 80.
+fn parse_field(value: &Value) -> Option<(i64, i64)> {
+    let width = int(value.get("width"), 1280..=1920)?;
+    let height = int(value.get("height"), 800..=1200)?;
+    (width % 80 == 0 && height == width / 8 * 5).then_some((width, height))
 }
 
 /// A seat answered in secret, and the moment the host heard it at: the replay gives it to the mode again at the same point of the same turn.
@@ -712,6 +726,18 @@ mod tests {
             ],
             "records": {"bestHit": {"player": 1, "value": 250.5}},
         })
+    }
+
+    #[test]
+    fn a_field_is_a_size_a_match_can_be_played_on() {
+        let field =
+            |width: i64, height: i64| parse_field(&json!({"width": width, "height": height}));
+        assert_eq!(field(1600, 1000), Some((1600, 1000)));
+        assert_eq!(field(1920, 1200), Some((1920, 1200)));
+        for (width, height) in [(1200, 750), (2000, 1250), (1600, 900), (1610, 1006)] {
+            assert_eq!(field(width, height), None, "{width} x {height}");
+        }
+        assert_eq!(parse_field(&json!([1600, 1000])), None);
     }
 
     #[test]

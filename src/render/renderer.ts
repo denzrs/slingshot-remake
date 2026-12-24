@@ -1,6 +1,6 @@
 import { DarkView } from './dark-view';
 import { DARK_FOUND_SECONDS } from '../game/dark-matter';
-import { COLORS, FANS, FIELD, FONTS, NEBULA, PHYSICS, SOLAR, SUDDEN_DEATH, WORMHOLE, type EdgeMode } from '../sim/config';
+import { COLORS, FANS, FIELD, FONTS, NEBULA, PHYSICS, SOLAR, SUDDEN_DEATH, WORMHOLE, type EdgeMode, type FieldSize } from '../sim/config';
 import type { Camera, Match, Scene, Trail } from '../game';
 import { shotDown } from '../game/match-types';
 import { t } from '../platform/i18n';
@@ -11,7 +11,7 @@ import { POWER_UP, PREVIEW_POINTS } from '../sim/powerups';
 import { renderBackdrop, type View } from './backdrop';
 import { applyUpright, fieldToScreen, fieldTransform, hudInsets, plateUnits, portraitLayout, safeArea, touchScale, type FieldPlacement } from './layout';
 import { fillTextUpright, isTurned, strokeTextUpright, screenOffset, setTurned, uprightFrame } from './orientation';
-import { orbitOf, solarCenter } from '../sim/world';
+import { orbitLimits, orbitOf, solarCenter } from '../sim/world';
 import { drawLens } from './blackhole';
 import { lighten, rgba } from './color';
 import { acrossOf, gatePoint, lensAt, type Lens } from './loop-gate';
@@ -100,6 +100,8 @@ export class Renderer {
   private spritePainter: unknown = null;
   /** Suns and black holes counter-turn only in the rotated mobile portrait layout. */
   private keepCelestialArtworkUpright = false;
+  /** The size of the field on screen: the one of the world drawn last (`setField`). */
+  private field: FieldSize = FIELD;
   /** How the chosen look draws each element, read once a frame so a frame is never drawn in two looks. */
   private painter: OverlaidPainter = classic;
   private time = 0;
@@ -134,6 +136,13 @@ export class Renderer {
     }
   }
 
+  /** Lays the screen out anew when the field to draw has another size than the last one. */
+  private setField({ width, height }: FieldSize): void {
+    if (width === this.field.width && height === this.field.height) return;
+    this.field = { width, height };
+    this.resize();
+  }
+
   resize(): void {
     const vp = this.viewport();
     const { width: cssWidth, height: cssHeight, rotated: forced } = vp;
@@ -142,13 +151,13 @@ export class Renderer {
     this.coarse = coarse;
     this.layoutKey = this.layoutInputs(coarse, forced);
     // Held upright a phone gets its own layout: HUD on top, the field, the thumbs' controls underneath.
-    const portrait = forced === undefined && coarse && cssHeight > cssWidth ? portraitLayout(cssWidth, cssHeight, safeArea(), touchScale()) : null;
+    const portrait = forced === undefined && coarse && cssHeight > cssWidth ? portraitLayout(cssWidth, cssHeight, safeArea(), touchScale(), this.field) : null;
     this.keepCelestialArtworkUpright = forced === undefined && coarse && !!portrait?.rotated;
     if (forced === undefined) applyUpright(portrait);
     // On a touch screen the field is height-limited and small: give it every pixel.
     const margin = coarse ? 4 : Math.min(28, cssWidth * 0.03);
     const rotated = forced ?? !!portrait?.rotated;
-    const plate = plateUnits(rotated);
+    const plate = plateUnits(rotated, this.field);
     const scale = portrait?.scale ?? Math.min((cssWidth - margin * 2) / plate.w, (cssHeight - margin * 2) / plate.h);
     this.view = {
       cssWidth,
@@ -159,6 +168,7 @@ export class Renderer {
       offsetY: portrait?.offsetY ?? (cssHeight - plate.h * scale) / 2,
       stage: vp.stage ?? portrait?.stage,
       rotated,
+      field: this.field,
     };
     setTurned(rotated);
     this.canvas.width = Math.round(cssWidth * dpr);
@@ -190,7 +200,7 @@ export class Renderer {
     const sx = (clientX - rect.left - v.offsetX) / v.scale;
     const sy = (clientY - rect.top - v.offsetY) / v.scale;
     // Turned, the field's y runs to the right on the screen and its x up.
-    return v.rotated ? { x: FIELD.width - sy, y: sx } : { x: sx, y: sy };
+    return v.rotated ? { x: this.field.width - sy, y: sx } : { x: sx, y: sy };
   }
 
   /** Where a field point lands on the canvas (CSS px) when `draw` is told to look at `camera`, the way it fills the viewport (`fullScreen`) or fits the plate in it. */
@@ -215,8 +225,8 @@ export class Renderer {
    */
   placement(): FieldPlacement | null {
     if (!this.plateShown) return null;
-    const { scale, offsetX, offsetY, rotated } = this.view;
-    return { scale, offsetX, offsetY, rotated };
+    const { scale, offsetX, offsetY, rotated, field } = this.view;
+    return { scale, offsetX, offsetY, rotated, field };
   }
 
   /**
@@ -259,6 +269,7 @@ export class Renderer {
   drawEmpty(): void {
     this.resizeIfNeeded();
     if (this.noArea()) return;
+    this.setField(FIELD);
     this.plateShown = false;
     this.painter = painterFor(getLook());
     if (this.emptyDrawn && this.emptyLook === this.painter.id) return;
@@ -303,6 +314,7 @@ export class Renderer {
   draw(match: Match, effects: Effects, opts: DrawOptions, dt: number): void {
     this.resizeIfNeeded();
     if (this.noArea()) return;
+    this.setField(match.world);
     // Each frame, not only on a resize: another renderer (the look previews of the first start) may have drawn a
     // straight field in between, and the upright text and the touch stick read this.
     setTurned(!!this.view.rotated);
@@ -325,7 +337,7 @@ export class Renderer {
     const base = dpr * scale;
     const cam = scene.camera;
     const P = base * (cam?.zoom ?? 1);
-    const plate = plateUnits(!!fieldView.rotated);
+    const plate = plateUnits(!!fieldView.rotated, fieldView.field);
     const [a, b, c, d, e, f] = fieldTransform(fieldView, cam ?? undefined);
     const shakeX = effects.shake ? (Math.random() - 0.5) * 2 * effects.shake : 0;
     const shakeY = effects.shake ? (Math.random() - 0.5) * 2 * effects.shake : 0;
@@ -408,7 +420,7 @@ export class Renderer {
 
   private fullScreenView(): View {
     const view = this.view;
-    const plate = plateUnits(!!view.rotated);
+    const plate = plateUnits(!!view.rotated, view.field);
     const scale = Math.max(view.cssWidth / plate.w, view.cssHeight / plate.h);
     return {
       ...view,
@@ -469,10 +481,10 @@ export class Renderer {
 
   private drawOrbits(world: World): void {
     const { ctx } = this;
-    const centre = solarCenter();
+    const centre = solarCenter(world);
     const radii: number[] = [];
     for (const o of [...world.planets.filter((p) => !p.sun), ...world.ships.filter((sh) => sh.alive)]) {
-      const r = orbitOf(o.x, o.y).r;
+      const r = orbitOf(o.x, o.y, world).r;
       if (!radii.some((known) => Math.abs(known - r) < 0.5)) radii.push(r);
     }
     ctx.save();
@@ -485,7 +497,7 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(255, 90, 110, 0.35)';
-    for (const r of [SOLAR.INNER_ORBIT, SOLAR.OUTER_ORBIT]) {
+    for (const r of Object.values(orbitLimits(world))) {
       ctx.beginPath();
       ctx.ellipse(centre.x, centre.y, r * SOLAR.STRETCH, r, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -550,7 +562,7 @@ export class Renderer {
       const map = this.contours.get(world, ps, moving);
       // While the hole collapses everything moves, so the stale map fades back.
       ctx.globalAlpha = alpha * (moving ? 0.25 : 1);
-      ctx.drawImage(map, 0, 0, FIELD.width, FIELD.height);
+      ctx.drawImage(map, 0, 0, world.width, world.height);
     }
 
     // Debug aid: the orbit every body of a Solar System rides, and the limits the orbits are laid out between.
@@ -686,8 +698,8 @@ export class Renderer {
     const cached = this.trailLayer;
     if (cached && cached.key === key && cached.world === match.world) return cached.canvas;
     const canvas = cached?.canvas ?? document.createElement('canvas');
-    canvas.width = Math.ceil((FIELD.width + 2 * TRAIL_MARGIN) * ps);
-    canvas.height = Math.ceil((FIELD.height + 2 * TRAIL_MARGIN) * ps);
+    canvas.width = Math.ceil((match.world.width + 2 * TRAIL_MARGIN) * ps);
+    canvas.height = Math.ceil((match.world.height + 2 * TRAIL_MARGIN) * ps);
     const c = canvas.getContext('2d')!;
     c.setTransform(ps, 0, 0, ps, TRAIL_MARGIN * ps, TRAIL_MARGIN * ps);
     c.lineJoin = 'round';
@@ -727,7 +739,7 @@ export class Renderer {
     const still = !scene.camera && drawn.length > 1 && drawn.every((d) => d.fade === 1);
     if (still) {
       const layer = this.trailLayerFor(match, drawn, ps);
-      ctx.drawImage(layer, -TRAIL_MARGIN, -TRAIL_MARGIN, FIELD.width + 2 * TRAIL_MARGIN, FIELD.height + 2 * TRAIL_MARGIN);
+      ctx.drawImage(layer, -TRAIL_MARGIN, -TRAIL_MARGIN, scene.world.width + 2 * TRAIL_MARGIN, scene.world.height + 2 * TRAIL_MARGIN);
     } else {
       this.strokeTrails(ctx, match, drawn);
     }
@@ -883,7 +895,7 @@ export class Renderer {
       const dir = aimDirection(match.players[owner].angle);
       const color = POWER_UP_COLORS[kind];
       const planet = target ? match.world.planets.find((p) => p.x === target.x && p.y === target.y) : undefined;
-      const length = planet ? Math.hypot(planet.x - from.x, planet.y - from.y) - planet.radius : Math.hypot(FIELD.width, FIELD.height);
+      const length = planet ? Math.hypot(planet.x - from.x, planet.y - from.y) - planet.radius : Math.hypot(match.world.width, match.world.height);
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineCap = 'round';
@@ -1116,10 +1128,11 @@ export class Renderer {
   private drawOffscreenMarker(x: number, y: number, color: string): void {
     const { ctx } = this;
     const inset = 18;
-    const cx = Math.min(FIELD.width - inset, Math.max(inset, x));
-    const cy = Math.min(FIELD.height - inset, Math.max(inset, y));
+    const { width, height } = this.field;
+    const cx = Math.min(width - inset, Math.max(inset, x));
+    const cy = Math.min(height - inset, Math.max(inset, y));
     const a = Math.atan2(y - cy, x - cx);
-    const beyond = Math.max(-x, x - FIELD.width, -y, y - FIELD.height, 0);
+    const beyond = Math.max(-x, x - width, -y, y - height, 0);
     const left = Math.max(0, 1 - beyond / PHYSICS.OUT_MARGIN);
     const danger = left < 0.25;
     ctx.save();

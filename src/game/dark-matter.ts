@@ -1,12 +1,12 @@
-import { FIELD } from '../sim/config';
+import { FIELD, type FieldSize } from '../sim/config';
 
 /** One cell is this many field units wide: the mask is drawn from them, scaled up and smoothed. */
 export const DARK_CELL = 10;
 const CELL = DARK_CELL;
 /** The matter lies this far beyond the field's edge on every side (field units), under whatever the window shows there. */
 export const DARK_MARGIN = 400;
-const COLS = Math.ceil((FIELD.width + 2 * DARK_MARGIN) / CELL);
-const ROWS = Math.ceil((FIELD.height + 2 * DARK_MARGIN) / CELL);
+/** How many cells cover a side of the field this long, margins included. */
+const cells = (side: number): number => Math.ceil((side + 2 * DARK_MARGIN) / CELL);
 
 /** How far from a shot's path the dark matter is torn away, in field units. */
 export const DARK_CLEAR_RADIUS = 58;
@@ -35,14 +35,17 @@ function raggedness(col: number, row: number, step = 3.5): number {
   return top * (1 - v) + bottom * v;
 }
 
-/** The ragged edge, worked out once for every cell: it is the same for every round and every shot. */
-let raggedTable: Float32Array | null = null;
-function ragged(): Float32Array {
-  if (!raggedTable) {
-    raggedTable = new Float32Array(COLS * ROWS);
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) raggedTable[r * COLS + c] = (raggedness(c, r) - 0.5) * 0.45;
+/** The ragged edge, worked out once for every cell of a size of mask: it is the same for every round and every shot. */
+const raggedTables = new Map<string, Float32Array>();
+function ragged(cols: number, rows: number): Float32Array {
+  const key = `${cols}x${rows}`;
+  let table = raggedTables.get(key);
+  if (!table) {
+    table = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) table[r * cols + c] = (raggedness(c, r) - 0.5) * 0.45;
+    raggedTables.set(key, table);
   }
-  return raggedTable;
+  return table;
 }
 
 let nextId = 1;
@@ -57,8 +60,8 @@ let nextId = 1;
 export class DarkMatter {
   /** Tells one round's matter from another's, for pictures that are kept. */
   readonly id = nextId++;
-  readonly cols = COLS;
-  readonly rows = ROWS;
+  readonly cols: number;
+  readonly rows: number;
   /** 1 = dark, 0 = clear, per cell. */
   readonly covers: Float32Array[];
   /** Raised whenever a cell of a player's field changed, so a picture of the mask knows when to be redrawn. */
@@ -66,8 +69,10 @@ export class DarkMatter {
   /** When (match clock) each ship was last found by somebody else's shot, null if not this round. */
   readonly found: (number | null)[];
 
-  constructor(players: number) {
-    this.covers = Array.from({ length: players }, () => new Float32Array(COLS * ROWS).fill(1));
+  constructor(players: number, field: FieldSize = FIELD) {
+    this.cols = cells(field.width);
+    this.rows = cells(field.height);
+    this.covers = Array.from({ length: players }, () => new Float32Array(this.cols * this.rows).fill(1));
     this.versions = new Array(players).fill(0);
     this.found = new Array(players).fill(null);
   }
@@ -80,17 +85,17 @@ export class DarkMatter {
     const y = fieldY + DARK_MARGIN;
     const reach = radius * 1.25;
     const c0 = Math.max(0, Math.floor((x - reach) / CELL));
-    const c1 = Math.min(COLS - 1, Math.floor((x + reach) / CELL));
+    const c1 = Math.min(this.cols - 1, Math.floor((x + reach) / CELL));
     const r0 = Math.max(0, Math.floor((y - reach) / CELL));
-    const r1 = Math.min(ROWS - 1, Math.floor((y + reach) / CELL));
-    const edge = ragged();
+    const r1 = Math.min(this.rows - 1, Math.floor((y + reach) / CELL));
+    const edge = ragged(this.cols, this.rows);
     let changed = false;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const d = Math.hypot((c + 0.5) * CELL - x, (r + 0.5) * CELL - y) / radius + edge[r * COLS + c];
+        const d = Math.hypot((c + 0.5) * CELL - x, (r + 0.5) * CELL - y) / radius + edge[r * this.cols + c];
         if (d >= 1) continue;
         const keep = d < 0.55 ? 0 : ((d - 0.55) / 0.45) ** 2 * (3 - 2 * ((d - 0.55) / 0.45));
-        const i = r * COLS + c;
+        const i = r * this.cols + c;
         if (keep < cover[i]) {
           cover[i] = keep;
           changed = true;

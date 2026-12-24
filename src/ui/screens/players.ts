@@ -22,7 +22,42 @@ export interface PlayersOptions {
    * drawn as free for all whatever the game's `teamMode` holds; neither `teamMode` nor `seatTeams` is changed.
    */
   teams?: readonly TeamCount[] | false;
+  /**
+   * Rows of the caller's own, shown in the roster's heading right after "Ships · 4/10". Asked each time the page is built, so a
+   * row can depend on free for all or teams; their own `section` is ignored. A row's `set` may change `seats`, `seatTeams` and
+   * `teamMode` and call `app.menu.rebuild()`. A `choice` shows its value between two arrows only; its label is for screen
+   * readers. Left out: the rows `setPlayersRows` set, if any. `() => []` means none.
+   */
+  rows?: PlayersRows;
 }
+
+/** What builds the rows beside the ship count. */
+type PlayersRows = (app: App) => MenuItem[];
+
+let buildRows: PlayersRows | null = null;
+const failedRows = new WeakSet<PlayersRows>();
+
+/** Sets the rows of every players page whose caller gave no `rows` of its own, the game's own included; null takes them away. */
+export function setPlayersRows(rows: ((app: App) => MenuItem[]) | null): void {
+  buildRows = rows;
+}
+
+/** The rows of this page as they are now. A function that throws is named once, and the page does without its rows. */
+function rowsNow(app: App, options?: PlayersOptions): MenuItem[] {
+  const rows = options?.rows ?? buildRows;
+  if (!rows) return [];
+  try {
+    return rows(app).map((item) => ({ ...item, section: 'crew-rows' }));
+  } catch (error) {
+    if (!failedRows.has(rows)) console.error(`The rows of the players page failed (${rows.name || 'unnamed function'}):`, error);
+    failedRows.add(rows);
+    return [];
+  }
+}
+
+/** How many stops of ↑/↓ these rows make: an entry with a status to reset has a button of its own for that, or two. */
+const stopsOf = (rows: MenuItem[]): number =>
+  rows.reduce((n, item) => n + (item.kind === 'action' && item.status && item.statusAction ? (item.statusSecondary ? 3 : 2) : 1), 0);
 
 /** The team counts a page offers: the ones asked for that a match can play, in order, or all of them. Empty when the page has no teams. */
 function offeredTeams(options?: PlayersOptions): number[] {
@@ -32,13 +67,14 @@ function offeredTeams(options?: PlayersOptions): number[] {
   return asked.length ? asked : [...playable];
 }
 
-function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number[]): Screen {
+function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number[], options?: PlayersOptions): Screen {
   const s = fitSeats(app.settings);
   // A page without teams (`teams: false`) draws the crew as free for all and never reads or writes the player's team setup.
   const teamed = teams.length > 0;
   const mode = (): number => (teamed ? s.teamMode : 0);
-  /** Where the seats start among the page's rows: after the team choice, when there is one. */
-  const first = teamed ? 1 : 0;
+  const rows = rowsNow(app, options);
+  /** Where the seats start among the page's rows: after the team choice, when there is one, and the caller's rows. Those are asked again, as the change may have altered them. */
+  const first = (): number => (teamed ? 1 : 0) + stopsOf(rowsNow(app, options));
   const seats = activeSeats(s);
   // The game's levels, those of the extensions that are on, and any level a seat holds that this build lacks (a saved game's: it stays until the player picks another).
   const held = s.seats.filter((seat): seat is CpuLevel => seat !== 'human' && seat !== 'off' && !cpuLevelKnown(seat));
@@ -87,7 +123,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
         if (!removeSeat(s, i)) return;
         app.settingsChanged();
         // The removed ship becomes an empty slot in the same position.
-        app.menu.rebuild(first + i);
+        app.menu.rebuild(first() + i);
       },
     },
   });
@@ -118,14 +154,16 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     if (flier !== 'human') lastCpuBySeat.set(i, cpu);
     if (mode() && team !== null) s.seatTeams[i] = team;
     app.settingsChanged();
-    app.menu.rebuild(first + i);
+    app.menu.rebuild(first() + i);
   };
 
   const crewActions = h('div.items.items--row.crew-actions', { 'data-section': 'crew-actions' });
   const count = h('h3.setup__title', null, t('players.group.crew', { n: seats.length, max: seatLimit() }));
   const crewStatus = h('p.crew-roster__status', { 'aria-live': 'polite' });
+  // Without rows the count stands in the heading by itself.
+  const title = rows.length ? h('div.crew-roster__title', null, count, h('div.items.items--row.crew-rows', { 'data-section': 'crew-rows' })) : count;
   const roster = h('section.crew-roster', null,
-    h('div.crew-roster__heading', null, count, h('div.crew-roster__aside', null, crewStatus, crewActions)),
+    h('div.crew-roster__heading', null, title, h('div.crew-roster__aside', null, crewStatus, crewActions)),
     board.el,
   );
   const update = (): void => {
@@ -159,6 +197,7 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     },
     items: [
       ...(teamed ? [modeRow] : []),
+      ...rows,
       ...Array.from({ length: seatLimit() }, (_, i) => s.seats[i] === 'off' ? add(i) : seat(i)),
       ...(mode()
         ? [
@@ -195,5 +234,5 @@ export function openPlayers(app: App, options?: PlayersOptions): void {
     app.settingsChanged();
   }
   const lastCpuBySeat = new Map<number, Seat>();
-  app.menu.push(() => playersScreen(app, lastCpuBySeat, teams));
+  app.menu.push(() => playersScreen(app, lastCpuBySeat, teams, options));
 }

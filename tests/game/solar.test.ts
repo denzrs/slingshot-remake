@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatch, SolarMatch } from '../../src/game';
-import { SOLAR, SOLAR_STORM } from '../../src/sim/config';
+import { FIELD, SOLAR, SOLAR_STORM } from '../../src/sim/config';
 import { DEFAULT_SETTINGS, type Seat } from '../../src/data/settings';
 import { inNebula } from '../../src/sim/physics';
 import { generateWorld, isLocked, lockFace, onOrbit, orbitOf, orbitTurn, solarCenter } from '../../src/sim/world';
@@ -34,7 +34,7 @@ describe('solar system world', () => {
   it.each([2, 3, 4, 6])('puts the sun in the middle and every body on a clear orbit with %i ships', (players) => {
     for (let seed = 1; seed <= 60; seed++) {
       const world = generateWorld(seed, { maxPlanets: 6, players, blackHole: false, solar: true });
-      const centre = solarCenter();
+      const centre = solarCenter(FIELD);
       const sun = world.planets[0];
       expect(sun.sun).toBe(true);
       expect(dist(sun, centre)).toBe(0);
@@ -43,8 +43,8 @@ describe('solar system world', () => {
       expect(world.planets.length).toBeGreaterThanOrEqual(3);
       // Turning the system any amount never brings two bodies closer than they are now on their orbits: compare orbit radii.
       const bodies = [
-        ...world.planets.slice(1).map((p) => ({ r: orbitOf(p.x, p.y).r, reach: p.radius })),
-        ...world.ships.map((s) => ({ r: orbitOf(s.x, s.y).r, reach: SOLAR.SHIP_BAND / 2 })),
+        ...world.planets.slice(1).map((p) => ({ r: orbitOf(p.x, p.y, FIELD).r, reach: p.radius })),
+        ...world.ships.map((s) => ({ r: orbitOf(s.x, s.y, FIELD).r, reach: SOLAR.SHIP_BAND / 2 })),
       ];
       for (const b of bodies) {
         expect(b.r - b.reach).toBeGreaterThan(sun.radius);
@@ -71,7 +71,7 @@ describe('solar system world', () => {
   it('turns a circle in 12 steps near the sun, 8 in the middle and 4 far out', () => {
     const third = (SOLAR.OUTER_ORBIT - SOLAR.INNER_ORBIT) / 3;
     for (const [r, steps] of [[SOLAR.INNER_ORBIT + 1, 12], [SOLAR.INNER_ORBIT + third * 0.9, 12], [SOLAR.INNER_ORBIT + third * 1.5, 8], [SOLAR.OUTER_ORBIT - third * 0.1, 4], [SOLAR.OUTER_ORBIT, 4]] as const) {
-      expect(orbitTurn(r) * steps).toBeCloseTo(Math.PI * 2, 9);
+      expect(orbitTurn(r, FIELD) * steps).toBeCloseTo(Math.PI * 2, 9);
     }
   });
 });
@@ -87,15 +87,15 @@ describe('solar system orbits', () => {
       ];
       for (let step = 0; step < 200; step++) {
         for (const { o } of bodies) {
-          const { r, a } = orbitOf(o.x, o.y);
-          const to = onOrbit(r, a + orbitTurn(r) * 0.2);
+          const { r, a } = orbitOf(o.x, o.y, FIELD);
+          const to = onOrbit(r, a + orbitTurn(r, FIELD) * 0.2, FIELD);
           o.x = to.x;
           o.y = to.y;
         }
         for (let i = 0; i < bodies.length; i++) {
           for (let j = i + 1; j < bodies.length; j++) tightest = Math.min(tightest, dist(bodies[i].o, bodies[j].o) - bodies[i].reach - bodies[j].reach);
         }
-        for (const { o, reach } of bodies) tightest = Math.min(tightest, dist(o, solarCenter()) - SOLAR.SUN_RADIUS - reach);
+        for (const { o, reach } of bodies) tightest = Math.min(tightest, dist(o, solarCenter(FIELD)) - SOLAR.SUN_RADIUS - reach);
       }
     }
     expect(tightest).toBeGreaterThan(0);
@@ -108,7 +108,7 @@ describe('solar system match', () => {
     const match = createMatch('solar', { ...DEFAULT_SETTINGS, rounds: 1, seats }, { seats, seed: 5, deterministicCpu: true });
     try {
       expect(match).toBeInstanceOf(SolarMatch);
-      const radii = () => [...match.world.planets.map((p) => orbitOf(p.x, p.y).r), ...match.world.ships.map((s) => orbitOf(s.x, s.y).r)];
+      const radii = () => [...match.world.planets.map((p) => orbitOf(p.x, p.y, FIELD).r), ...match.world.ships.map((s) => orbitOf(s.x, s.y, FIELD).r)];
       const before = radii();
       const sun = { ...match.world.planets[0] };
       const first = { ...match.world.planets[1] };
@@ -265,8 +265,8 @@ describe('what the power-ups planted', () => {
     const match = createMatch('solar', { ...DEFAULT_SETTINGS, rounds: 1, seats, powerUps: true }, { seats, seed: 6, deterministicCpu: true }) as SolarMatch;
     try {
       const world = match.world;
-      const near = onOrbit(SOLAR.INNER_ORBIT + 10, 0.5);
-      const far = onOrbit(SOLAR.OUTER_ORBIT - 10, 2);
+      const near = onOrbit(SOLAR.INNER_ORBIT + 10, 0.5, FIELD);
+      const far = onOrbit(SOLAR.OUTER_ORBIT - 10, 2, FIELD);
       world.holes.push({ ...near, radius: 12, mass: 1 });
       world.nebulae.push({ ...far, radius: 40, seed: 0.3 });
       world.wormholes.push({ id: 0, ax: near.x, ay: near.y + 40, bx: far.x, by: far.y - 40, radius: 14 });
@@ -279,11 +279,11 @@ describe('what the power-ups planted', () => {
       for (let t = 0; t < 10 && match.phase === 'orbit'; t += 1 / 30) match.update(1 / 30);
       expect(match.phase).not.toBe('orbit');
       bodies().forEach((o, i) => {
-        const from = orbitOf(before[i].x, before[i].y);
-        const to = orbitOf(o.x, o.y);
+        const from = orbitOf(before[i].x, before[i].y, FIELD);
+        const to = orbitOf(o.x, o.y, FIELD);
         expect(to.r).toBeCloseTo(from.r, 3);
         // A whole step on its own orbit, the way a planet there would go.
-        expect((to.a - from.a + Math.PI * 4) % (Math.PI * 2)).toBeCloseTo(orbitTurn(from.r), 3);
+        expect((to.a - from.a + Math.PI * 4) % (Math.PI * 2)).toBeCloseTo(orbitTurn(from.r, FIELD), 3);
       });
     } finally {
       match.dispose();

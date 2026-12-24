@@ -1,14 +1,12 @@
 import { DARK_MARGIN } from '../../game/dark-matter';
-import { COLORS, FIELD } from '../../sim/config';
+import { COLORS } from '../../sim/config';
 import { hexToRgb, rgba } from '../color';
 import { fbm } from '../noise';
 import { smoothstep } from '../planet-common';
-import { createDarkDissolve, fog, stepDarkDissolve, tile, type DarkDissolve } from './dark-fog';
+import { matterSize, createDarkDissolve, fog, stepDarkDissolve, tile, type DarkDissolve } from './dark-fog';
 import { GLSL_HEAD, shade, shaderDetail, unit } from './forged-gl';
 import type { DarkMasks } from './painter';
 
-const FULL_W = FIELD.width + 2 * DARK_MARGIN;
-const FULL_H = FIELD.height + 2 * DARK_MARGIN;
 /** Shader canvas long side (keeps Forged's stage canvas within 1024² while giving >2× the old 2D pixel density). */
 const DARK_LIMIT = 1024;
 /** Idle drift rate (Hz); active smoke tearing/dissolving runs on every rendered frame for smooth motion. */
@@ -132,6 +130,7 @@ const keptByCtx = new WeakMap<CanvasRenderingContext2D, DarkKept>();
 
 function drawForgedDarkShader(ctx: CanvasRenderingContext2D, masks: DarkMasks, time: number): boolean {
   const { id, cover, cols, rows, version } = masks.field;
+  const full = matterSize(masks);
   const clearingKey = masks.clearing ? `${Math.round(masks.clearing.x)},${Math.round(masks.clearing.y)},${masks.clearing.r}` : '-';
   const staticStamp = `${id}:${masks.color}:${clearingKey}:${shaderDetail()}`;
   const cacheStamp = `${staticStamp}:${version}`;
@@ -156,7 +155,7 @@ function drawForgedDarkShader(ctx: CanvasRenderingContext2D, masks: DarkMasks, t
   if (!kept.held || kept.stamp === null || bucket !== kept.bucket || urgent || changed || active) {
     const color = unit(hexToRgb(masks.color));
     const texStamp = `${id}:${kept.dissolve.tick}`;
-    const shaded = shade(DARK_SHADER, FULL_W, FULL_H, DARK_LIMIT, (u, stage) => {
+    const shaded = shade(DARK_SHADER, full.w, full.h, DARK_LIMIT, (u, stage) => {
       const tex = stage.fieldTexture('forged-dark-cover', cols, rows, texStamp, (dst) => {
         const { vis, wake } = kept!.dissolve;
         for (let i = 0; i < vis.length; i++) {
@@ -165,7 +164,7 @@ function drawForgedDarkShader(ctx: CanvasRenderingContext2D, masks: DarkMasks, t
         }
       }, 2);
       if (tex) u.tex('uCover', 0, tex);
-      u.v2('uSize', FULL_W, FULL_H);
+      u.v2('uSize', full.w, full.h);
       u.v2('uTexel', 1 / cols, 1 / rows);
       if (masks.clearing) u.v3('uClearing', [masks.clearing.x + DARK_MARGIN, masks.clearing.y + DARK_MARGIN, masks.clearing.r]);
       else u.v3('uClearing', [0, 0, -1]);
@@ -193,13 +192,13 @@ function drawForgedDarkShader(ctx: CanvasRenderingContext2D, masks: DarkMasks, t
     }
     ctx.save();
     ctx.globalAlpha = masks.fade;
-    ctx.drawImage(shaded.canvas, 0, 0, shaded.w, shaded.h, -DARK_MARGIN, -DARK_MARGIN, FULL_W, FULL_H);
+    ctx.drawImage(shaded.canvas, 0, 0, shaded.w, shaded.h, -DARK_MARGIN, -DARK_MARGIN, full.w, full.h);
     ctx.restore();
     return true;
   }
   ctx.save();
   ctx.globalAlpha = masks.fade;
-  ctx.drawImage(kept.canvas, 0, 0, kept.w, kept.h, -DARK_MARGIN, -DARK_MARGIN, FULL_W, FULL_H);
+  ctx.drawImage(kept.canvas, 0, 0, kept.w, kept.h, -DARK_MARGIN, -DARK_MARGIN, full.w, full.h);
   ctx.restore();
   return true;
 }

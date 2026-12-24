@@ -34,6 +34,9 @@ export { aimedSpot, teleportLanding, type CpuPowerUpContext } from '../sim/power
 export type { CpuCandidate } from '../sim/cpu-levels';
 // `AIM` itself also holds the menu's lists of caps and steps, which stay the game's: an extension gets the two ends of a power, `POWER_RANGE`.
 export { FIELD, PHYSICS, POWER_RANGE } from '../sim/config';
+// How big the field of a match is: `FIELD` unless the build asked for more with `setFieldSize(choose)` before the game started. Read the size of the
+// match on screen from its `world`.
+export { setFieldSize, type FieldSize } from '../sim/config';
 export { createRng, range } from '../sim/rng';
 export { PLANET_TINTS } from '../sim/world';
 export { clearOfBodies, type ObjectGenerator, type WorldObject } from '../sim/objects';
@@ -108,7 +111,7 @@ export { setOnlineBadge } from '../data/badges';
 export { setOnlineRoomGame } from '../ui/lobby/room-game';
 // The name of a rule of the game's own table, for `hideRules` of a game mode (see "Game modes" in docs/extensions.md).
 export type { RuleKey } from './types';
-export { openPlayers, type PlayersOptions, type TeamCount } from '../ui/screens/players';
+export { openPlayers, setPlayersRows, type PlayersOptions, type TeamCount } from '../ui/screens/players';
 // The player's choice about the online features, for a page that opens the lobby (see "A lobby for your mode" in docs/extensions.md):
 // `onlineItem(app, row)` is a row greyed while online is off that asks on selection and runs after a yes; `requireOnline(app, run)` is the same
 // for a `run` of your own; `onlineAllowed()` only reads the choice.

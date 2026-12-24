@@ -1,7 +1,6 @@
 import type { GameEvent, Match } from '../game';
 import { createFx, type Fx } from '../render/extension-fx';
 import type { Effects } from '../render/effects';
-import { FIELD } from '../sim/config';
 import type { Shot, ShotEnd, ShotNote } from '../sim/physics';
 import type { AnomalyEffects, FxShot, PowerUpEffects } from './types';
 
@@ -127,7 +126,7 @@ export class ExtensionFx {
       this.audible = audible;
       for (const id of match.settings.anomalies) {
         const handler = this.anomalies.get(id);
-        if (handler?.effects.alert) this.call(handler.extension, `${id} alert`, (fx) => handler.effects.alert!(fx, { width: FIELD.width, height: FIELD.height }));
+        if (handler?.effects.alert) this.call(handler.extension, `${id} alert`, (fx) => handler.effects.alert!(fx, { width: match.world.width, height: match.world.height }));
       }
     }
   }

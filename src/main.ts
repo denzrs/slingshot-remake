@@ -14,7 +14,7 @@ import { dailyChallenge, dateKey, isDateKey } from './sim/challenge';
 import { canShareClip, type Clip, ClipRecorder, downloadClip, shareClip } from './platform/clip';
 import { ScreenWake } from './platform/wakelock';
 import { cap, hintText, lastInput, noteInput, padMode } from './platform/input-device';
-import { AIM, ANOMALY, COLORS, MAYHEM, FIELD, FONTS, PHYSICS, SUDDEN_DEATH, setSeatLimit } from './sim/config';
+import { AIM, ANOMALY, COLORS, MAYHEM, FONTS, PHYSICS, SUDDEN_DEATH, setSeatLimit } from './sim/config';
 import { createUiPreview, UI_PREVIEWS, type UiPreview } from './debug/devPreview';
 import { InfallDemo } from './debug/infallDemo';
 import { mountViewSwitch } from './debug/preview-views';
@@ -693,7 +693,7 @@ const app: App = {
     return screen === 'play' && !!match?.replaying;
   },
   watchReplay(data) {
-    const replay = netMatch({ ...data, players: data.seats }, settings, { script: { turns: data.turns, skipped: data.skipped, seatChanges: data.seatChanges, secrets: data.secrets } });
+    const replay = netMatch({ ...data, players: data.seats }, settings, { script: { turns: data.turns, field: data.field, skipped: data.skipped, seatChanges: data.seatChanges, secrets: data.secrets } });
     if (!replay) return;
     lastReplay = data;
     match?.dispose();
@@ -1273,7 +1273,7 @@ function announceBets(m: Match): void {
     if (bet.id <= seen) continue;
     seen = bet.id;
     if (bet.player !== m.bettor || m.bettor === null) continue;
-    const at = bet.pick === PICK_DRAW ? { x: FIELD.width / 2, y: FIELD.height / 2 } : m.world.ships[bet.pick];
+    const at = bet.pick === PICK_DRAW ? { x: m.world.width / 2, y: m.world.height / 2 } : m.world.ships[bet.pick];
     effects.callout('bet', `${bet.delta > 0 ? '+' : '−'}${fmtInt(Math.abs(bet.delta))}`, at.x, at.y, bet.won ? COLORS.sodium : COLORS.boneDim, bet.won, -48);
     if (bet.won) sound.combo();
   }

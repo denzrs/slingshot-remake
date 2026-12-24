@@ -550,6 +550,7 @@ impl Store {
             ("stat_rounds", "bonuses", "INTEGER"),
             ("stat_matches", "quick", "INTEGER"),
             ("stat_matches", "extras", "TEXT"),
+            ("stat_matches", "field", "TEXT"),
         ] {
             Self::ensure_column(&conn, table, column, declared).await?;
         }
@@ -916,6 +917,20 @@ impl Store {
         at: i64,
     ) -> turso::Result<()> {
         self.write_match(facts, at).await?;
+        // The host says with each round how big its field is, when it is not the usual one: the relay knows it from nowhere else.
+        if let Some((width, height)) = report.field {
+            self.conn
+                .execute(
+                    "UPDATE stat_matches SET field = ?2 WHERE match_id = ?1",
+                    vec![
+                        Sql::Text(facts.match_id.clone()),
+                        Sql::Text(
+                            serde_json::json!({ "width": width, "height": height }).to_string(),
+                        ),
+                    ],
+                )
+                .await?;
+        }
         let count = |cpu: bool| {
             facts
                 .seats
@@ -1542,10 +1557,11 @@ impl Store {
         drop(rows);
         // What the table had in common beyond the rules (extras of extensions): NULL for a game of the game's own.
         let mut extras: Option<Value> = None;
+        let mut field: Option<Value> = None;
         let mut rows = self
             .replay_reader
             .query(
-                "SELECT extras FROM stat_matches WHERE match_id = ?1",
+                "SELECT extras, field FROM stat_matches WHERE match_id = ?1",
                 (id.clone(),),
             )
             .await?;
@@ -1555,6 +1571,10 @@ impl Store {
                 .ok()
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())
                 .filter(Value::is_object);
+            field = row
+                .get::<String>(1)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
         }
         drop(rows);
         // The turns, in order: a turn nobody shot in still has its row among the seats'.
@@ -1698,6 +1718,10 @@ impl Store {
             for (key, value) in extras {
                 replay[key] = value;
             }
+        }
+        // Left out for a game on the usual field.
+        if let Some(field) = field {
+            replay["field"] = field;
         }
         // Left out when nobody left the table, as it is from a client that did not record them.
         if !seat_changes.is_empty() {
@@ -2567,6 +2591,31 @@ mod tests {
         assert_eq!(replay["turns"][0]["shots"][0]["rider"], "mine:ghost");
     }
 
+    /// A game on a bigger field says so with its rounds, and its replay comes back with the size; a game on the usual one names none.
+    #[tokio::test]
+    async fn the_field_of_a_game_is_kept_with_it_and_replayed() {
+        let stats = Stats::in_memory().await;
+        let ann = [10, 0, 0, 1];
+        let game = facts(ann, "ann");
+        let mut report = round(1);
+        report.field = Some((1600, 1000));
+        stats
+            .record(&Job::Turn(game.clone(), turn(1, 1)))
+            .await
+            .unwrap();
+        stats.record(&turn_job(ann, 1, 2)).await.unwrap();
+        stats
+            .record(&Job::Round(game, Box::new(report)))
+            .await
+            .unwrap();
+        let replay = stats
+            .replay("0123456789abcdef")
+            .await
+            .unwrap()
+            .expect("a whole game");
+        assert_eq!(replay["field"], json!({"width": 1600, "height": 1000}));
+    }
+
     /// The extras the table had (bonuses, planet styles, sun kinds) are kept with the game and come back with its replay, so a client
     /// builds the same worlds and pays the same extras; a game of the game's own has none of them in its replay.
     #[tokio::test]
@@ -2589,6 +2638,7 @@ mod tests {
         assert_eq!(replay["bonuses"], json!(["mine:far-hit"]));
         assert_eq!(replay["planetStyles"], json!(["mine:prism"]));
         assert!(replay.get("sunKinds").is_none());
+        assert!(replay.get("field").is_none());
 
         let plain = Stats::in_memory().await;
         plain.record(&turn_job(ann, 1, 1)).await.unwrap();

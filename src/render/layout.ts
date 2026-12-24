@@ -1,4 +1,4 @@
-import { FIELD } from '../sim/config';
+import { FIELD, type FieldSize } from '../sim/config';
 import type { View } from './backdrop';
 
 export interface Box {
@@ -36,7 +36,8 @@ const TALL = 1.3;
 const WORTH_TURNING = 1.1;
 
 /** The size of the field as it appears on the screen, in field units: turned, its height runs across. */
-export const plateUnits = (rotated: boolean): { w: number; h: number } => (rotated ? { w: FIELD.height, h: FIELD.width } : { w: FIELD.width, h: FIELD.height });
+export const plateUnits = (rotated: boolean, field: FieldSize = FIELD): { w: number; h: number } =>
+  rotated ? { w: field.height, h: field.width } : { w: field.width, h: field.height };
 
 /**
  * Held upright the straight field is as wide as the screen and a third as tall. So the field is turned a quarter
@@ -44,20 +45,20 @@ export const plateUnits = (rotated: boolean): { w: number; h: number } => (rotat
  * what is between. On a short phone the straight field is the bigger one and stays. Null for a square-ish window:
  * the usual centred field.
  */
-export function portraitLayout(width: number, height: number, safe: { top: number; bottom: number }, ui: number): PortraitLayout | null {
+export function portraitLayout(width: number, height: number, safe: { top: number; bottom: number }, ui: number, field: FieldSize = FIELD): PortraitLayout | null {
   if (height < width * TALL) return null;
   const top = Math.max(safe.top, PAD);
   const bar = Math.max(safe.bottom, PAD) + BUTTON * ui + GAP;
   const stage = { x: 0, y: top, w: width, h: height - bar - top };
   const room = (hud: number): number => stage.h - hud - HINT - GAP;
 
-  const straight = (width - MARGIN * 2) / FIELD.width;
-  const turn = (hud: number): number => Math.min((width - MARGIN * 2) / FIELD.height, room(hud) / FIELD.width);
+  const straight = (width - MARGIN * 2) / field.width;
+  const turn = (hud: number): number => Math.min((width - MARGIN * 2) / field.height, room(hud) / field.width);
   // The HUD gives up some room before the field would have to.
   const hud = turn(HUD_MIN) >= straight * WORTH_TURNING ? HUD_MIN : turn(HUD_SQUEEZED) >= straight * WORTH_TURNING ? HUD_SQUEEZED : 0;
   const rotated = hud > 0;
   const scale = rotated ? turn(hud) : straight;
-  const plate = plateUnits(rotated);
+  const plate = plateUnits(rotated, field);
   const above = rotated ? hud : HUD_MIN;
   const slack = Math.max(0, stage.h - above - HINT - plate.h * scale);
   return {
@@ -74,16 +75,16 @@ export function portraitLayout(width: number, height: number, safe: { top: numbe
  * the field's x runs up the screen and its y to the right. A camera (the killcam) puts its point in the middle of the plate.
  */
 export function fieldTransform(
-  view: { dpr: number; scale: number; offsetX: number; offsetY: number; rotated?: boolean },
+  view: { dpr: number; scale: number; offsetX: number; offsetY: number; rotated?: boolean; field?: FieldSize },
   camera?: { x: number; y: number; zoom: number },
 ): [number, number, number, number, number, number] {
   const { dpr, scale, offsetX, offsetY } = view;
   const P = dpr * scale * (camera?.zoom ?? 1);
   const [a, b, c, d] = view.rotated ? [0, -1, 1, 0] : [1, 0, 0, 1];
   let e = dpr * offsetX;
-  let f = dpr * (offsetY + (view.rotated ? FIELD.width * scale : 0));
+  let f = dpr * (offsetY + (view.rotated ? (view.field ?? FIELD).width * scale : 0));
   if (camera) {
-    const plate = plateUnits(!!view.rotated);
+    const plate = plateUnits(!!view.rotated, view.field);
     e = dpr * (offsetX + (plate.w * scale) / 2) - (a * camera.x + c * camera.y) * P;
     f = dpr * (offsetY + (plate.h * scale) / 2) - (b * camera.x + d * camera.y) * P;
   }
@@ -91,14 +92,14 @@ export function fieldTransform(
 }
 
 /** What places the field on the screen: the part of a `View` that says where a field point lands. */
-export type FieldPlacement = Pick<View, 'scale' | 'offsetX' | 'offsetY' | 'rotated'>;
+export type FieldPlacement = Pick<View, 'scale' | 'offsetX' | 'offsetY' | 'rotated' | 'field'>;
 
 /**
  * Where a field point is on the screen (CSS px of the canvas), with the field as it fits the plate (no camera, not stretched over the
  * window). The renderer places everything with this, and an overlay of an extension gets the same through `ObserverContext.fieldPoint`.
  */
-export function fieldToScreen({ scale, offsetX, offsetY, rotated }: FieldPlacement, x: number, y: number): { x: number; y: number } {
-  return rotated ? { x: offsetX + y * scale, y: offsetY + (FIELD.width - x) * scale } : { x: offsetX + x * scale, y: offsetY + y * scale };
+export function fieldToScreen({ scale, offsetX, offsetY, rotated, field = FIELD }: FieldPlacement, x: number, y: number): { x: number; y: number } {
+  return rotated ? { x: offsetX + y * scale, y: offsetY + (field.width - x) * scale } : { x: offsetX + x * scale, y: offsetY + y * scale };
 }
 
 // ————————————————————————————— The HUD's margins —————————————————————————————
@@ -116,7 +117,7 @@ export const hudScale = (scale: number, touch: boolean): number => Math.min(1.2,
 
 /** The box the HUD lays itself out in: the stage held upright on a phone, otherwise the field's plate. */
 export function hudField(view: View): Box {
-  const plate = plateUnits(!!view.rotated);
+  const plate = plateUnits(!!view.rotated, view.field);
   return view.stage ?? { x: view.offsetX, y: view.offsetY, w: plate.w * view.scale, h: plate.h * view.scale };
 }
 

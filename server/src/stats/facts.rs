@@ -919,7 +919,7 @@ mod tests {
     async fn played() -> Stats {
         let stats = Stats::in_memory().await;
         let rows = [
-            "INSERT INTO stat_matches VALUES ('m', 0, 1, 'classic', 'ffa', '{}', '[]', 1, 'online', NULL, NULL)",
+            "INSERT INTO stat_matches VALUES ('m', 0, 1, 'classic', 'ffa', '{}', '[]', 1, 'online', NULL, NULL, NULL)",
             "INSERT INTO stat_rounds (match_id, room_id, round, at, day, game_mode, mode, rules, humans, cpus, spectators, title, survivor, team, seconds, planets, turns)
              VALUES ('m', 'r', 1, 0, date('now'), 'classic', 'ffa', '{}', 1, 1, 0, 'hit', 0, NULL, 40.0, 3, 2)",
             "INSERT INTO stat_seats (match_id, round, seat, at, player, cpu, team, won, alive, score, shots, kills, swingbys, grazes, own_goals, pickups, saves, missiles, intercepts, stray_kills)
@@ -1013,7 +1013,7 @@ mod tests {
             stats
                 .conn
                 .execute(
-                    &format!("INSERT INTO stat_matches VALUES ('{game}', 0, 1, '{mode}', 'ffa', '{{}}', '[]', 0, '{source}', NULL, NULL)"),
+                    &format!("INSERT INTO stat_matches VALUES ('{game}', 0, 1, '{mode}', 'ffa', '{{}}', '[]', 0, '{source}', NULL, NULL, NULL)"),
                     (),
                 )
                 .await
@@ -1209,8 +1209,8 @@ mod tests {
         let walls = r#"{"rounds":1,"edges":"wall","anomalies":[]}"#;
         let rows = [
             format!(
-                "INSERT INTO stat_matches VALUES ('a', 0, 2, 'classic', 'ffa', '{both}', '[]', 1, 'online', NULL, NULL), ('b', 0, 3, 'classic', 'ffa', '{pinball}', '[]', 1, 'local', NULL, NULL),
-                                                 ('c', 0, 4, 'classic', 'ffa', '{tricks}', '[]', 1, 'online', NULL, NULL), ('d', 0, 5, 'classic', 'ffa', '{walls}', '[]', 1, 'online', NULL, NULL)"
+                "INSERT INTO stat_matches VALUES ('a', 0, 2, 'classic', 'ffa', '{both}', '[]', 1, 'online', NULL, NULL, NULL), ('b', 0, 3, 'classic', 'ffa', '{pinball}', '[]', 1, 'local', NULL, NULL, NULL),
+                                                 ('c', 0, 4, 'classic', 'ffa', '{tricks}', '[]', 1, 'online', NULL, NULL, NULL), ('d', 0, 5, 'classic', 'ffa', '{walls}', '[]', 1, 'online', NULL, NULL, NULL)"
             ),
             format!(
                 "INSERT INTO stat_rounds (match_id, room_id, round, at, day, game_mode, mode, rules, humans, cpus, spectators, title, survivor, team, seconds, planets, turns)
@@ -1418,7 +1418,7 @@ mod tests {
         stats
             .conn
             .execute(
-                &format!("INSERT INTO stat_matches VALUES ('{id}', 0, 1, 'classic', 'ffa', '{{}}', '[]', 1, 'online', NULL, NULL)"),
+                &format!("INSERT INTO stat_matches VALUES ('{id}', 0, 1, 'classic', 'ffa', '{{}}', '[]', 1, 'online', NULL, NULL, NULL)"),
                 (),
             )
             .await

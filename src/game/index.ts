@@ -20,6 +20,7 @@ export { registerGameMode, unregisterGameMode, type GameModeDefinition, type Roo
 export function createMatch(mode: AnyGameMode, settings: Settings, options: MatchOptions = {}): Match {
   const match = !isGameMode(mode) ? (createExtensionMatch(mode, settings, options) ?? new ClassicMatch(settings, options))
     : mode === 'horizon' ? new HorizonMatch(settings, options) : mode === 'solar' ? new SolarMatch(settings, options) : new ClassicMatch(settings, options);
+  if (!isGameMode(mode)) match.gameModeId = mode;
   match.newMatch();
   return match;
 }
