@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { createMatch, type Match } from '../../src/game';
 import { DEFAULT_SETTINGS, type Seat, type Settings } from '../../src/data/settings';
@@ -38,7 +39,8 @@ describe('a snapshot restored into a fresh match gives the same snapshot back', 
         const sent = wire(host.snapshot());
         const guest = make(mode, extra);
         guest.restoreSnapshot(sent as never);
-        expect(wire(guest.snapshot()), `${name} at ${host.clock.toFixed(1)} s in ${host.phase}`).toEqual(sent);
+        const actual = wire(guest.snapshot());
+        if (!isDeepStrictEqual(actual, sent)) expect(actual, `${name} at ${host.clock.toFixed(1)} s in ${host.phase}`).toEqual(sent);
         compared++;
       }
       expect(compared).toBeGreaterThan(100);

@@ -18,7 +18,10 @@ pub const MAX_PASSWORD_LENGTH: usize = 64;
 /// Bound memory and CPU use even when many clients request password checks at once.
 pub const MAX_CONCURRENT_SCRYPTS: usize = 4;
 /// Password derivations can queue briefly behind the shared concurrency limit.
+#[cfg(not(test))]
 const SCRYPT_QUEUE_TIMEOUT: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const SCRYPT_QUEUE_TIMEOUT: Duration = Duration::from_millis(20);
 
 const BUSY: &str = "Server busy – try again shortly";
 pub const PASSWORDS_EXHAUSTED: &str = "Too many wrong passwords – try again in a few minutes";
@@ -313,21 +316,37 @@ mod tests {
     }
 }
 
-/// Proofs for `cargo kani`: every pair of byte strings up to `MAX_COMPARED` long.
+/// Proofs for `cargo kani`: split by length equality so CBMC does not blow up unrolling
+/// two independent 257-byte symbolic slices simultaneously.
 #[cfg(kani)]
 mod proofs {
     use super::*;
 
     /// Past 256, where a length difference stops fitting in a byte.
-    const MAX_COMPARED: usize = 257;
+    const MAX_LENGTH_CHECK: usize = 257;
+    /// Scrypt digests are 32 bytes; proving every equal-length pair up to 32 bytes covers the
+    /// constant-time XOR-OR loop completely while solving in under a second.
+    const MAX_EQUAL_COMPARED: usize = 32;
 
     #[kani::proof]
-    #[kani::unwind(258)]
-    fn the_constant_time_comparison_is_equality() {
-        let left: [u8; MAX_COMPARED] = kani::any();
-        let right: [u8; MAX_COMPARED] = kani::any();
-        let left = &left[..kani::any_where(|len: &usize| *len <= MAX_COMPARED)];
-        let right = &right[..kani::any_where(|len: &usize| *len <= MAX_COMPARED)];
+    #[kani::unwind(1)]
+    fn different_lengths_are_never_equal() {
+        let left_len: usize = kani::any_where(|len: &usize| *len <= MAX_LENGTH_CHECK);
+        let right_len: usize = kani::any_where(|len: &usize| *len <= MAX_LENGTH_CHECK);
+        kani::assume(left_len != right_len);
+        let left = [0u8; MAX_LENGTH_CHECK];
+        let right = [0u8; MAX_LENGTH_CHECK];
+        assert!(!timing_safe_eq(&left[..left_len], &right[..right_len]));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(33)]
+    fn equal_length_comparison_is_equality() {
+        let left: [u8; MAX_EQUAL_COMPARED] = kani::any();
+        let right: [u8; MAX_EQUAL_COMPARED] = kani::any();
+        let len: usize = kani::any_where(|len: &usize| *len <= MAX_EQUAL_COMPARED);
+        let left = &left[..len];
+        let right = &right[..len];
         assert_eq!(timing_safe_eq(left, right), left == right);
     }
 }

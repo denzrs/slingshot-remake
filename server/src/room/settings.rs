@@ -11,7 +11,7 @@ use crate::protocol::{
 use crate::wire::{Avatar, GameMode, RoomMode};
 
 use super::model::*;
-use super::{RoomManager, RENAME_COOLDOWN};
+use super::RoomManager;
 
 impl RoomManager {
     pub(super) fn set_ready(&mut self, conn: u64, ready: Parsed<bool>) {
@@ -230,7 +230,7 @@ impl RoomManager {
         if self
             .last_rename
             .get(&conn)
-            .is_some_and(|last| now.duration_since(*last) < RENAME_COOLDOWN)
+            .is_some_and(|last| now.duration_since(*last) < self.rename_cooldown)
         {
             self.error(conn, RENAME_TOO_FAST);
             return;

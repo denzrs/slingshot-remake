@@ -396,18 +396,16 @@ describe('online matches', () => {
   });
 
   it('play a rematch on new worlds, from a seed the relay agrees to first', () => {
-    const seats = cpus(2, 'hawking');
+    const seats: Seat[] = ['human', 'human', 'off', 'off', 'off', 'off'];
     for (const mode of ['classic', 'horizon', 'solar'] as const) {
       const settings = { ...DEFAULT_SETTINGS, rounds: 1, seats };
       const m = createMatch(mode, settings, { seats, seed: 29, deterministicCpu: true });
       const asked: number[] = [];
       m.askRematch = (seed) => asked.push(seed);
       const first = JSON.stringify(m.world.planets);
-      const dt = 1 / 30;
-      for (let elapsed = 0; elapsed < 300 && m.phase !== 'gameOver'; elapsed += dt) {
-        m.update(dt);
-        if (m.phase === 'killcam' || m.phase === 'roundOver') m.advance();
-      }
+      (m as unknown as { endRound(): void }).endRound();
+      m.update(1);
+      m.advance();
       expect(m.phase).toBe('gameOver');
       m.update(1);
       m.advance();

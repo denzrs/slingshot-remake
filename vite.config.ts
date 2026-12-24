@@ -6,6 +6,43 @@ import { perfReports } from './dev/perf-reports';
 import { devRoute } from './dev/routes';
 import { buildWorker } from './scripts/pwa/worker';
 
+const HEAVY_SIM_TESTS = [
+  'tests/golden/matches-*.test.ts',
+  'tests/game/replay-*.test.ts',
+  'tests/game/match.test.ts',
+  'tests/game/mayhem-match.test.ts',
+  'tests/game/snapshot-roundtrip.test.ts',
+  'tests/game/shot-of-day.test.ts',
+  'tests/sim/challenge.test.ts',
+  'tests/sim/challenge-sectors-*.test.ts',
+  'tests/sim/cpu-levels.test.ts',
+];
+
+const NET_TESTS = ['tests/net/**/*.test.ts'];
+
+/**
+ * Finds test files (outside `tests/net/`) that call `vi.mock` / `vi.doMock`.
+ * Those few files run with module isolation enabled so mocked modules never leak into
+ * the shared module graph used by the non-isolated `fast` project.
+ */
+function findMockedTests(): string[] {
+  const root = join(process.cwd(), 'tests');
+  if (!existsSync(root)) return [];
+  const mocked: string[] = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true }) as Dirent<string>[]) {
+    if (!entry.isFile() || !entry.name.endsWith('.test.ts')) continue;
+    const full = join(entry.parentPath, entry.name);
+    const rel = relative(process.cwd(), full).split(sep).join('/');
+    if (rel.startsWith('tests/net/')) continue;
+    const text = readFileSync(full, 'utf8');
+    if (/\bvi\.(?:mock|doMock)\s*\(/.test(text)) mocked.push(rel);
+  }
+  return mocked.sort();
+}
+
+const MOCKED_TESTS = findMockedTests();
+const BASE_EXCLUDE = [...configDefaults.exclude, '.claude/**'];
+
 /** The dev hub and its tools never resolve through the production SPA fallback. */
 function devPagesGate(): Plugin {
   const gate = (development: boolean) => (req: { url?: string }, res: { statusCode: number; setHeader: (name: string, value: string) => void; end: (body?: string) => void }, next: () => void) => {
@@ -78,10 +115,58 @@ export default defineConfig({
   },
   test: {
     // Sibling git worktrees live under .claude/; their tests are not this checkout's.
-    exclude: [...configDefaults.exclude, '.claude/**'],
+    exclude: BASE_EXCLUDE,
     // Only a ceiling, so a run that passes is not slower for it. Whole simulated games and relay round trips take a few
     // seconds when the workers share a small CI runner, which is longer than the 5 s default.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    projects: [
+      {
+        test: {
+          name: 'fast',
+          include: ['tests/**/*.test.ts'],
+          exclude: [...BASE_EXCLUDE, ...NET_TESTS, ...HEAVY_SIM_TESTS, ...MOCKED_TESTS],
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          pool: 'threads',
+          isolate: false,
+          setupFiles: ['tests/setup-fast.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'isolated',
+          include: MOCKED_TESTS,
+          exclude: BASE_EXCLUDE,
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          pool: 'threads',
+          isolate: true,
+        },
+      },
+      {
+        test: {
+          name: 'sim',
+          include: HEAVY_SIM_TESTS,
+          exclude: BASE_EXCLUDE,
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          pool: 'forks',
+          isolate: false,
+        },
+      },
+      {
+        test: {
+          name: 'net',
+          include: NET_TESTS,
+          exclude: BASE_EXCLUDE,
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+          pool: 'forks',
+          isolate: true,
+          globalSetup: ['tests/net/setup-relay.ts'],
+        },
+      },
+    ],
   },
 });

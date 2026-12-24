@@ -283,6 +283,10 @@ async fn main() {
     let mut rooms = RoomManager::new()
         .with_outbound_pool(OutboundPool::new(max_outbound_bytes))
         .with_lobby_interval(LOBBY_INTERVAL)
+        .with_rename_cooldown(std::time::Duration::from_millis(env_parse(
+            "RENAME_COOLDOWN_MS",
+            1000,
+        )))
         .with_seat_limit(config::seat_limit_from_env())
         .with_db_requests_per_minute(env_parse(
             "DB_REQUESTS_PER_MINUTE",

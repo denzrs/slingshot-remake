@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
 
@@ -31,5 +31,42 @@ export function checkGolden(name: string, actual: Record<string, string>): void 
   expect(existsSync(file), `No golden record ${name}: record it with UPDATE_GOLDEN=1 npx vitest run tests/golden`).toBe(true);
   const recorded = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
   const changed = Object.keys({ ...recorded, ...actual }).filter((key) => recorded[key] !== actual[key]);
+  expect(changed.map((key) => `${key}: ${recorded[key] ?? '(none)'} -> ${actual[key] ?? '(none)'}`)).toEqual([]);
+}
+
+/**
+ * Checks one slice of a golden record so parallel test files can share a single JSON record file
+ * while `UPDATE_GOLDEN=1` safely merges every slice in deterministic key order.
+ */
+export function checkGoldenSlice(name: string, actual: Record<string, string>, allKeys: readonly string[]): void {
+  const file = FILE(name);
+  if (process.env.UPDATE_GOLDEN) {
+    mkdirSync(dirname(file), { recursive: true });
+    const lock = `${file}.lock`;
+    for (;;) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      }
+    }
+    try {
+      const merged = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>) : {};
+      Object.assign(merged, actual);
+      const ordered: Record<string, string> = {};
+      for (const key of allKeys) if (key in merged) ordered[key] = merged[key];
+      writeFileSync(file, `${JSON.stringify(ordered, null, 1)}\n`);
+    } finally {
+      rmdirSync(lock);
+    }
+    return;
+  }
+  expect(existsSync(file), `No golden record ${name}: record it with UPDATE_GOLDEN=1 npx vitest run tests/golden`).toBe(true);
+  const recorded = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+  const allowed = new Set(allKeys);
+  const stray = Object.keys(recorded).filter((key) => !allowed.has(key));
+  expect(stray.map((key) => `${key}: ${recorded[key]} -> (removed)`)).toEqual([]);
+  const changed = Object.keys(actual).filter((key) => recorded[key] !== actual[key]);
   expect(changed.map((key) => `${key}: ${recorded[key] ?? '(none)'} -> ${actual[key] ?? '(none)'}`)).toEqual([]);
 }

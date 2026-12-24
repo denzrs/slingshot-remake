@@ -1,206 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
-import { packMessage, packWireMessage, unpackWireMessage } from '../../src/net/messagepack';
+import type WebSocket from 'ws';
+import { packMessage, packWireMessage } from '../../src/net/messagepack';
 import { presetRules } from '../../src/ui/presets/match-presets';
-import { MultiplayerSession, type NetMatch, type Transport } from '../../src/net/multiplayer';
+import { type MultiplayerSession, type NetMatch } from '../../src/net/multiplayer';
 import type { RoomRules, ServerMessage } from '../../src/net/net';
 import { SCORING } from '../../src/sim/config';
 import { cloneSettings, DEFAULT_SETTINGS } from '../../src/data/settings';
-import { netMatch } from '../../src/net/netMatch';
-import { POWER_UP_KINDS } from '../../src/sim/powerups';
-import { StatsBoard } from '../../src/net/statsBoard';
-import { createMatch } from '../../src/game';
-import { reportLocalGame, trackLocalGame } from '../../src/net/localStats';
-import type { LocalGameReport } from '../../src/net/net';
-import type { SeatChange } from '../../src/game/replay';
+import { createRelayHarness, defaultRoomRules as rules, type Client, type RustTransport, waitForSession } from './relayHarness';
 
-const activeTransports = new Set<RustTransport>();
-let serverProcess: ChildProcess;
-let serverUrl: string;
+const relay = createRelayHarness('slingshot-mp');
+const connectSession = relay.connectSession;
+const startRoom = relay.startRoom;
 
-class RustTransport implements Transport {
-  private url = '';
-  /** Closed on purpose by the test: no reconnecting, and the relay is told so it frees the seat at once. */
-  private closing = false;
-  private socket: WebSocket | null = null;
-  get rawSocket(): WebSocket | null { return this.socket; }
-  private edit: (message: ServerMessage) => ServerMessage;
-  private listener: ((message: ServerMessage) => void) | null = null;
-  private messageWaiters = new Set<{ predicate: (message: ServerMessage) => boolean; resolve: () => void }>();
-  waitForMessage(predicate: (message: ServerMessage) => boolean): Promise<void> {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    this.messageWaiters.add({ predicate, resolve });
-    return promise;
-  }
-
-  constructor(edit: (message: ServerMessage) => ServerMessage = (message) => message) {
-    this.edit = edit;
-    activeTransports.add(this);
-  }
-
-  get address(): string { return this.url; }
-
-  setAddress(url: string): void { this.url = url; }
-
-  onMessage(listener: (message: ServerMessage) => void): void { this.listener = listener; }
-
-  /** While set, `connect` waits for it: a test keeps a dropped client away for as long as it needs to look at the room. */
-  holdConnect: Promise<void> | null = null;
-
-  async connect(): Promise<void> {
-    await this.holdConnect;
-    this.closing = false;
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const socket = new WebSocket(this.url);
-    this.socket = socket;
-    let opened = false;
-    socket.on('open', () => { opened = true; resolve(); });
-    socket.on('error', (error) => { if (!opened) reject(error); });
-    socket.on('message', (data) => {
-      try {
-        const message = unpackWireMessage(data as Buffer) as ServerMessage;
-        const edited = this.edit(message);
-        this.listener?.(edited);
-        for (const waiter of this.messageWaiters) {
-          if (!waiter.predicate(edited)) continue;
-          this.messageWaiters.delete(waiter);
-          waiter.resolve();
-        }
-      } catch {
-        this.listener?.({ type: 'error', message: 'Malformed relay response' });
-      }
-    });
-    socket.on('close', () => {
-      activeTransports.delete(this);
-      if (opened && !this.closing) this.listener?.({ type: 'closed', message: 'Test relay connection closed' });
-    });
-    await promise;
-  }
-
-  send(message: Parameters<Transport['send']>[0]): void {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) throw new Error('WebSocket is not open');
-    this.socket.send(packWireMessage(JSON.parse(JSON.stringify(message))));
-  }
-
-  async close(): Promise<void> {
-    const socket = this.socket;
-    this.socket = null;
-    this.closing = true;
-    if (!socket || socket.readyState === WebSocket.CLOSED) return;
-    const closed = once(socket, 'close');
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send(packWireMessage({ type: 'leave_room' }));
-      socket.close();
-    }
-    else socket.terminate();
-    await closed;
-  }
-}
-
-async function freePort(): Promise<number> {
-  const listener = createServer();
-  const { promise, resolve, reject } = Promise.withResolvers<number>();
-  listener.once('error', reject);
-  listener.listen(0, '127.0.0.1', () => {
-    const address = listener.address();
-    if (!address || typeof address === 'string') { reject(new Error('Could not get test port')); return; }
-    listener.close((error) => error ? reject(error) : resolve(address.port));
-  });
-  return promise;
-}
-
-async function waitForServer(url: string): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (serverProcess.exitCode === null && Date.now() < deadline) {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const socket = new WebSocket(url);
-    socket.once('open', () => { socket.close(); resolve(); });
-    socket.once('error', reject);
-    try { await promise; return; } catch {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  }
-  throw new Error(serverProcess.exitCode === null ? 'Rust relay did not become ready within 15 seconds' : 'Rust relay exited before becoming ready');
-}
-
-beforeAll(async () => {
-  const port = await freePort();
-  serverUrl = `ws://127.0.0.1:${port}`;
-  const binary = fileURLToPath(new URL('../../server/target/debug/slingshot-server', import.meta.url));
-  serverProcess = spawn(binary, [], {
-    // The relay opens a daily leaderboard wherever it runs; this one writes it to a throwaway file
-    // rather than leaving a board behind in the working tree.
-    env: { ...process.env, PORT: String(port), ALLOW_ALL_ORIGINS: '1', ALLOWED_ORIGINS: '', STATS: '1', CONNECTIONS_PER_IP_PER_SECOND: '1000', MAX_MESSAGES_PER_SECOND: '100000', MAX_BYTES_PER_SECOND: '1000000000', DB_REQUESTS_PER_MINUTE: '1000000', DATABASE: join(tmpdir(), `slingshot-${port}.db`), RUST_LOG: process.env.RUST_LOG ?? 'info' },
-    stdio: process.env.RELAY_LOG ? 'inherit' : 'ignore',
-  });
-  await waitForServer(serverUrl);
-});
-
-afterEach(async () => {
-  await Promise.all([...activeTransports].map((transport) => transport.close()));
-  activeTransports.clear();
-});
-
-afterAll(async () => {
-  if (serverProcess && serverProcess.exitCode === null) {
-    const exited = once(serverProcess, 'exit');
-    serverProcess.kill('SIGTERM');
-    await exited;
-  }
-});
-
-interface Client {
-  session: MultiplayerSession;
-  /** The match this client mirrors (or runs, for the host). */
-  match(): NetMatch;
-  syncElapsed: number;
-}
-
-const rules: RoomRules = { rounds: 2, maxPlanets: 3, invisiblePlanets: false, edges: 'wall' as const, fixedPower: true, fixedPowerLevel: 55, maxPower: 100, shotTime: 30, styleBonuses: true, neighborGrace: 0, simultaneousShots: false, killcam: 'auto', hiddenAim: false, fadingTrails: 0, suddenDeath: true, mayhem: 0, betting: false, chatPlayersOnly: false, powerUps: false, powerUpKinds: ['preview', 'teleport', 'splitter', 'antigravity', 'shield'], powerUpAmount: 2, anomalies: [] };
-
-async function connectSession(hooks: Partial<ConstructorParameters<typeof MultiplayerSession>[0]> = {}, settings = DEFAULT_SETTINGS, edit?: (message: ServerMessage) => ServerMessage): Promise<MultiplayerSession> {
-  const session = new MultiplayerSession({ settings: () => cloneSettings(settings), matchStarted() {}, matchRestarted() {}, matchEnded() {}, ...hooks }, new RustTransport(edit));
-  await session.connect(serverUrl);
-  return session;
-}
-
-function waitForSession(session: MultiplayerSession, predicate: () => boolean): Promise<void> {
-  if (predicate()) return Promise.resolve();
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const unsubscribe = session.subscribe(() => {
-    if (!predicate()) return;
-    unsubscribe();
-    resolve();
-  });
-  if (predicate()) { unsubscribe(); resolve(); }
-  return promise;
-}
-
-async function startRoom(gameMode: 'classic' | 'solar' | 'horizon', names = ['Anna', 'Ben'], roomRules: RoomRules = rules): Promise<{ host: Client; guest: Client }> {
-  let hostMatch: NetMatch | null = null;
-  let guestMatch: NetMatch | null = null;
-  const hostSession = await connectSession({ matchStarted: (match) => { hostMatch = match; } });
-  const guestSession = await connectSession({ matchStarted: (match) => { guestMatch = match; } });
-  hostSession.createRoom({ name: names[0], mode: 'ffa', gameMode, rules: roomRules, maxPlayers: 2 });
-  await waitForSession(hostSession, () => hostSession.room !== null);
-  await waitForSession(guestSession, () => guestSession.rooms.some((room) => room.id === hostSession.room!.id));
-  guestSession.joinRoom(hostSession.room!.id, names[1]);
-  await waitForSession(guestSession, () => guestSession.room?.players.length === 2);
-  await waitForSession(hostSession, () => hostSession.room?.players.length === 2);
-  guestSession.setReady(true);
-  await waitForSession(hostSession, () => hostSession.room!.players.slice(1).every((player) => player.ready));
-  await waitForSession(guestSession, () => guestSession.room!.players.slice(1).every((player) => player.ready));
-  hostSession.startGame();
-  await waitForSession(hostSession, () => hostMatch !== null);
-  await waitForSession(guestSession, () => guestMatch !== null);
-  return { host: { session: hostSession, match: () => hostMatch!, syncElapsed: 0 }, guest: { session: guestSession, match: () => guestMatch!, syncElapsed: 0 } };
-}
+beforeAll(() => relay.start());
+afterEach(() => relay.closeTransports());
+afterAll(() => relay.stop());
 
 async function frame(host: Client, guest: Client, dt = 1 / 60): Promise<void> {
   host.syncElapsed += dt;
@@ -916,21 +730,21 @@ describe('the player symbols online', () => {
     expect(host.room!.players[1].name).toBe('Benedikt');
 
     // Another refusal is not about the name, and a new attempt clears the old name error.
-    // The relay lets a connection rename once a second.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    // The relay lets a connection rename once per cooldown (50 ms in this test relay).
+    await new Promise((resolve) => setTimeout(resolve, 80));
     guest.setName('Benno');
     expect(guest.nameNotice).toBeNull();
     guest.setReady(true);
     await waitForSession(host, () => host.room!.players[1].name === 'Benno' && host.room!.players[1].ready);
     guest.setName('Benedikt');
     await waitForSession(guest, () => guest.nameNotice === 'Wait a moment before changing your name again');
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 80));
     guest.setName('Benedikt');
     await waitForSession(host, () => host.room!.players[1].name === 'Benedikt');
     expect(host.room!.players[1].ready).toBe(false);
 
     // Nobody else in the room can have the name.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 80));
     guest.setName('anna');
     await waitForSession(guest, () => guest.nameNotice === 'That name is taken in this room');
     // The relay offers a free name in its place, which the guest can take as it is.
@@ -1348,177 +1162,4 @@ describe('spectators online', () => {
   }, 90_000);
 });
 
-describe('statistics and replays', () => {
-  async function flyAgainFromTheRelay(dropGuest: boolean): Promise<void> {
-    let hostMatch: NetMatch | null = null;
-    const hostSession = await connectSession({ matchStarted: (match) => { hostMatch = match; } });
-    const guestSession = await connectSession();
-    const playRules: RoomRules = { ...rules, rounds: 2, maxPlanets: 5, edges: 'void' as const, fixedPower: false, powerUps: true, powerUpAmount: 4, powerUpKinds: [...POWER_UP_KINDS] };
-    hostSession.createRoom({ name: 'Anna', mode: 'ffa', gameMode: 'classic', rules: playRules, maxPlayers: 3 });
-    await waitForSession(hostSession, () => hostSession.room !== null);
-    await waitForSession(guestSession, () => guestSession.rooms.some((room) => room.id === hostSession.room!.id));
-    guestSession.joinRoom(hostSession.room!.id, 'Ben');
-    await waitForSession(hostSession, () => hostSession.room?.players.length === 2);
-    hostSession.addCpu('hard');
-    await waitForSession(hostSession, () => hostSession.room?.players.length === 3);
-    guestSession.setReady(true);
-    await waitForSession(hostSession, () => hostSession.room!.players.slice(1).every((player) => player.ready));
-    // The relay has kept the games of the tests before this one: only a game that is not among them is ours (a clock is no help
-    // when the test before ended in the same second).
-    const board = () => new StatsBoard(() => { const transport = new RustTransport(); transport.setAddress(serverUrl); return transport; });
-    const known = new Set((await board().overview()).games.map((g) => g.id));
-    hostSession.startGame();
-    await waitForSession(hostSession, () => hostMatch !== null);
-    const match = hostMatch!;
-    const changes: SeatChange[] = [];
-    match.onSeatChange((change) => changes.push(change));
-    let dropped = false;
 
-    // Both people shoot towards the nearest ship still flying, a little further off with every shot; the CPU thinks for itself.
-    // (The offset follows the shot count and not the clock: a flight takes the same number of frames every time, so a
-    // clock-driven aim can fall into step with it and repeat one blocked shot for good.)
-    const dt = 1 / 30;
-    const shots = new Map<number, number>();
-    const bearing = (from: number): number => {
-      const me = match.world.ships[from];
-      const [target] = match.players
-        .filter((q) => q.id !== from && q.alive)
-        .map((q) => match.world.ships[q.id])
-        .sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
-      return target ? (Math.atan2(-(target.y - me.y), target.x - me.x) * 180) / Math.PI : 90;
-    };
-    for (let i = 0; i < 60_000 && match.phase !== 'gameOver'; i++) {
-      for (const p of match.players) {
-        if (p.cpu || !match.canAim(p.id)) continue;
-        const n = shots.get(p.id) ?? 0;
-        shots.set(p.id, n + 1);
-        match.setPlayerAim(p.id, bearing(p.id) + (((n * 37 + p.id * 91) % 41) - 20), 35 + ((n * 13 + p.id * 29) % 55));
-        match.commitPlayer(p.id);
-      }
-      // The guest's connection is cut while a turn after the first volley is being aimed: the room tells the host, which passes the
-      // seat over. The worlds are new each run and the first round may be over after one volley, so round 2 counts as well; and the
-      // host is waited for, or the game could be over before the room's word of it has arrived.
-      if (dropGuest && !dropped && match.phase === 'aiming' && (match.round > 1 || match.shotLog.turn > 0)) {
-        dropped = true;
-        (guestSession.client as RustTransport).rawSocket!.terminate();
-        await waitForSession(hostSession, () => changes.some((c) => c.change === 'away'));
-      }
-      match.update(dt);
-      hostSession.update(dt);
-      if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();
-      // Let the sockets run now and then: a loop that never yields leaves the guest unread, and the relay
-      // drops a client whose backlog grows (which ends the game early and nothing is kept for it).
-      if (i % 200 === 199) await new Promise((resolve) => setImmediate(resolve));
-    }
-    expect(match.phase).toBe('gameOver');
-    // What the room told the host went to the relay with the rest, and the game flies as it was played.
-    if (dropGuest) {
-      expect(dropped).toBe(true);
-      expect(changes.some((c) => c.change === 'away'), 'the host passed the seat over').toBe(true);
-    }
-
-    // The relay writes behind a queue: ask until the game is on the list and flyable.
-    let game;
-    for (let i = 0; i < 100 && !game; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const overview = await board().overview();
-      game = overview.games.find((g) => g.replay && !known.has(g.id));
-    }
-    expect(game, 'the game is on the list and can be flown again').toBeDefined();
-    expect(game!.rounds).toBe(2);
-    const data = await board().replay(game!.id);
-    expect(data).not.toBeNull();
-    expect(data!.seats).toHaveLength(3);
-
-    // Fly it from what the relay has: the same ships end up with the same scores.
-    if (dropGuest) expect(data!.seatChanges?.some((c) => c.change === 'away'), 'the relay kept that the guest dropped out').toBe(true);
-    const again = netMatch({ ...data!, players: data!.seats }, DEFAULT_SETTINGS, { script: { turns: data!.turns, seatChanges: data!.seatChanges } })!;
-    for (let i = 0; i < 60_000 && again.replayState === 'playing' && again.phase !== 'gameOver'; i++) again.update(dt);
-    expect(again.replayState, `replay of ${data!.turns.length} turns, ${data!.seats.length} seats: the host ended in round ${match.round}, the replay in round ${again.round} (${again.phase})`).not.toBe('drifted');
-    expect(again.phase).toBe('gameOver');
-    expect(again.players.map((p) => Math.round(p.score))).toEqual(match.players.map((p) => Math.round(p.score)));
-    expect(again.round).toBe(match.round);
-  }
-
-  it('a game played on the relay can be flown again from what the relay kept, with the same result', () => flyAgainFromTheRelay(false), 120_000);
-
-  it('and so can one in which a guest lost the connection, so that the seat was passed over', () => flyAgainFromTheRelay(true), 120_000);
-
-  it('keeps a game played on one device, without turns, and lists it as local and not to be watched again', async () => {
-    const seats = ['medium', 'hard', 'off', 'off', 'off', 'off'] as const;
-    const settings = { ...cloneSettings(DEFAULT_SETTINGS), rounds: 2, seats: [...seats] };
-    const match = createMatch('horizon', settings, { seats: [...seats], seed: 6, deterministicCpu: true });
-    let report: LocalGameReport | null = null;
-    trackLocalGame(match, settings, (sent) => { report = sent; });
-    for (let i = 0; i < 100_000 && match.phase !== 'gameOver'; i++) {
-      match.update(1 / 30);
-      if (match.phase === 'roundOver' && match.phaseTime > 1) match.advance();
-    }
-    expect(report).not.toBeNull();
-    const transport = new RustTransport();
-    transport.setAddress(serverUrl);
-    await reportLocalGame(report!, transport);
-
-    const board = () => new StatsBoard(() => { const t = new RustTransport(); t.setAddress(serverUrl); return t; });
-    let game;
-    for (let i = 0; i < 100 && !game; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      game = (await board().overview()).games.find((g) => g.local && g.gameMode === 'horizon');
-    }
-    expect(game, 'the game is on the list').toBeDefined();
-    expect(game).toMatchObject({ local: true, replay: false, rounds: 2, cpus: 2, humans: 0 });
-    expect(await board().replay(game!.id)).toBeNull();
-  }, 60_000);
-
-  it('keeps the game when a guest\'s connection drops and comes back', async () => {
-    const { host, guest } = await startRoom('classic');
-    const guestTransport = guest.session.client as RustTransport;
-    // The guest stays away until the host has been looked at: a fast reconnect would otherwise bring the seat back
-    // in the same stretch of messages as the drop, and the seat would never be seen away.
-    const comeBack = Promise.withResolvers<void>();
-    guestTransport.holdConnect = comeBack.promise;
-    const held = waitForSession(host.session, () => host.session.room?.players[1].connected === false);
-    guestTransport.rawSocket!.terminate();
-    await held;
-    // The room and the game are still there, only the seat is marked: the game goes on without it.
-    expect(host.session.room?.status).toBe('playing');
-    expect(guest.session.match).not.toBeNull();
-    expect(host.match().players[1]).toMatchObject({ away: true, alive: true });
-    // The seat stays targetable until the volley has resolved and the next aiming phase begins.
-    expect(host.match().world.ships[1].alive).toBe(true);
-    comeBack.resolve();
-    await waitForSession(host.session, () => host.session.room?.players[1].connected === true);
-    expect(host.match().players[1].away).toBe(false);
-    expect(host.match().world.ships[1].alive).toBe(true);
-    await waitForSession(guest.session, () => !guest.session.reconnecting && guest.session.connected);
-    expect(guest.session.room?.status).toBe('playing');
-    expect(guest.session.you.playerId).toBe(1);
-    // The host's next frame reaches the guest over the new connection.
-    const state = guestTransport.waitForMessage((message) => message.type === 'state');
-    host.session.update(1 / 30);
-    await state;
-    expect(host.session.room?.status).toBe('playing');
-  }, 30_000);
-
-  it('keeps the room when the host\'s connection drops and comes back', async () => {
-    const { host, guest } = await startRoom('classic');
-    const hostTransport = host.session.client as RustTransport;
-    const held = waitForSession(guest.session, () => guest.session.room?.players[0].connected === false);
-    hostTransport.rawSocket!.terminate();
-    await held;
-    expect(guest.session.room?.status).toBe('playing');
-    await waitForSession(guest.session, () => guest.session.room?.players[0].connected === true);
-    await waitForSession(host.session, () => !host.session.reconnecting && host.session.connected);
-    expect(host.session.isHost).toBe(true);
-    const state = (guest.session.client as RustTransport).waitForMessage((message) => message.type === 'state');
-    host.session.update(1 / 30);
-    await state;
-    expect(guest.session.room?.status).toBe('playing');
-  }, 30_000);
-
-  it('keeps the guests posted while the host draws no frames', async () => {
-    const { guest } = await startRoom('classic');
-    // Nobody calls `update`, as in a hidden tab: the state still comes, from the host's heartbeat.
-    await (guest.session.client as RustTransport).waitForMessage((message) => message.type === 'state');
-  }, 10_000);
-});

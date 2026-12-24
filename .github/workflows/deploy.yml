@@ -27,94 +27,192 @@ concurrency:
 
 jobs:
   scope:
-    # Tells the other jobs what this run has to cover. Only a pull request can leave something out; pushes, tags
-    # and dispatches report everything as changed.
-    #   relay:  a file under server/ changed. Without it the Rust checks and the release build are skipped.
+    # Tells the other jobs what this run has to cover. Pull requests skip anything their diff cannot touch;
+    # pushes to main also skip relay-only checks (Rust checks and Kani proofs) when server/ did not change.
+    # Tags and workflow dispatches report everything as changed.
+    #   relay:  a file under server/, .cargo/ or rust-toolchain.toml changed.
     #   client: any changed file outside deploy/, .github/ and Markdown files. The JavaScript checks also cover the relay, because
     #           tests/net runs the client against the relay binary and protocol-wire.test.ts reads
     #           server/protocol-contract.json, so a relay change counts here too.
-    # Workflow, deploy-script and Markdown changes run neither: no test exercises them.
+    # Workflow, deploy-script and Markdown changes run neither on PRs: no test exercises them.
     runs-on: ubuntu-latest
     outputs:
       relay: ${{ steps.detect.outputs.relay }}
       client: ${{ steps.detect.outputs.client }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         with:
           fetch-depth: 0
       - id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [[ "$EVENT_NAME" != pull_request ]]; then
-            echo 'relay=true' >> "$GITHUB_OUTPUT"
-            echo 'client=true' >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            if awk 'BEGIN { found = 0 } /^server\// || /^\.cargo\// || /^rust-toolchain\.toml$/ { found = 1 } END { exit !found }' <<< "$files"; then
+              echo 'relay=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'relay=false' >> "$GITHUB_OUTPUT"
+            fi
+            if awk 'BEGIN { found = 0 } !/^deploy\// && !/^\.github\// && !/\.md$/ && NF { found = 1 } END { exit !found }' <<< "$files"; then
+              echo 'client=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'client=false' >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
-          files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
-          if awk 'BEGIN { found = 0 } /^server\// { found = 1 } END { exit !found }' <<< "$files"; then
+          echo 'client=true' >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_NAME" == push && "$REF" == refs/heads/main && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            if awk 'BEGIN { found = 0 } /^server\// || /^\.cargo\// || /^rust-toolchain\.toml$/ { found = 1 } END { exit !found }' <<< "$files"; then
+              echo 'relay=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'relay=false' >> "$GITHUB_OUTPUT"
+            fi
+          else
             echo 'relay=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'relay=false' >> "$GITHUB_OUTPUT"
-          fi
-          if awk 'BEGIN { found = 0 } !/^deploy\// && !/^\.github\// && !/\.md$/ && NF { found = 1 } END { exit !found }' <<< "$files"; then
-            echo 'client=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'client=false' >> "$GITHUB_OUTPUT"
           fi
 
-  test:
-    # A bootstrap-only dispatch provisions the server without running the whole suite.
-    if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true') }}
+  rust-checks:
+    if: >-
+      needs.scope.outputs.relay == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
     needs: scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-workspaces: server
           components: rustfmt, clippy
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: needs.scope.outputs.client == 'true'
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-        if: needs.scope.outputs.client == 'true'
-      - run: npm run typecheck
-        if: needs.scope.outputs.client == 'true'
       - name: Rust checks (relay)
-        if: needs.scope.outputs.relay == 'true'
         run: |
           cargo fmt --manifest-path server/Cargo.toml -- --check
           cargo clippy --locked --manifest-path server/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path server/Cargo.toml
-      # The online tests in tests/net start the debug relay binary. `cargo test` builds it above; without
-      # relay changes only the build runs, from the cached dependencies.
-      - name: Build the relay for the online tests
-        if: needs.scope.outputs.relay != 'true' && needs.scope.outputs.client == 'true'
-        run: cargo build --locked --manifest-path server/Cargo.toml
-      - run: npm test
-        if: needs.scope.outputs.client == 'true'
 
-  server-x86_64:
-    # Skipped on a pull request that leaves the relay alone: the release build ships nothing from a PR.
+  test-fast:
+    if: >-
+      needs.scope.outputs.client == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
     needs: scope
-    if: needs.scope.outputs.relay == 'true'
-    # Builds beside the tests, not after them: nothing ships on this job alone (the relay deploy, the Pages deploy and the
-    # release all also wait for `test`, directly or through `build`), so a red `test` still stops everything.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:fast
+
+  test-sim:
+    if: >-
+      needs.scope.outputs.client == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
+    needs: scope
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project sim --shard=${{ matrix.shard }}/4
+
+  test-net:
+    if: >-
+      needs.scope.outputs.client == 'true' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
+    needs: scope
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Cache the compiled debug relay binary by server source hash so client-only PRs and
+      # frontend pushes skip Rust setup and compilation completely.
+      - name: Cache debug relay binary
+        id: relay-bin
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: server/target/debug/slingshot-server
+          key: slingshot-debug-${{ runner.os }}-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/protocol-contract.json', 'rust-toolchain.toml') }}
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        if: steps.relay-bin.outputs.cache-hit != 'true'
+        with:
+          cache-workspaces: server
+      - name: Build debug relay binary
+        if: steps.relay-bin.outputs.cache-hit != 'true'
+        run: cargo build --locked --manifest-path server/Cargo.toml
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run online relay tests
+        env:
+          SKIP_RELAY_BUILD: '1'
+        run: npm run test:net
+
+  test:
+    # Single gate summarizing the parallel test jobs for deploys, releases and branch protection.
+    if: always() && !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
+    needs: [scope, rust-checks, test-fast, test-sim, test-net]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify test suite results
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RUST_RESULT: ${{ needs.rust-checks.result }}
+          FAST_RESULT: ${{ needs.test-fast.result }}
+          SIM_RESULT: ${{ needs.test-sim.result }}
+          NET_RESULT: ${{ needs.test-net.result }}
+        run: |
+          for pair in "scope:$SCOPE_RESULT" "rust-checks:$RUST_RESULT" "test-fast:$FAST_RESULT" "test-sim:$SIM_RESULT" "test-net:$NET_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            echo "$name: $res"
+            if [[ "$res" != success && "$res" != skipped ]]; then
+              echo "Required check $name ended with $res" >&2
+              exit 1
+            fi
+          done
+
+  server-x86_64:
+    # Skipped on a pull request that leaves the relay alone: the release build ships nothing from a PR.
+    # On main pushes where server/ did not change, the cached musl binary is restored in ~2 seconds.
+    needs: scope
+    if: >-
+      (needs.scope.outputs.relay == 'true' || github.event_name != 'pull_request') &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true')
+    # Builds beside the tests, not after them: nothing ships on this job alone (the relay deploy, the Pages deploy and the
+    # release all also wait for `test`), so a red `test` still stops everything.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Cache release musl binary
+        id: musl-bin
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: server/target/x86_64-unknown-linux-musl/release/slingshot-server
+          key: slingshot-musl-${{ runner.os }}-${{ hashFiles('server/Cargo.toml', 'server/Cargo.lock', 'server/src/**', 'server/protocol-contract.json', '.cargo/config.toml', 'rust-toolchain.toml') }}
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        if: steps.musl-bin.outputs.cache-hit != 'true'
         with:
           target: x86_64-unknown-linux-musl
           cache-workspaces: server
-          components: rustfmt, clippy
       - name: Build the relay for x86_64 (static musl)
+        if: steps.musl-bin.outputs.cache-hit != 'true'
         working-directory: server
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
@@ -130,8 +228,7 @@ jobs:
 
   relay-proofs:
     # The relay's Kani proofs (`cargo kani`, see AGENTS.md → Relay proofs). Beside the tests and not before the deploy:
-    # they take about eight minutes on a fast machine, more here, and the functions they cover change seldom, so a red
-    # run here asks for a fix without holding a release up.
+    # only runs when server/ changed, so frontend merges do not pay for it.
     needs: scope
     if: >-
       needs.scope.outputs.relay == 'true' &&
@@ -140,18 +237,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-workspaces: server
+      - name: Cache Kani toolchain and CBMC
+        id: kani-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.kani
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+          key: kani-0.68.0-${{ runner.os }}
       # Kani brings its own nightly toolchain and CBMC; `setup` fetches them for the version installed.
       - name: Install Kani
+        if: steps.kani-cache.outputs.cache-hit != 'true'
         run: |
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
-      # Two at a time: the constant-time comparison peaks at about 7.5 GB of the runner's sixteen, the rest far below.
       - name: Prove the relay's proofs
         working-directory: server
-        run: cargo kani --output-format terse -j 2
+        run: cargo kani --output-format terse -j 4
 
   relay-changes:
     if: >-
@@ -496,7 +602,10 @@ jobs:
           ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'cd /srv/slingshot && rm -f slingshot-server.prev relay.env.prev && journalctl --user -u slingshot-relay.service -n 10 --no-pager || true'
 
   build:
-    needs: test
+    # Builds beside the tests so the frontend bundle is ready as soon as `test` goes green;
+    # deploy-pages and release both wait for `test` as well as `build`.
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.bootstrap == 'true') }}
+    needs: scope
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -569,11 +678,11 @@ jobs:
 
   # Publish the main-branch build on every merge, retaining the github-pages environment's main gate.
   deploy-pages:
-    needs: [build, server-x86_64, relay-changes, deploy-relay]
+    needs: [test, build, server-x86_64, relay-changes, deploy-relay]
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.build.result == 'success' && needs.server-x86_64.result == 'success' &&
-      needs.relay-changes.result == 'success' &&
+      needs.test.result == 'success' && needs.build.result == 'success' &&
+      needs.server-x86_64.result == 'success' && needs.relay-changes.result == 'success' &&
       (needs.deploy-relay.result == 'success' || needs.deploy-relay.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
@@ -587,7 +696,7 @@ jobs:
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
   release:
-    needs: [build, server-x86_64]
+    needs: [test, build, server-x86_64]
     if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:

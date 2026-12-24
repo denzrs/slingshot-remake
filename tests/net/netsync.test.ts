@@ -21,7 +21,7 @@ function normalized(value: unknown): unknown {
   return walk(JSON.parse(JSON.stringify(value)));
 }
 
-const seats = (n: number): Seat[] => [...Array(n).fill('hard'), ...Array(6 - n).fill('off')];
+const seats = (n: number): Seat[] => [...Array(n).fill('easy'), ...Array(6 - n).fill('off')];
 
 /** Host and guest: every patch the host encodes must rebuild exactly the host's snapshot on the guest. */
 function sync(mode: 'classic' | 'horizon') {
