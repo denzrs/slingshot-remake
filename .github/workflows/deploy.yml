@@ -328,8 +328,11 @@ jobs:
     # Deploy relay changes on main or by explicit dispatch from main only.
     # Never restart on feature branches, tags, or frontend-only pushes.
     if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      needs.server-x86_64.result == 'success' &&
+      needs.relay-changes.result == 'success' && (
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.relay-changes.outputs.changed == 'true') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.bootstrap != 'true')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.bootstrap != 'true'))
     needs: [test, server-x86_64, relay-changes]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -697,7 +700,12 @@ jobs:
 
   release:
     needs: [test, build, server-x86_64]
-    if: needs.build.outputs.release == 'true'
+    # Without a status function GitHub skips this job when any job before it was skipped,
+    # also one that only `test` waits for (rust-checks). So the results are named here.
+    if: >-
+      !cancelled() && needs.build.outputs.release == 'true' &&
+      needs.test.result == 'success' && needs.build.result == 'success' &&
+      needs.server-x86_64.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
