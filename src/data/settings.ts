@@ -47,6 +47,8 @@ export interface Settings extends RoomRules {
   teamMode: number;
   /** Team per seat (0-based), as long as `seats`; only read in team mode. */
   seatTeams: number[];
+  /** The players' own names for the teams of a local game, by team; an empty or missing one is the game's. Never part of a room. */
+  teamNames: string[];
   /** Which default line-up this copy was saved under, so a saved copy of an older default can follow the new one once. */
   crewDefault: number;
 }
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'de',
   teamMode: 0,
   seatTeams: [0, 1, 0, 1, 0, 1],
+  teamNames: [],
   crewDefault: CREW_DEFAULT,
 };
 
@@ -86,7 +89,7 @@ export const startPower = (s: Pick<Settings, 'fixedPower' | 'fixedPowerLevel' | 
 
 /** The copy a match plays by, so changing the setup later never alters a game in progress. */
 export function cloneSettings(s: Settings): Settings {
-  const copy: Settings = { ...s, seats: [...s.seats], seatTeams: [...s.seatTeams], powerUpKinds: [...s.powerUpKinds], anomalies: [...s.anomalies] };
+  const copy: Settings = { ...s, seats: [...s.seats], seatTeams: [...s.seatTeams], teamNames: [...s.teamNames], powerUpKinds: [...s.powerUpKinds], anomalies: [...s.anomalies] };
   const extra = copyExtra(s.extra);
   if (extra) copy.extra = extra;
   else delete copy.extra;
@@ -107,6 +110,19 @@ export const TEAM_COUNTS: readonly TeamCount[] = [2, 3, 4, 5];
 /** The team counts a local game can be dealt into: 2 and 3 always, 4 and 5 while the seats hold two ships a team at the least. */
 export function playableTeamCounts(): TeamCount[] {
   return TEAM_COUNTS.filter((n) => n <= 3 || seatLimit() >= 2 * n);
+}
+
+/** The longest name a team of a local game can be given. */
+export const TEAM_NAME_MAX = 16;
+
+/** A team's name as it is kept: single spaces, none around it, no longer than `TEAM_NAME_MAX`; anything but text is no name. */
+export function cleanTeamName(value: unknown): string {
+  return typeof value === 'string' ? [...value.replace(/\s+/g, ' ').trim()].slice(0, TEAM_NAME_MAX).join('').trim() : '';
+}
+
+/** The team names out of a saved copy, one per team a game can have. */
+export function teamNamesFrom(value: unknown): string[] {
+  return Array.isArray(value) ? value.slice(0, Math.max(...TEAM_COUNTS)).map(cleanTeamName) : [];
 }
 
 /** A match needs at least this many ships. */

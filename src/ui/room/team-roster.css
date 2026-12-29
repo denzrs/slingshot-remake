@@ -4,6 +4,9 @@
 .team-column { container-type: inline-size; min-width: 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--team-tone) 30%, transparent); border-top: 3px solid var(--team-tone); border-radius: 4px; background: color-mix(in srgb, var(--team-tone) 3%, #081426); }
 .team-column__head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 12px; }
 .team-column__head h3 { flex: 1; margin: 0; color: var(--team-tone); font: 800 30px/1 var(--font-display); text-transform: uppercase; }
+.team-column__name { width: 100%; min-width: 0; padding: 2px 4px; margin-left: -4px; border: 0; border-bottom: 1px dashed color-mix(in srgb, var(--team-tone) 45%, transparent); border-radius: 2px; background: none; color: inherit; font: inherit; text-transform: inherit; text-overflow: ellipsis; cursor: text; }
+.team-column__name:hover { border-bottom-color: var(--team-tone); }
+.team-column__name:focus { outline: 2px solid var(--team-tone); outline-offset: 1px; background: #081426; }
 .team-column__count { display: grid; place-items: center; min-width: 28px; height: 26px; border: 1px solid color-mix(in srgb, var(--team-tone) 25%, transparent); border-radius: 3px; color: var(--team-tone); font: 12px/1 var(--font-mono); }
 .menu-page .team-roster.has-teams .slot-grid,
 .lobby-block .team-roster.has-teams .slot-grid { grid-template-columns: minmax(0, 1fr); }

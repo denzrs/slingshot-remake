@@ -3,7 +3,7 @@ import type { CpuLevel } from '../../src/sim/ai';
 import { AIM } from '../../src/sim/config';
 import { POWER_UP, POWER_UP_KINDS } from '../../src/sim/powerups';
 import { rulesOf } from '../../src/data/roomRules';
-import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, startPower } from '../../src/data/settings';
+import { activeSeats, addSeat, cloneSettings, DEFAULT_SETTINGS, startPower, TEAM_NAME_MAX } from '../../src/data/settings';
 import { loadSettings, saveSettings } from '../../src/data/settings-store';
 
 const CPU_LEVELS: CpuLevel[] = ['easy', 'medium', 'hard', 'hawking'];
@@ -18,6 +18,32 @@ function storage(initial?: Record<string, unknown>): void {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('team names', () => {
+  it('are kept over a reload, and a copy without them has none', () => {
+    storage();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.teamNames = ['', 'Blau'];
+    saveSettings(settings);
+    expect(loadSettings().teamNames).toEqual(['', 'Blau']);
+    storage({ teamMode: 2 });
+    expect(loadSettings().teamNames).toEqual([]);
+  });
+
+  it('are cleaned when they are read: text only, trimmed, no longer than allowed, one per team', () => {
+    storage({ teamNames: ['  Rote   Raketen ', 7, 'x'.repeat(40), null, 'E', 'one too many'] });
+    expect(loadSettings().teamNames).toEqual(['Rote Raketen', '', 'x'.repeat(TEAM_NAME_MAX), '', 'E']);
+    storage({ teamNames: 'Blau' });
+    expect(loadSettings().teamNames).toEqual([]);
+  });
+
+  it('are copied for a match, so a later rename leaves it alone', () => {
+    const settings = { ...cloneSettings(DEFAULT_SETTINGS), teamNames: ['A'] };
+    const copy = cloneSettings(settings);
+    settings.teamNames[0] = 'B';
+    expect(copy.teamNames).toEqual(['A']);
+  });
+});
 
 describe('CPU settings', () => {
   it.each(CPU_LEVELS)('keeps the %s CPU selection after saving and reloading', (level) => {

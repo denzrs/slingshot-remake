@@ -1,5 +1,5 @@
 import { teamColor } from '../../data/palette';
-import { teamName } from '../../game';
+import { roomTeamName } from '../../game';
 import { t } from '../../platform/i18n';
 import { h } from '../dom';
 import './team-roster.css';
@@ -32,8 +32,18 @@ export interface RosterCard extends TeamSeat {
   move?: (team: number) => void;
 }
 
+/** Lets the player name the teams: the heading of a column becomes a field. */
+export interface TeamNaming {
+  /** The name the team goes by now. */
+  name: (team: number) => string;
+  /** Called with every change of the field, as typed. */
+  rename: (team: number, name: string) => void;
+  maxLength: number;
+}
+
 /** Team columns are both the roster and the destination for dragging or tapping a move handle. */
-export function teamRoster(label: string) {
+export function teamRoster(label: string, naming?: TeamNaming) {
+  const nameOf = naming?.name ?? roomTeamName;
   const columns = h('div.team-roster__columns', null);
   const hint = h('p.team-roster__hint', { role: 'status', 'aria-live': 'polite' });
   const el = h('div.team-roster', { 'aria-label': label }, columns, hint);
@@ -82,6 +92,35 @@ export function teamRoster(label: string) {
     handle?.focus();
   });
 
+  /** A team's name in the head of its column: a heading, or a field to rename it in. `renamed` runs when the name changed. */
+  const heading = (team: number, renamed: () => void): HTMLElement => {
+    if (!naming) return h('h3', null, nameOf(team));
+    const field = h('input.team-column__name', { type: 'text', maxlength: String(naming.maxLength), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done' }) as HTMLInputElement;
+    const describe = () => {
+      const label = t('players.renameTeam', { team: nameOf(team) });
+      field.setAttribute('aria-label', label);
+      field.title = label;
+    };
+    field.value = nameOf(team);
+    describe();
+    field.addEventListener('focus', () => field.select());
+    field.addEventListener('input', () => {
+      naming.rename(team, field.value);
+      describe();
+      renamed();
+    });
+    // The field shows what was kept: an emptied one is the game's name again.
+    field.addEventListener('blur', () => { field.value = nameOf(team); });
+    field.addEventListener('keydown', (event) => {
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      // Done with the name, not with the page.
+      event.preventDefault();
+      event.stopPropagation();
+      field.blur();
+    });
+    return h('h3', null, field);
+  };
+
   const buildColumns = (teamCount: number) => {
     count = teamCount;
     selected = null;
@@ -94,16 +133,20 @@ export function teamRoster(label: string) {
     el.dataset.teams = String(count);
     columns.style.setProperty('--team-count', String(Math.max(1, count)));
     for (let team = 0; team < Math.max(1, count); team++) {
-      const grid = h('div.slot-grid.team-roster__grid', { role: 'group', 'aria-label': count > 1 ? teamName(team) : label });
+      const grid = h('div.slot-grid.team-roster__grid', { role: 'group', 'aria-label': count > 1 ? nameOf(team) : label });
       grids.push(grid);
       if (count < 2) { columns.append(grid); continue; }
       const total = h('span.team-column__count', null);
       totals.push(total);
-      const destination = h('button.team-column__place', { type: 'button', hidden: '' }, t('players.moveHere', { team: teamName(team) })) as HTMLButtonElement;
+      const destination = h('button.team-column__place', { type: 'button', hidden: '' }, t('players.moveHere', { team: nameOf(team) })) as HTMLButtonElement;
       destination.addEventListener('click', () => moveTo(team));
       destinations.push(destination);
-      const column = h('section.team-column', { 'aria-label': teamName(team) },
-        h('div.team-column__head', null, h('h3', null, teamName(team)), total), destination, grid,
+      const column = h('section.team-column', { 'aria-label': nameOf(team) },
+        h('div.team-column__head', null, heading(team, () => {
+          grid.setAttribute('aria-label', nameOf(team));
+          column.setAttribute('aria-label', nameOf(team));
+          destination.textContent = t('players.moveHere', { team: nameOf(team) });
+        }), total), destination, grid,
       );
       column.style.setProperty('--team-tone', teamColor(team));
       column.addEventListener('dragover', (event) => {

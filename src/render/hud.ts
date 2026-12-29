@@ -1304,7 +1304,7 @@ export class Hud {
         ctx.textAlign = 'left';
         ctx.font = `800 ${15 * k}px ${FONTS.display}`;
         setSpacing(ctx, 2 * k);
-        ctx.fillText(teamName(p.team!).toUpperCase(), x, y - 7 * k);
+        ctx.fillText(fitText(ctx, teamName(p.team!).toUpperCase(), width - 12 * k - ctx.measureText(String(team.score)).width), x, y - 7 * k);
         setSpacing(ctx, 0);
         ctx.textAlign = 'right';
         ctx.font = `700 ${12 * k}px ${FONTS.mono}`;

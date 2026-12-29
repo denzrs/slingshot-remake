@@ -159,14 +159,32 @@ export function setTeamNames(names: readonly string[] | null): void {
   ownTeamNames = names;
 }
 
-/** Display name of a team, e.g. "Orion", or in a tournament match the team's own name. */
-export function teamName(team: number): string {
-  return ownTeamNames?.[team] ?? t(`team.${team as 0 | 1 | 2 | 3 | 4}`);
+/** The names the players gave the teams of the match on screen (`Settings.teamNames`); empty in an online one. */
+let localTeamNames: readonly string[] = [];
+
+/** The match on screen plays under these names; an empty or missing one is the game's. */
+export function setLocalTeamNames(names: readonly string[]): void {
+  localTeamNames = names;
 }
 
-/** A team as a heading: "Team Orion", or in a tournament match the team's own name as it is. */
+/** The game's own name of a team, e.g. "Orion". */
+export function gameTeamName(team: number): string {
+  return t(`team.${team as 0 | 1 | 2 | 3 | 4}`);
+}
+
+/** Display name of a team in a room: the tournament team's own, or the game's. A name given for local games never shows here. */
+export function roomTeamName(team: number): string {
+  return ownTeamNames?.[team] ?? gameTeamName(team);
+}
+
+/** Display name of a team of the match on screen: the tournament team's own, the one the players gave it, or the game's. */
+export function teamName(team: number): string {
+  return ownTeamNames?.[team] ?? (localTeamNames[team] || gameTeamName(team));
+}
+
+/** A team as a heading: "Team Orion", or a name of its own as it is. */
 export function teamTitle(team: number): string {
-  return ownTeamNames?.[team] ?? t('team.name', { team: teamName(team) });
+  return ownTeamNames?.[team] ?? (localTeamNames[team] || t('team.name', { team: gameTeamName(team) }));
 }
 
 export interface Camera {

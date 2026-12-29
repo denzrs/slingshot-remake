@@ -2,9 +2,10 @@ import { seatLimit } from '../../sim/config';
 import { cpuLevelChoices, cpuLevelHint, cpuLevelKnown, cpuLevelName, type CpuLevel } from '../../sim/cpu-levels';
 import { seatColor } from '../../data/palette';
 import { t, tn } from '../../platform/i18n';
-import { activeSeats, addSeat, balanceTeams, fitSeats, MIN_SEATS, playableTeamCounts, removeSeat, type Seat, type TeamCount } from '../../data/settings';
+import { activeSeats, addSeat, balanceTeams, cleanTeamName, fitSeats, MIN_SEATS, playableTeamCounts, removeSeat, TEAM_NAME_MAX, type Seat, type TeamCount } from '../../data/settings';
 import { h, type MenuItem, type Screen } from '../menu/menu';
 import { menuGroup, menuPage } from '../menu/menu-page';
+import { gameTeamName } from '../../game';
 import { teamRoster } from '../room/team-roster';
 import type { App } from './app';
 import { hintText } from '../../platform/input-device';
@@ -82,7 +83,17 @@ function playersScreen(app: App, lastCpuBySeat: Map<number, Seat>, teams: number
     { value: 'human', label: t('seat.human') },
     ...[...cpuLevelChoices(), ...new Set(held)].map((level) => ({ value: level, label: cpuLevelName(level), hint: cpuLevelHint(level) })),
   ];
-  const board = teamRoster(t('briefing.crew'));
+  const board = teamRoster(t('briefing.crew'), {
+    name: (team) => s.teamNames[team] || gameTeamName(team),
+    rename: (team, typed) => {
+      const name = cleanTeamName(typed);
+      while (s.teamNames.length <= team) s.teamNames.push('');
+      // The game's own name typed in is no name of the player's: it still changes with the language.
+      s.teamNames[team] = name === gameTeamName(team) ? '' : name;
+      app.settingsChanged();
+    },
+    maxLength: TEAM_NAME_MAX,
+  });
   const slots = Array.from({ length: seatLimit() }, (_, i) => h('div.crew-slot', { 'data-section': `seat-${i}` }));
 
   const modeRow: MenuItem = {

@@ -21,7 +21,7 @@ import { mountViewSwitch } from './debug/preview-views';
 import { PerfRecorder } from './debug/perf-report';
 import { SupernovaDemo } from './debug/supernovaDemo';
 import { recordRun } from './data/dailyStore';
-import { ChallengeMatch, createChallenge, createMatch, createShotReplay, ShotReplay, type Match } from './game';
+import { ChallengeMatch, createChallenge, createMatch, createShotReplay, setLocalTeamNames, ShotReplay, type Match } from './game';
 import type { AnyGameMode } from './sim/modes';
 import { PICK_DRAW } from './game/bets';
 import { bonusColor, bonusName } from './game/bonuses';
@@ -198,6 +198,7 @@ function announce(m: Match): void {
 
 function wire(m: Match): void {
   const audible = m !== attract;
+  if (audible) setLocalTeamNames(m.settings.teamNames);
   if (audible) extensions.attach(m);
   const color = (id: number) => m.players[id].color;
   // The first round of a Mayhem match, or of one with anomalies, is announced before anybody is listening for the round event.

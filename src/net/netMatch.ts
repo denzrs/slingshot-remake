@@ -74,6 +74,8 @@ export function netMatch(game: NetGame, base: Settings, extra: Pick<MatchOptions
     extra: roomRulesFrom(game.rules).extra,
     seats,
     seatTeams: [...base.seatTeams],
+    // The names this person gave the teams of local games are not the table's.
+    teamNames: [],
     teamMode: game.mode === 'team' ? 2 : 0,
   };
   const names = game.players.map((p) => p.name);
