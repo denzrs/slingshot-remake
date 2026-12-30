@@ -10,7 +10,7 @@ import { platform } from '../platform/ports';
 import { lookFrom } from './look';
 import { extraFrom } from './extraRules';
 import { roomRulesFrom } from './roomRules';
-import { activeSeats, CREW_DEFAULT, CREW_DEFAULT_1, DEFAULT_SETTINGS, fitSeats, playableTeamCounts, type Settings } from './settings';
+import { activeSeats, CREW_DEFAULT, CREW_DEFAULT_1, DEFAULT_SETTINGS, fitSeats, playableTeamCounts, teamNamesFrom, type Settings } from './settings';
 
 export const SETTINGS_KEY = 'slingshot.settings.v1';
 
@@ -35,6 +35,7 @@ export function loadSettings(): Settings {
       // A seat is a person, nobody, or a CPU level: one of the game's, or spelled like an extension's (which stays saved while that extension is off: it plays as Newton until it is back). Anything else is the default seat.
       if (Array.isArray(parsed.seats)) parsed.seats.slice(0, seatLimit()).forEach((seat, i) => (s.seats[i] = seat === 'human' || seat === 'off' || isCpuLevel(seat) ? seat : DEFAULT_SETTINGS.seats[i] ?? 'off'));
       if (Array.isArray(parsed.seatTeams)) parsed.seatTeams.slice(0, seatLimit()).forEach((team, i) => (s.seatTeams[i] = team));
+      s.teamNames = teamNamesFrom(parsed.teamNames);
       if (s.teamMode !== 0 && !(playableTeamCounts() as number[]).includes(s.teamMode)) s.teamMode = 0;
       for (const key of ['contours', 'particles', 'stepDownDetail', 'aimCardDodge', 'menuBackground', 'statsTicker', 'lessMenuMotion', 'colorblind', 'gamepad', 'menuSounds', 'gameSounds'] as const) {
         if (typeof s[key] !== 'boolean') s[key] = DEFAULT_SETTINGS[key];
@@ -58,7 +59,7 @@ export function loadSettings(): Settings {
   } catch {
     // Storage blocked or corrupt — fall back to defaults.
   }
-  return fitSeats({ ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() });
+  return fitSeats({ ...DEFAULT_SETTINGS, seats: [...DEFAULT_SETTINGS.seats], seatTeams: [...DEFAULT_SETTINGS.seatTeams], teamNames: [], powerUpKinds: [...DEFAULT_SETTINGS.powerUpKinds], anomalies: [...DEFAULT_SETTINGS.anomalies], language: detectLang() });
 }
 
 /** What was saved for the rules of extensions, kept until they are registered (the settings are loaded before the extensions start). */
