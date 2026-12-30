@@ -582,6 +582,19 @@ export class PowerUpField {
     return true;
   }
 
+  /** The index in the volley of the shot this seat's armed splitter would fork, or -1: a seat that is out, or not on turn, may hold one with nothing in the air. */
+  private splittable(id: number): number {
+    const volley = this.host.volley();
+    const p = this.host.players()[id];
+    if (!this.enabled || !volley || !p?.armed || p.powerUp !== 'splitter') return -1;
+    return volley.shots.findIndex((vs) => vs.owner === id && !vs.stray && !vs.shot.end);
+  }
+
+  /** Whether the fire key would split a shot of this seat now. */
+  canSplit(id: number): boolean {
+    return this.splittable(id) >= 0;
+  }
+
   /**
    * Fire while the shot is flying: an armed splitter forks it into three. Without a player (-1, as in a salvo,
    * where nobody is on turn) the first human whose shot is in the air and who holds a splitter splits it.
@@ -592,8 +605,7 @@ export class PowerUpField {
     const players = this.host.players();
     for (const who of id >= 0 ? [id] : players.filter((q) => !q.cpu).map((q) => q.id)) {
       const p = players[who];
-      if (!p || !p.armed || p.powerUp !== 'splitter') continue;
-      const index = volley.shots.findIndex((vs) => vs.owner === who && !vs.stray && !vs.shot.end);
+      const index = this.splittable(who);
       if (index < 0 || !volley.split(index, SPLIT_TURNS, ++this.ids)) continue;
       p.powerUp = null;
       p.armed = false;

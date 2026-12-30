@@ -360,6 +360,25 @@ describe('power-ups in a match', () => {
     expect(shooter.armed).toBe(false);
   });
 
+  it('offers the split only to a ship with a shot in the air, not to one that is out and still holds a splitter', () => {
+    const match = duel();
+    const shooter = match.players[match.current];
+    const other = match.players[1 - shooter.id];
+    for (const p of [shooter, other]) {
+      p.powerUp = 'splitter';
+      p.armed = true;
+    }
+    other.alive = false;
+    match.world.ships[other.id].alive = false;
+    expect(match.power.canSplit(shooter.id)).toBe(false);
+    match.commit();
+    expect(match.phase).toBe('flying');
+    expect(match.power.canSplit(shooter.id)).toBe(true);
+    expect(match.power.canSplit(other.id)).toBe(false);
+    match.commit();
+    expect(match.power.canSplit(shooter.id)).toBe(false);
+  });
+
   it('writes down when a splitter went off, on the shot and on its forks', () => {
     const match = duel();
     const shooter = match.players[match.current];

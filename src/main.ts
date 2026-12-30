@@ -521,8 +521,8 @@ function dispatchInput(input: ClientInput): void {
   else if (input.kind === 'call' && match.viewer !== null) match.callShot(match.viewer, input.call);
 }
 
-/** Whether a splitter is armed in a shot the person at this screen has in the air. */
-const splitterInAir = (m: Match): boolean => m.powerUps && m.phase === 'flying' && m.players.some((p) => (m.viewer === null ? !p.cpu : p.id === m.viewer) && p.armed && p.powerUp === 'splitter');
+/** Whether a person at this screen has a shot in the air that their armed splitter can fork. */
+const splitterInAir = (m: Match): boolean => m.powerUps && m.phase === 'flying' && m.players.some((p) => (m.viewer === null ? !p.cpu : p.id === m.viewer) && m.power.canSplit(p.id));
 
 function advanceMatch(): void {
   if (training) return;
