@@ -159,12 +159,12 @@ export function setTeamNames(names: readonly string[] | null): void {
   ownTeamNames = names;
 }
 
-/** Display name of a team, e.g. "Glut", or in a tournament match the team's own name. */
+/** Display name of a team, e.g. "Orion", or in a tournament match the team's own name. */
 export function teamName(team: number): string {
   return ownTeamNames?.[team] ?? t(`team.${team as 0 | 1 | 2 | 3 | 4}`);
 }
 
-/** A team as a heading: "Team Glut", or in a tournament match the team's own name as it is. */
+/** A team as a heading: "Team Orion", or in a tournament match the team's own name as it is. */
 export function teamTitle(team: number): string {
   return ownTeamNames?.[team] ?? t('team.name', { team: teamName(team) });
 }
